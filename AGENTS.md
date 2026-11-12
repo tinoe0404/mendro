@@ -1,0 +1,18 @@
+# Mendro agent instructions
+
+Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session, then PROGRESS.md.
+
+## Rules
+- Work on one phase at a time. Do not start a phase until the developer has signed off the previous one.
+- Write a short plan in PROGRESS.md before coding each phase. For T0, T1 and T2, wait for approval.
+- Tests first for the verifier. Write the failing test, then the code.
+- Do not change contracts, policy.yaml, docs/mutations.md or success criteria without written approval.
+- Work only inside this repository. No sudo, no system installs, no mounting, no real services.
+- Any code that deletes or moves files must refuse unless a sandbox root is configured. Test only in temporary folders.
+- The verifier must never import planners, matcher or explain. make arch must pass.
+- No network calls from the agent core. Secrets only in .env, never committed.
+- Never invent results. Evaluation numbers come from runs that can be repeated.
+- If a spec is unclear or a test cannot pass, stop and ask. Do not weaken the test.
+- Keep it simple. Build only what the current phase needs.
+- Commit after each working change. At the end of a session, update PROGRESS.md with what passed, what failed and what is next.
+
