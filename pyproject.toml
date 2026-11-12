@@ -1,0 +1,108 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mendro"
+version = "0.1.0"
+description = "Self-healing system with rule-based verifier for small business computers"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+]
+ignore = []
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = false
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+warn_unreachable = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = [
+    "mendro.models.*",
+    "mendro.verifier.*",
+]
+strict = true
+
+[[tool.mypy.overrides]]
+module = [
+    "apscheduler.*",
+    "sklearn.*",
+    "scipy.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra -q --strict-markers"
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.importlinter]
+root_package = "mendro"
+
+[[tool.importlinter.contracts]]
+name = "Verifier independence"
+type = "forbidden"
+source_modules = ["mendro.verifier"]
+forbidden_modules = [
+    "mendro.planners",
+    "mendro.matcher",
+    "mendro.explain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Planner independence from verifier"
+type = "forbidden"
+source_modules = ["mendro.planners"]
+forbidden_modules = [
+    "mendro.verifier",
+]
+
+[[tool.importlinter.contracts]]
+name = "Models independence"
+type = "forbidden"
+source_modules = ["mendro.models"]
+forbidden_modules = [
+    "mendro.config",
+    "mendro.evidence",
+    "mendro.verifier",
+    "mendro.planners",
+    "mendro.matcher",
+    "mendro.explain",
+    "mendro.executor",
+    "mendro.detector",
+    "mendro.collector",
+    "mendro.notify",
+    "mendro.storage",
+    "mendro.api",
+]
+

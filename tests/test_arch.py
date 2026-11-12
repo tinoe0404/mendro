@@ -1,0 +1,32 @@
+import importlib
+import sys
+from types import ModuleType
+
+
+def test_models_have_no_dependencies_on_other_mendro_layers() -> None:
+    # Ensure mendro.models imports only standard library or pydantic/external
+    modules_before = set(sys.modules.keys())
+    importlib.import_module("mendro.models")
+
+    forbidden_prefixes = [
+        "mendro.config",
+        "mendro.evidence",
+        "mendro.verifier",
+        "mendro.planners",
+        "mendro.matcher",
+        "mendro.explain",
+        "mendro.executor",
+        "mendro.detector",
+        "mendro.collector",
+        "mendro.notify",
+        "mendro.storage",
+        "mendro.api",
+    ]
+
+    loaded_forbidden = [
+        mod for mod in sys.modules.keys()
+        if any(mod == p or mod.startswith(p + ".") for p in forbidden_prefixes)
+        and mod not in modules_before
+    ]
+    assert not loaded_forbidden, f"mendro.models loaded forbidden modules: {loaded_forbidden}"
+

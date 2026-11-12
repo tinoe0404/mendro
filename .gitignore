@@ -1,0 +1,33 @@
+# Python virtual environment
+.venv/
+venv/
+ENV/
+
+# Byte-compiled / optimized files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.hypothesis/
+
+# Type checking & Linting
+.mypy_cache/
+.ruff_cache/
+
+# Environment files & Secrets
+.env
+*.local
+
+# Dashboard artifacts
+dashboard/out/
+dashboard/node_modules/
+dashboard/.next/
+
+# Evaluation artifacts
+eval/recorded_plans/*.jsonl
+
