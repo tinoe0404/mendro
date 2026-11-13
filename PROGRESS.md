@@ -1,9 +1,131 @@
 # Mendro Progress & Tracking
 
 ## Current Status
-- **Current Track**: Track A (VM-free, MacBook local)
-- **Current Phase**: T0 (Foundation)
+- **Current Track**: Track F (Frontend: Dashboard on Mock Data - Delivers Phase T6 early)
+- **Current Phase**: F0 (Scaffold)
 - **Status**: Planning & Waiting for Approval (No code written yet)
+
+---
+
+## Track F: Dashboard on Mock Data (Delivers Phase T6 Early)
+
+> [!NOTE]
+> The dashboard (phase T6) has been brought forward as an independent track (Track F) to build the entire owner-facing interface on deterministic mock data before completing the remaining backend phases. Once Track F is complete, we resume the Python phases (T1 onward).
+
+### Phase Overview (Track F)
+
+| Phase | Goal | Acceptance | Status | Sign-off Date |
+|---|---|---|---|---|
+| **F0** | **Scaffold: Next.js, TS strict, Tailwind v3.4, lint, Vitest, dual build modes (`out/local`, `out/remote`), `check-static.mjs`** | `make dashboard-check` and `make dashboard-build` pass on empty shell | **IN PROGRESS (Plan submitted)** | - |
+| F1 | Data layer: Types, DataSource, MockSource, history generator, scenario player (S1-S7), reason/fault maps | Tests prove scenarios S1-S7 reach end state, deterministic mock | Not started | - |
+| F2 | Overview: Overview page with gauges, score chart, stepper, connectivity | Scenario S1 plays live on the page | Not started | - |
+| F3 | Incidents: List, filters, detail page with verifier panel and attempt tabs | S2 shows BLOCK with failed checks; S4/S5 render | Not started | - |
+| F4 | Alerts, settings, demo, login: Remaining local pages | S7 plays with queued/delivered alerts | Not started | - |
+| F5 | Remote: Fleet, machine, and counts pages in remote build | `build:remote` passes, phone-sized UX | Not started | - |
+| F6 | Polish: Dark mode, responsive pass, accessibility audit, offline scan | Static check passes, Lighthouse a11y measured | Not started | - |
+
+---
+
+### Phase F0 Detailed Plan: Scaffold
+
+#### 1. Exact Files and Folders to Create (inside `dashboard/`)
+- `dashboard/package.json`: Project manifest, scripts (`dev`, `build:local`, `build:remote`, `check`, `lint`, `test`), dependencies, devDependencies.
+- `dashboard/tsconfig.json`: TypeScript configuration (`strict: true`, Next.js app router paths, `@/*` aliases).
+- `dashboard/next.config.mjs`: Next.js config with `output: 'export'`, `images: { unoptimized: true }`, `trailingSlash: true`.
+- `dashboard/tailwind.config.ts`: Tailwind v3.4 config with darkMode class, content paths, custom font family.
+- `dashboard/postcss.config.mjs`: PostCSS with `tailwindcss` and `autoprefixer`.
+- `dashboard/vitest.config.ts`: Vitest configuration for client components & unit tests (JSDOM environment, alias mapping).
+- `dashboard/.eslintrc.json`: ESLint config extending `next/core-web-vitals` and `@typescript-eslint`.
+- `dashboard/scripts/check-static.mjs`: Static analysis validator enforcing zero external runtime requests.
+- `dashboard/src/`:
+  - `dashboard/src/app/layout.tsx`: Root HTML layout importing self-hosted font `@fontsource/inter`.
+  - `dashboard/src/app/globals.css`: Tailwind directives and base utility classes.
+  - `dashboard/src/app/page.tsx`: Root overview shell (conditional on view mode).
+  - `dashboard/src/app/not-found.tsx`: Clean static 404 page for view-isolated pages.
+  - `dashboard/src/components/shell/Navigation.tsx`: Navigation bar reflecting local vs. remote view.
+  - `dashboard/src/lib/viewMode.ts`: Helper to read `NEXT_PUBLIC_MENDRO_VIEW` ('local' | 'remote').
+- `dashboard/tests/`:
+  - `dashboard/tests/setup.ts`: Vitest matchers setup (Testing Library).
+  - `dashboard/tests/check-static.test.ts`: Unit tests verifying that `check-static.mjs` correctly detects external script/link/image/CSS/fetch URLs.
+  - `dashboard/tests/shell.test.tsx`: Test rendering the layout and shell navigation in both local and remote modes.
+
+#### 2. npm Packages with One-Line Reasons
+**Dependencies:**
+- `next@^14.2.20`: Core React framework configured for static export (`output: 'export'`).
+- `react@^18.3.1`: React library runtime.
+- `react-dom@^18.3.1`: React DOM rendering.
+- `swr@^2.2.5`: Polling and client-side data cache over the DataSource interface.
+- `recharts@^2.13.3`: Composable SVG charting library for gauges and anomaly timeline charts.
+- `lucide-react@^0.460.0`: Self-contained SVG icon library with zero external requests.
+- `@fontsource/inter@^5.1.0`: Self-hosted Inter font package ensuring zero Google Fonts requests.
+
+**DevDependencies:**
+- `typescript@^5.6.3`: Strict type checker.
+- `@types/node@^20.17.6`: TypeScript definitions for Node.js runtime and build scripts.
+- `@types/react@^18.3.12`: TypeScript definitions for React.
+- `@types/react-dom@^18.3.1`: TypeScript definitions for React DOM.
+- `tailwindcss@^3.4.15`: Utility-first CSS framework (pinned v3.4 per decision).
+- `postcss@^8.4.49`: CSS processor required by Tailwind.
+- `autoprefixer@^10.4.20`: Vendor prefixing for browser compatibility.
+- `eslint@^8.57.1`: Static code analysis linter.
+- `eslint-config-next@^14.2.20`: Next.js linting rules and accessibility checks.
+- `vitest@^2.1.5`: Fast unit/component test runner matching Vite/Next configurations.
+- `@testing-library/react@^16.0.1`: DOM testing utilities for React components.
+- `@testing-library/jest-dom@^6.6.3`: Custom jest/vitest matchers for DOM assertions.
+- `jsdom@^25.0.1`: Headless browser DOM environment for Vitest.
+
+#### 3. What `scripts/check-static.mjs` Will Check
+The script scans all files in `dashboard/out/` (both `out/local` and `out/remote`) and repository source:
+1. **Forbidden App Router Artifacts**:
+   - Fails if `dashboard/src/app/api` directory exists (no API routes).
+   - Fails if any `dashboard/src/app/**/[*]` folder exists (no dynamic routes; query params only).
+   - Fails if `middleware.ts` or `middleware.js` exists (no server middleware).
+2. **Forbidden External Network References**:
+   - Inspects all `.html`, `.js`, and `.css` files in `out/`.
+   - Regular expressions match:
+     - HTML tags: `<script[^>]+src=["']https?://`, `<link[^>]+href=["']https?://`, `<img[^>]+src=["']https?://`, `<iframe[^>]+src=["']https?://`
+     - CSS: `url\(["']?https?://`, `@import\s+["']?https?://`
+     - JS fetch/XHR: `fetch\(["']https?://`, `XMLHttpRequest`, `\.open\(["'][A-Z]+["'],\s*["']https?://`
+3. **Allow-list Filter**:
+   - Permits known harmless non-resource strings:
+     - XML/SVG namespaces: `http://www.w3.org/2000/svg`, `http://www.w3.org/1999/xlink`
+     - React internal error documentation URLs: `https://react.dev/errors/`
+     - Next.js error links: `https://nextjs.org/docs/messages/`
+4. **Exit Code**: Returns exit code `0` on clean pass, or exit code `1` with exact offending file paths and matching lines.
+
+#### 4. Tests to Write First (TDD)
+1. `dashboard/tests/check-static.test.ts`:
+   - Validates that `check-static.mjs` flags an HTML file containing `<script src="https://cdn.example.com/lib.js">`.
+   - Validates that `check-static.mjs` flags CSS containing `@import url('https://fonts.googleapis.com/css')`.
+   - Validates that allowed XML/SVG namespaces (w3.org) do not trigger failures.
+2. `dashboard/tests/shell.test.tsx`:
+   - Renders `Navigation` with `NEXT_PUBLIC_MENDRO_VIEW=local` and asserts presence of Overview, Incidents, Alerts, Settings.
+   - Renders `Navigation` with `NEXT_PUBLIC_MENDRO_VIEW=remote` and asserts presence of Fleet, Counts, and absence of local routes.
+
+#### 5. Makefile Targets
+To be added to root `Makefile`:
+```makefile
+dashboard-install:
+	cd dashboard && npm ci
+
+dashboard-dev:
+	cd dashboard && NEXT_PUBLIC_MENDRO_VIEW=local NEXT_PUBLIC_DATA_SOURCE=mock npm run dev
+
+dashboard-check:
+	cd dashboard && npm run lint && npx tsc --noEmit && npm run test && node scripts/check-static.mjs
+
+dashboard-build:
+	cd dashboard && npm run build:local && npm run build:remote && node scripts/check-static.mjs
+```
+
+#### 6. Exact Install Commands (Listed, NOT Run)
+```bash
+cd dashboard && npm install
+# or once package-lock.json is generated:
+cd dashboard && npm ci
+```
+
+---
 
 ---
 
