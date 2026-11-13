@@ -11,7 +11,7 @@ In Python, timestamps can be represented as `datetime.datetime` objects or numer
 ## Decision
 All model timestamps are strictly typed as `float` representing POSIX seconds since epoch (`time.time()`). No union types (`float | datetime`) are used.
 
-An injectable `Clock` interface (`now() -> float`) is provided in `src/mendro/models/clock.py` with a default `SystemClock` and a deterministic `FakeClock` for tests and fakes.
+An injectable `Clock` interface (`now() -> float`) is provided in `backend/src/mendro/models/clock.py` with a default `SystemClock` and a deterministic `FakeClock` for tests and fakes.
 
 ## Consequences
 - **Determinism**: Tests can advance time incrementally without dealing with timezone offsets or clock skew.

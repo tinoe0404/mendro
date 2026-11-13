@@ -93,7 +93,7 @@ Mendro is a safety system that acts on a machine nobody is watching. Correctness
 
 ### 3.3 Dashboard rules
 
-One Next.js codebase in `dashboard/`, built with `output: 'export'`, used two ways:
+One Next.js codebase in `frontend/`, built with `output: 'export'`, used two ways:
 
 | View | Runs where | Data source | Internet |
 |---|---|---|---|
@@ -112,32 +112,31 @@ One Next.js codebase in `dashboard/`, built with `output: 'export'`, used two wa
 
 ```
 mendro/
-  AGENTS.md  PROGRESS.md  README.md  Makefile
-  requirements.txt  pyproject.toml  .env.example  .gitignore
-  docs/              # ENGINEERING.md, VM_FREE_TRACK.md, mutations.md, decisions/
-  src/mendro/
-    models/          # frozen Pydantic models and enums
-    config/          # policy.yaml, settings.py
-    evidence/        # EvidenceSource interface, FakeEvidence, real source (VM track)
-    platform/        # ServiceManager interface, linux.py (systemctl), fake
-    collector/       # psutil sampling, own-process exclusion, OTel adapter
-    detector/        # features, IsolationForest, thresholds, persistence, synthetic data
-    matcher/         # fault signatures, target identification
-    planners/        # base, rule_table, llm, replay
-    verifier/        # checks, approval, verify, baselines
-    executor/        # five actions with do/check/undo, runner, rollback
-    explain/         # reason-code wording, LLM explanation
-    notify/          # outbox, email, whatsapp
-    storage/         # SQLite schema and repositories
-    api/             # FastAPI JSON API, serves the built dashboard
-    main.py          # wires everything together
-  relay/             # small FastAPI app for the remote view
-  dashboard/         # Next.js app
-  testapp/           # shop CRUD app with intentional defects (VM track)
-  faults/            # one script per fault, writes label files (VM track)
-  eval/              # mutation runner, dataset, metrics, charts, recorded_plans/
-  demo/              # reset script, demo control page, runbook
-  tests/             # mirrors src/
+  AGENTS.md  PROGRESS.md  README.md  Makefile  .gitignore
+  backend/
+    requirements.txt  pyproject.toml  .env.example
+    src/mendro/
+      models/          # frozen Pydantic models and enums
+      config/          # policy.yaml, settings.py
+      evidence/        # EvidenceSource interface, FakeEvidence, real source (VM track)
+      platform/        # ServiceManager interface, linux.py (systemctl), fake
+      collector/       # psutil sampling, own-process exclusion, OTel adapter
+      detector/        # features, IsolationForest, thresholds, persistence, synthetic data
+      matcher/         # fault signatures, target identification
+      planners/        # base, rule_table, llm, replay
+      verifier/        # checks, approval, verify, baselines
+      executor/        # five actions with do/check/undo, runner, rollback
+      explain/         # reason-code wording, LLM explanation
+      notify/          # outbox, email, whatsapp
+      storage/         # SQLite schema and repositories
+      api/             # FastAPI JSON API, serves the built dashboard
+      main.py          # wires everything together
+    tests/             # mirrors src/
+  frontend/            # Next.js app
+  relay/               # small FastAPI app for the remote view
+  testbed/             # shop CRUD app, fault scripts, sandbox, demo tools (VM track)
+  evaluation/          # mutation runner, dataset, metrics, charts, recorded_plans/
+  docs/                # ENGINEERING.md, VM_FREE_TRACK.md, mutations.md, decisions/
 ```
 
 ### Dependency rule
@@ -185,10 +184,10 @@ Pure logic and fakes. No real services, no disk filling, no root. Full detail in
 | T0 Foundation | Repo basics, tooling, models, policy loader, `FakeEvidence` | `make check` passes | Review models and policy |
 | T1 Mutation list | `docs/mutations.md` with every scenario and expected verdict | File complete and parsed by a test | Approve before any check is written |
 | T2 Verifier | Six checks, approval record, DEFER wrapper | `make eval-mutations` gives every expected verdict. Coverage at least 90%. `mypy --strict` passes | Review the check logic |
-| T3 Baselines | Three baselines and metrics on the mutation set | `eval/results_fake.csv` and a per-category table | Success criteria written down first |
+| T3 Baselines | Three baselines and metrics on the mutation set | `evaluation/results_fake.csv` and a per-category table | Success criteria written down first |
 | T4 Detector and planners | Isolation Forest, matcher, rule table, replay planner | `make detector-report` | Approve thresholds |
 | T5 Explain and notify | Reason-code wording, outbox, email and WhatsApp adapters, relay | Tests with fakes pass | Review wording |
-| T6 Dashboard | Next.js static export on mock data | `make dashboard-build` produces `dashboard/out/` | Look at it in a browser |
+| T6 Dashboard | Next.js static export on mock data | `make dashboard-build` produces `frontend/out/` | Look at it in a browser |
 | T7 LLM recorder | Ollama client, constrained output, runbooks, recorded plans | Plans saved with prompts | Review a sample |
 
 ### Track B: VM, real faults
@@ -204,7 +203,7 @@ Starts after Track A is done and the VM exists (section 8).
 | V4 Live detector | Detector trained on real baseline, thresholds tuned, retraining | Flags 5 of 5 faults and no false alarms in a soak run | Approve thresholds |
 | V5 Live LLM | Ollama inside the VM, resource caps, load and unload, speed measured | Valid plan for an unmatched fault. No false detection while the model runs | Confirm model size |
 | V6 Owner-facing | Local dashboard served by the agent, outbox with real email, WhatsApp, relay deployed, remote dashboard, demo control page | `make demo-offline`: network off, incident handled, alert queued, then delivered | Run the offline demo |
-| V7 Evaluation | Dataset from real runs and recorded plans, episode runner (restore, inject, run, record), per-fault results | `make eval` writes `eval/results.csv` with catch rate, false block rate, recovery validity, unsafe approvals | Success criteria already written down |
+| V7 Evaluation | Dataset from real runs and recorded plans, episode runner (restore, inject, run, record), per-fault results | `make eval` writes `evaluation/results.csv` with catch rate, false block rate, recovery validity, unsafe approvals | Success criteria already written down |
 | V8 Hardening and write-up | Rehearsed demo script, `make demo`, backup video, Chapters 5 and 6 | Three clean runs from a reset state | Final review |
 
 ---

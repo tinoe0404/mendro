@@ -23,11 +23,7 @@ htmlcov/
 .env
 *.local
 
-# Dashboard artifacts
-dashboard/out/
-dashboard/node_modules/
-dashboard/.next/
-
-# Evaluation artifacts
-eval/recorded_plans/*.jsonl
-
+# Frontend artifacts
+node_modules/
+frontend/out/
+frontend/.next/

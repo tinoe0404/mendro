@@ -23,30 +23,30 @@ help:
 setup:
 	python3.12 -m venv $(VENV)
 	$(PIP) install --upgrade pip
-	$(PIP) install -r requirements.txt
+	$(PIP) install -r backend/requirements.txt
 
 lint:
-	$(RUFF) check .
-	$(RUFF) format --check .
+	$(RUFF) check backend
+	$(RUFF) format --check backend
 
 typecheck:
-	$(MYPY) --strict src/mendro/models src/mendro/verifier
-	$(MYPY) src tests
+	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier
+	$(MYPY) --config-file backend/pyproject.toml backend/src backend/tests
 
 arch:
-	PYTHONPATH=src $(LINT_IMPORTS)
+	cd backend && PYTHONPATH=src ../$(LINT_IMPORTS)
 
 test:
-	$(PYTEST) --cov=src/mendro --cov-report=term-missing tests/
+	cd backend && ../$(PYTEST) --cov=src/mendro --cov-report=term-missing tests/
 
 eval-mutations:
-	$(PYTHON) -m mendro.eval.mutations
+	@echo "eval-mutations: not implemented until T3"
+	@exit 0
 
 detector-report:
-	$(PYTHON) -m mendro.detector.report
+	cd backend && ../$(PYTHON) -m mendro.detector.report
 
 dashboard-build:
-	cd dashboard && npm run build
+	cd frontend && npm run build
 
 check: lint typecheck arch test
-

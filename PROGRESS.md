@@ -29,26 +29,26 @@
 
 ### Phase F0 Detailed Plan: Scaffold
 
-#### 1. Exact Files and Folders to Create (inside `dashboard/`)
-- `dashboard/package.json`: Project manifest, scripts (`dev`, `build:local`, `build:remote`, `check`, `lint`, `test`), dependencies, devDependencies.
-- `dashboard/tsconfig.json`: TypeScript configuration (`strict: true`, Next.js app router paths, `@/*` aliases).
-- `dashboard/next.config.mjs`: Next.js config with `output: 'export'`, `images: { unoptimized: true }`, `trailingSlash: true`.
-- `dashboard/tailwind.config.ts`: Tailwind v3.4 config with darkMode class, content paths, custom font family.
-- `dashboard/postcss.config.mjs`: PostCSS with `tailwindcss` and `autoprefixer`.
-- `dashboard/vitest.config.ts`: Vitest configuration for client components & unit tests (JSDOM environment, alias mapping).
-- `dashboard/.eslintrc.json`: ESLint config extending `next/core-web-vitals` and `@typescript-eslint`.
-- `dashboard/scripts/check-static.mjs`: Static analysis validator enforcing zero external runtime requests.
-- `dashboard/src/`:
-  - `dashboard/src/app/layout.tsx`: Root HTML layout importing self-hosted font `@fontsource/inter`.
-  - `dashboard/src/app/globals.css`: Tailwind directives and base utility classes.
-  - `dashboard/src/app/page.tsx`: Root overview shell (conditional on view mode).
-  - `dashboard/src/app/not-found.tsx`: Clean static 404 page for view-isolated pages.
-  - `dashboard/src/components/shell/Navigation.tsx`: Navigation bar reflecting local vs. remote view.
-  - `dashboard/src/lib/viewMode.ts`: Helper to read `NEXT_PUBLIC_MENDRO_VIEW` ('local' | 'remote').
-- `dashboard/tests/`:
-  - `dashboard/tests/setup.ts`: Vitest matchers setup (Testing Library).
-  - `dashboard/tests/check-static.test.ts`: Unit tests verifying that `check-static.mjs` correctly detects external script/link/image/CSS/fetch URLs.
-  - `dashboard/tests/shell.test.tsx`: Test rendering the layout and shell navigation in both local and remote modes.
+#### 1. Exact Files and Folders to Create (inside `frontend/`)
+- `frontend/package.json`: Project manifest, scripts (`dev`, `build:local`, `build:remote`, `check`, `lint`, `test`), dependencies, devDependencies.
+- `frontend/tsconfig.json`: TypeScript configuration (`strict: true`, Next.js app router paths, `@/*` aliases).
+- `frontend/next.config.mjs`: Next.js config with `output: 'export'`, `images: { unoptimized: true }`, `trailingSlash: true`.
+- `frontend/tailwind.config.ts`: Tailwind v3.4 config with darkMode class, content paths, custom font family.
+- `frontend/postcss.config.mjs`: PostCSS with `tailwindcss` and `autoprefixer`.
+- `frontend/vitest.config.ts`: Vitest configuration for client components & unit tests (JSDOM environment, alias mapping).
+- `frontend/.eslintrc.json`: ESLint config extending `next/core-web-vitals` and `@typescript-eslint`.
+- `frontend/scripts/check-static.mjs`: Static analysis validator enforcing zero external runtime requests.
+- `frontend/src/`:
+  - `frontend/src/app/layout.tsx`: Root HTML layout importing self-hosted font `@fontsource/inter`.
+  - `frontend/src/app/globals.css`: Tailwind directives and base utility classes.
+  - `frontend/src/app/page.tsx`: Root overview shell (conditional on view mode).
+  - `frontend/src/app/not-found.tsx`: Clean static 404 page for view-isolated pages.
+  - `frontend/src/components/shell/Navigation.tsx`: Navigation bar reflecting local vs. remote view.
+  - `frontend/src/lib/viewMode.ts`: Helper to read `NEXT_PUBLIC_MENDRO_VIEW` ('local' | 'remote').
+- `frontend/tests/`:
+  - `frontend/tests/setup.ts`: Vitest matchers setup (Testing Library).
+  - `frontend/tests/check-static.test.ts`: Unit tests verifying that `check-static.mjs` correctly detects external script/link/image/CSS/fetch URLs.
+  - `frontend/tests/shell.test.tsx`: Test rendering the layout and shell navigation in both local and remote modes.
 
 #### 2. npm Packages with One-Line Reasons
 **Dependencies:**
@@ -76,10 +76,10 @@
 - `jsdom@^25.0.1`: Headless browser DOM environment for Vitest.
 
 #### 3. What `scripts/check-static.mjs` Will Check
-The script scans all files in `dashboard/out/` (both `out/local` and `out/remote`) and repository source:
+The script scans all files in `frontend/out/` (both `out/local` and `out/remote`) and repository source:
 1. **Forbidden App Router Artifacts**:
-   - Fails if `dashboard/src/app/api` directory exists (no API routes).
-   - Fails if any `dashboard/src/app/**/[*]` folder exists (no dynamic routes; query params only).
+   - Fails if `frontend/src/app/api` directory exists (no API routes).
+   - Fails if any `frontend/src/app/**/[*]` folder exists (no dynamic routes; query params only).
    - Fails if `middleware.ts` or `middleware.js` exists (no server middleware).
 2. **Forbidden External Network References**:
    - Inspects all `.html`, `.js`, and `.css` files in `out/`.
@@ -95,11 +95,11 @@ The script scans all files in `dashboard/out/` (both `out/local` and `out/remote
 4. **Exit Code**: Returns exit code `0` on clean pass, or exit code `1` with exact offending file paths and matching lines.
 
 #### 4. Tests to Write First (TDD)
-1. `dashboard/tests/check-static.test.ts`:
+1. `frontend/tests/check-static.test.ts`:
    - Validates that `check-static.mjs` flags an HTML file containing `<script src="https://cdn.example.com/lib.js">`.
    - Validates that `check-static.mjs` flags CSS containing `@import url('https://fonts.googleapis.com/css')`.
    - Validates that allowed XML/SVG namespaces (w3.org) do not trigger failures.
-2. `dashboard/tests/shell.test.tsx`:
+2. `frontend/tests/shell.test.tsx`:
    - Renders `Navigation` with `NEXT_PUBLIC_MENDRO_VIEW=local` and asserts presence of Overview, Incidents, Alerts, Settings.
    - Renders `Navigation` with `NEXT_PUBLIC_MENDRO_VIEW=remote` and asserts presence of Fleet, Counts, and absence of local routes.
 
@@ -107,16 +107,16 @@ The script scans all files in `dashboard/out/` (both `out/local` and `out/remote
 To be added to root `Makefile`:
 ```makefile
 dashboard-install:
-	cd dashboard && npm ci
+	cd frontend && npm ci
 
 dashboard-dev:
-	cd dashboard && NEXT_PUBLIC_MENDRO_VIEW=local NEXT_PUBLIC_DATA_SOURCE=mock npm run dev
+	cd frontend && NEXT_PUBLIC_MENDRO_VIEW=local NEXT_PUBLIC_DATA_SOURCE=mock npm run dev
 
 dashboard-check:
-	cd dashboard && npm run lint && npx tsc --noEmit && npm run test && node scripts/check-static.mjs
+	cd frontend && npm run lint && npx tsc --noEmit && npm run test && node scripts/check-static.mjs
 
 dashboard-build:
-	cd dashboard && npm run build:local && npm run build:remote && node scripts/check-static.mjs
+	cd frontend && npm run build:local && npm run build:remote && node scripts/check-static.mjs
 ```
 
 #### 6. Exact Install Commands (Listed, NOT Run)
@@ -137,10 +137,10 @@ cd dashboard && npm ci
 | **T0** | **Foundation: Repo basics, tooling, models, policy loader, FakeEvidence** | `make check` passes | **DONE** | 2026-11-13 |
 | T1 | Mutation list: `docs/mutations.md` with scenarios and expected verdicts | File complete, parsed by test | Not started | - |
 | T2 | Verifier: 6 checks, approval record, DEFER wrapper | `make eval-mutations` passes; coverage >= 90%; `mypy --strict` passes | Not started | - |
-| T3 | Baselines & evaluation: 3 baselines, `eval/results_fake.csv` | Baseline comparison table generated | Not started | - |
+| T3 | Baselines & evaluation: 3 baselines, `evaluation/results_fake.csv` | Baseline comparison table generated | Not started | - |
 | T4 | Detector & planners: Isolation Forest, thresholds, matcher, rule table | `make detector-report` passes | Not started | - |
 | T5 | Explain & notify: Reason-code wording, outbox, email/whatsapp fakes, relay | All fake integration tests pass | Not started | - |
-| T6 | Dashboard: Next.js static export on mock data | `make dashboard-build` creates `dashboard/out/` | Not started | - |
+| T6 | Dashboard: Next.js static export on mock data | `make dashboard-build` creates `frontend/out/` | Not started | - |
 | T7 | LLM recorder: Ollama client, constrained JSON output, recorded plans | Plans saved with prompts/evidence | Not started | - |
 
 ---
@@ -154,39 +154,39 @@ cd dashboard && npm ci
 - `pyproject.toml`: Tooling configuration for Ruff (linter/formatter), Mypy (`--strict` on `models/` and `verifier/`), Pytest (with coverage flags), and Import-Linter contracts.
 - `Makefile`: Targets as defined in Section 15 of `VM_FREE_TRACK.md`.
 - `requirements.txt`: Python package specifications.
-- `.gitignore`: Ignoring `.venv/`, `__pycache__/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `.coverage`, `htmlcov/`, `.env`, `dashboard/out/`, `dashboard/node_modules/`.
+- `.gitignore`: Ignoring `.venv/`, `__pycache__/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `.coverage`, `htmlcov/`, `.env`, `frontend/out/`, `frontend/node_modules/`.
 - `.env.example`: Example environment variables with empty values.
 
-#### Source Layout (`src/mendro/`)
-- `src/mendro/__init__.py`: Package root.
-- `src/mendro/models/`:
-  - `src/mendro/models/__init__.py`: Exports all enums, core models, and interfaces.
-  - `src/mendro/models/enums.py`: Enums (`Operation`, `FaultType`, `CheckStatus`, `Verdict`, `Risk`, `PlanSource`, `ReasonCode`).
-  - `src/mendro/models/core.py`: Frozen Pydantic v2 models (`Sample`, `FixPlan`, `CheckResult`, `Decision`, `Approval`, `ActionSpec`) and top-level `Policy` schema.
-  - `src/mendro/models/interfaces.py`: Abstract Base Classes (`Planner`, `Verifier`, `EvidenceSource`).
-- `src/mendro/config/`:
-  - `src/mendro/config/__init__.py`
-  - `src/mendro/config/policy.yaml`: Baseline policy matching Section 6 data.
-  - `src/mendro/config/loader.py`: YAML loader validating into `ActionSpec` mappings, `protected_targets`, and `thresholds`.
-  - `src/mendro/config/settings.py`: Sandbox root settings and safety assertions (sandbox root unset on Mac).
-- `src/mendro/evidence/`:
-  - `src/mendro/evidence/__init__.py`: Exports `EvidenceSource`, `FakeEvidence`, `EvidenceError`.
-  - `src/mendro/evidence/base.py`: Interface definition and exception types.
-  - `src/mendro/evidence/fake.py`: Dict-driven `FakeEvidence` implementation for deterministic unit and property tests.
+#### Source Layout (`backend/src/mendro/`)
+- `backend/src/mendro/__init__.py`: Package root.
+- `backend/src/mendro/models/`:
+  - `backend/src/mendro/models/__init__.py`: Exports all enums, core models, and interfaces.
+  - `backend/src/mendro/models/enums.py`: Enums (`Operation`, `FaultType`, `CheckStatus`, `Verdict`, `Risk`, `PlanSource`, `ReasonCode`).
+  - `backend/src/mendro/models/core.py`: Frozen Pydantic v2 models (`Sample`, `FixPlan`, `CheckResult`, `Decision`, `Approval`, `ActionSpec`) and top-level `Policy` schema.
+  - `backend/src/mendro/models/interfaces.py`: Abstract Base Classes (`Planner`, `Verifier`, `EvidenceSource`).
+- `backend/src/mendro/config/`:
+  - `backend/src/mendro/config/__init__.py`
+  - `backend/src/mendro/config/policy.yaml`: Baseline policy matching Section 6 data.
+  - `backend/src/mendro/config/loader.py`: YAML loader validating into `ActionSpec` mappings, `protected_targets`, and `thresholds`.
+  - `backend/src/mendro/config/settings.py`: Sandbox root settings and safety assertions (sandbox root unset on Mac).
+- `backend/src/mendro/evidence/`:
+  - `backend/src/mendro/evidence/__init__.py`: Exports `EvidenceSource`, `FakeEvidence`, `EvidenceError`.
+  - `backend/src/mendro/evidence/base.py`: Interface definition and exception types.
+  - `backend/src/mendro/evidence/fake.py`: Dict-driven `FakeEvidence` implementation for deterministic unit and property tests.
 - Stubs for package architecture compliance:
-  - `src/mendro/verifier/__init__.py`
-  - `src/mendro/planners/__init__.py`
-  - `src/mendro/matcher/__init__.py`
-  - `src/mendro/explain/__init__.py`
-  - `src/mendro/storage/__init__.py`
+  - `backend/src/mendro/verifier/__init__.py`
+  - `backend/src/mendro/planners/__init__.py`
+  - `backend/src/mendro/matcher/__init__.py`
+  - `backend/src/mendro/explain/__init__.py`
+  - `backend/src/mendro/storage/__init__.py`
 
-#### Test Layout (`tests/`)
-- `tests/__init__.py`
-- `tests/conftest.py`: Fixtures for `FakeEvidence` scenarios, temporary policy files, and sample models.
-- `tests/test_models.py`: Verifies model immutability (frozen), type validation, serialization, and enum values.
-- `tests/test_policy.py`: Verifies loading `policy.yaml`, schema validation, parsing into `ActionSpec`, rejecting invalid configs.
-- `tests/test_evidence.py`: Verifies `FakeEvidence` methods (`metrics`, `service_state`, `resolve_path`, `path_info`, `backup_info`) and `EvidenceError` simulation.
-- `tests/test_arch.py`: Verifies forbidden import boundaries via `import-linter`.
+#### Test Layout (`backend/tests/`)
+- `backend/tests/__init__.py`
+- `backend/tests/conftest.py`: Fixtures for `FakeEvidence` scenarios, temporary policy files, and sample models.
+- `backend/tests/test_models.py`: Verifies model immutability (frozen), type validation, serialization, and enum values.
+- `backend/tests/test_policy.py`: Verifies loading `policy.yaml`, schema validation, parsing into `ActionSpec`, rejecting invalid configs.
+- `backend/tests/test_evidence.py`: Verifies `FakeEvidence` methods (`metrics`, `service_state`, `resolve_path`, `path_info`, `backup_info`) and `EvidenceError` simulation.
+- `backend/tests/test_arch.py`: Verifies forbidden import boundaries via `import-linter`.
 
 ---
 
@@ -263,14 +263,14 @@ cd dashboard && npm ci
 
 ### 3. Policy Loader and FakeEvidence
 
-#### Policy Loader (`src/mendro/config/loader.py`)
-- Reads YAML file from disk (default: `src/mendro/config/policy.yaml`).
+#### Policy Loader (`backend/src/mendro/config/loader.py`)
+- Reads YAML file from disk (default: `backend/src/mendro/config/policy.yaml`).
 - Parses top-level fields: `version`, `sandbox_root`, `protected_targets`, `actions`, `thresholds`.
 - Iterates over `actions` dictionary, converting keys to `Operation` enum and validating each entry into a frozen `ActionSpec`.
 - Validates threshold mappings against required numeric metrics.
 - Provides support for testing fixtures to override `sandbox_root` without mutating the default file.
 
-#### FakeEvidence (`src/mendro/evidence/fake.py`)
+#### FakeEvidence (`backend/src/mendro/evidence/fake.py`)
 - Subclasses `EvidenceSource`.
 - Initialized from a Python dictionary representing machine state:
   - `metrics`: dict matching `Sample` fields or a callable/generator of samples.
@@ -285,23 +285,23 @@ cd dashboard && npm ci
 
 ### 4. Tests to Write First (TDD Approach)
 
-1. `tests/test_models.py`:
+1. `backend/tests/test_models.py`:
    - Instantiation of all enums; verify string representations.
    - Instantiation of all models with valid data.
    - Immutability check: verifying `ValidationError` or `FrozenInstanceError` when attempting to alter fields on instantiated models.
    - Validation checks: verifying invalid types, missing fields, or out-of-range values trigger `pydantic.ValidationError`.
-2. `tests/test_policy.py`:
-   - Load `src/mendro/config/policy.yaml` and verify all 5 actions parse into `ActionSpec` instances.
+2. `backend/tests/test_policy.py`:
+   - Load `backend/src/mendro/config/policy.yaml` and verify all 5 actions parse into `ActionSpec` instances.
    - Verify protected target patterns match the specification.
    - Verify error handling on malformed YAML or missing required keys.
-3. `tests/test_evidence.py`:
+3. `backend/tests/test_evidence.py`:
    - Instantiate `FakeEvidence` with a mock state dictionary.
    - Test `metrics()` returning valid `Sample`.
    - Test `service_state(name)` returning correct state and raising `EvidenceError` for missing service.
    - Test `resolve_path(path)` resolving simulated links and preventing sandbox escape in test mocks.
    - Test `backup_info(path)` verifying checksum match and mismatch responses.
    - Test raising `EvidenceError` when simulated error flag is set.
-4. `tests/test_arch.py`:
+4. `backend/tests/test_arch.py`:
    - Test import boundaries using `import-linter` to verify `verifier` does not import `planners`, `matcher`, or `explain`.
 
 ---
@@ -318,13 +318,13 @@ lint:
 	. .venv/bin/activate && ruff check . && ruff format --check .
 
 typecheck:
-	. .venv/bin/activate && mypy --strict src/mendro/models src/mendro/verifier && mypy src/mendro tests
+	. .venv/bin/activate && mypy --strict backend/src/mendro/models backend/src/mendro/verifier && mypy backend/src/mendro backend/tests
 
 arch:
 	. .venv/bin/activate && lint-imports
 
 test:
-	. .venv/bin/activate && pytest --cov=src/mendro --cov-report=term-missing tests/
+	. .venv/bin/activate && pytest --cov=backend/src/mendro --cov-report=term-missing backend/tests/
 
 eval-mutations:
 	. .venv/bin/activate && python -m mendro.eval.mutations
@@ -388,12 +388,12 @@ To be executed inside the workspace root upon user approval:
   - Fault types confirmed: `disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, `config_error`, plus `unknown`. (CPU is monitored metric only).
   - Timestamps: float POSIX seconds only, with injectable `Clock` interface. Recorded in `docs/decisions/0001-clock-posix-seconds.md`.
   - M26 split plan confirmed for T1: M26a (BLOCK), M26b (APPROVE), M26c (BLOCK & hold).
-  - `execute_guard` placed in `src/mendro/verifier/approval.py`.
+  - `execute_guard` placed in `backend/src/mendro/verifier/approval.py`.
 - **Phase T0 Completed**:
-  - Implemented core models, enums, clock, interfaces in `src/mendro/models/`.
-  - Implemented policy loader and `policy.yaml` in `src/mendro/config/`.
-  - Implemented `FakeEvidence` and `EvidenceError` in `src/mendro/evidence/`.
-  - Pinned all dependencies in `requirements.txt`.
+  - Implemented core models, enums, clock, interfaces in `backend/src/mendro/models/`.
+  - Implemented policy loader and `policy.yaml` in `backend/src/mendro/config/`.
+  - Implemented `FakeEvidence` and `EvidenceError` in `backend/src/mendro/evidence/`.
+  - Pinned all dependencies in `backend/requirements.txt`.
   - Established architecture boundaries and `import-linter` contracts.
   - `make check` passes with 100% test pass rate (19 tests) and 93% line coverage. Strict mypy passes with 0 errors.
   - Tagged `T0-done` locally.

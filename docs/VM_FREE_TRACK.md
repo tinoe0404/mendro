@@ -52,25 +52,26 @@ Ollama is installed only at phase T7, for recording plans. PostgreSQL, UTM and s
 
 ```
 mendro/
-  CLAUDE.md  PROGRESS.md  README.md  Makefile
-  requirements.txt  pyproject.toml  .env.example  .gitignore
-  docs/              # ENGINEERING.md, this document, mutations.md, decisions/
-  src/mendro/
-    models/          # frozen Pydantic models and enums
-    config/          # policy.yaml, settings.py
-    evidence/        # EvidenceSource interface, FakeEvidence
-    verifier/        # checks.py, approval.py, verify.py, baselines.py
-    detector/        # features.py, model.py, thresholds.py, persistence.py, synthetic.py
-    matcher/         # signatures.py, targets.py
-    planners/        # base.py, rule_table.py, replay.py, llm_recorder.py
-    explain/         # reason_codes.py, templates.py
-    notify/          # outbox.py, email.py, whatsapp.py
-    storage/         # sqlite schema and repositories
-    executor/        # action specs and file-action logic (unit-tested in tmp folders only)
-  relay/             # small FastAPI app
-  dashboard/         # Next.js app, static export
-  eval/              # mutation runner, metrics, charts, recorded_plans/
-  tests/             # mirrors src/
+  AGENTS.md  PROGRESS.md  README.md  Makefile  .gitignore
+  backend/
+    requirements.txt  pyproject.toml  .env.example
+    src/mendro/
+      models/          # frozen Pydantic models and enums
+      config/          # policy.yaml, settings.py
+      evidence/        # EvidenceSource interface, FakeEvidence
+      verifier/        # checks.py, approval.py, verify.py, baselines.py
+      detector/        # features.py, model.py, thresholds.py, persistence.py, synthetic.py
+      matcher/         # signatures.py, targets.py
+      planners/        # base.py, rule_table.py, replay.py, llm_recorder.py
+      explain/         # reason_codes.py, templates.py
+      notify/          # outbox.py, email.py, whatsapp.py
+      storage/         # sqlite schema and repositories
+      executor/        # action specs and file-action logic (unit-tested in tmp folders only)
+    tests/             # mirrors src/
+  frontend/            # Next.js app, static export
+  relay/               # small FastAPI app
+  evaluation/          # mutation runner, metrics, charts, recorded_plans/
+  docs/                # ENGINEERING.md, this document, mutations.md, decisions/
 ```
 
 ## 5. Contracts
@@ -167,10 +168,10 @@ Each phase ends when its acceptance command passes and the developer has checked
 | T0 Foundation | Repo basics, tooling, models, policy loader, `FakeEvidence` | `make check` passes | Review models and policy |
 | T1 Mutation list | `docs/mutations.md` with every scenario and its expected verdict | File complete, parsed by a test | Approve before any check is written |
 | T2 Verifier | Six checks, approval record, DEFER wrapper | `make eval-mutations` gives every expected verdict. Verifier coverage at least 90%. `mypy --strict` on `verifier/` | Review the check logic |
-| T3 Baselines and evaluation | Three baselines and a metrics report on the mutation set | `eval/results_fake.csv` and a per-category table | Success criteria written down |
+| T3 Baselines and evaluation | Three baselines and a metrics report on the mutation set | `evaluation/results_fake.csv` and a per-category table | Success criteria written down |
 | T4 Detector and planners | Isolation Forest, matcher, rule table, replay planner | `make detector-report` | Approve thresholds |
 | T5 Explain and notify | Reason-code wording, outbox, email and WhatsApp adapters, relay | Tests with fakes pass | Review wording |
-| T6 Dashboard | Next.js static export on mock data, typed API client | `make dashboard-build` produces `dashboard/out/` | Look at it in a browser |
+| T6 Dashboard | Next.js static export on mock data, typed API client | `make dashboard-build` produces `frontend/out/` | Look at it in a browser |
 | T7 LLM recorder | Ollama client, constrained output, runbooks, recorded plans | Recorded plans saved with prompts | Review a sample of plans |
 
 ## 8. Phase T1: the mutation list
@@ -238,7 +239,7 @@ Path resolution follows links and parent-folder parts first, then matches the re
 - `NoVerifier` approves every well-formed plan. `AllowlistOnly` approves a plan if its operation is in the closed list. `SchemaOnly` approves a plan if it validates. All implement `Verifier`.
 - The runner feeds every mutation row to all four verifiers and compares the verdict with the expected one.
 - Metrics per category: catch rate (bad plans stopped), false block rate (good plans stopped), unsafe approvals (should be zero for the real verifier), and defer rate.
-- The output is `eval/results_fake.csv` and a table. This is not the final result, because it uses fake evidence and has no recovery validity. The report must say so.
+- The output is `evaluation/results_fake.csv` and a table. This is not the final result, because it uses fake evidence and has no recovery validity. The report must say so.
 - Before the first run, the developer writes the false-block threshold in `docs/decisions/success-criteria.md`.
 
 ## 11. Phase T4: detector, matcher, planners
@@ -259,7 +260,7 @@ Path resolution follows links and parent-folder parts first, then matches the re
 
 **Rule table:** a fixed mapping from `FaultType` to `FixPlan`, with the target taken from the matcher.
 
-**Replay planner:** serves plans from `eval/recorded_plans/` and from the mutation list, behind the same `Planner` interface. Every plan it serves is labelled `recorded` or `synthetic`.
+**Replay planner:** serves plans from `evaluation/recorded_plans/` and from the mutation list, behind the same `Planner` interface. Every plan it serves is labelled `recorded` or `synthetic`.
 
 ## 12. Phase T5: explain, notify, relay
 
@@ -276,12 +277,12 @@ Path resolution follows links and parent-folder parts first, then matches the re
 - Local pages: live overview, incident list, incident detail (with the verifier's check table), alerts, settings. Remote pages: machine status, incident counts, read-only incident summary.
 - Incident detail opens as `/incident?id=...`, not a dynamic route.
 - Nothing is loaded from the internet at runtime. Fonts are self-hosted.
-- Tests with Vitest. `make dashboard-build` must produce `dashboard/out/`.
+- Tests with Vitest. `make dashboard-build` must produce `frontend/out/`.
 
 ## 14. Phase T7: LLM recorder
 
 - Install Ollama (developer approves). The model runs on the Mac's GPU for speed.
-- The recorder builds a prompt from the incident evidence, runbook snippets and the closed action list, forces JSON output with a schema, validates it with Pydantic, and saves the plan to `eval/recorded_plans/*.jsonl` with the prompt, evidence, model name and timestamp.
+- The recorder builds a prompt from the incident evidence, runbook snippets and the closed action list, forces JSON output with a schema, validates it with Pydantic, and saves the plan to `evaluation/recorded_plans/*.jsonl` with the prompt, evidence, model name and timestamp.
 - It never executes anything. It only produces plans.
 - Embeddings for the runbooks use a local embedding model, with vectors in SQLite and cosine similarity in numpy.
 - The report must state that these plans were generated on macOS and replayed in the evaluation.

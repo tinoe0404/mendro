@@ -10,7 +10,7 @@ When it is finished, the dashboard runs in a browser with fake but realistic dat
 
 Done means all of this is true:
 
-- `make dashboard-build` produces two static builds: `dashboard/out/local` and `dashboard/out/remote`.
+- `make dashboard-build` produces two static builds: `frontend/out/local` and `frontend/out/remote`.
 - The local build has six pages (overview, incidents, incident detail, alerts, settings, demo) plus login.
 - The remote build has three pages (fleet, machine, counts).
 - All seven mock scenarios in section 6 play out correctly and are readable by a non-technical owner.
@@ -271,7 +271,7 @@ The remote view never shows raw telemetry, evidence detail or any control that s
 ## 10. Repository layout
 
 ```
-dashboard/
+frontend/
   package.json  tsconfig.json  next.config.mjs  tailwind.config.ts
   scripts/check-static.mjs
   src/
@@ -306,7 +306,7 @@ Each phase ends when its acceptance passes and the developer has looked at it in
 
 | Target | Does |
 |---|---|
-| `make dashboard-install` | `npm ci` in `dashboard/` |
+| `make dashboard-install` | `npm ci` in `frontend/` |
 | `make dashboard-dev` | Dev server with the mock source |
 | `make dashboard-check` | ESLint, `tsc --noEmit`, Vitest, `check-static.mjs` |
 | `make dashboard-build` | Builds local and remote into `out/local` and `out/remote` |
@@ -328,7 +328,7 @@ The relay must provide `GET /machines`, `GET /machines/{id}` and `GET /incidents
 
 ## 14. Rules for the agent on this track
 
-1. Work only inside `dashboard/`, plus the dashboard targets in the `Makefile` and notes in `PROGRESS.md`. Do not touch any Python file.
+1. Work only inside `frontend/`, plus the dashboard targets in the `Makefile` and notes in `PROGRESS.md`. Do not touch any Python file.
 2. Mock data must be realistic and consistent with the models. Do not invent fields that are not in section 6.1. Propose additions in `PROGRESS.md` and stop.
 3. No network calls and no external assets in the built output.
 4. Every npm package needs a one-line reason, and the developer approves installs. List the exact command first.
