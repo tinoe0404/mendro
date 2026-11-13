@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test eval-mutations detector-report dashboard-build check
+.PHONY: help setup lint typecheck arch test eval-mutations detector-report dashboard-build check frontend-install frontend-dev frontend-check frontend-build
 
 help:
 	@echo "Available targets:"
@@ -46,7 +46,18 @@ eval-mutations:
 detector-report:
 	cd backend && ../$(PYTHON) -m mendro.detector.report
 
-dashboard-build:
-	cd frontend && npm run build
+dashboard-build: frontend-build
+
+frontend-install:
+	cd frontend && npm ci
+
+frontend-dev:
+	cd frontend && NEXT_PUBLIC_MENDRO_VIEW=local npm run dev
+
+frontend-check:
+	cd frontend && npm run lint && npx tsc --noEmit && npm run test && node scripts/check-static.mjs
+
+frontend-build:
+	cd frontend && npm run build:local && npm run build:remote && node scripts/check-static.mjs
 
 check: lint typecheck arch test

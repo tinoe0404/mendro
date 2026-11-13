@@ -18,6 +18,7 @@ htmlcov/
 # Type checking & Linting
 .mypy_cache/
 .ruff_cache/
+*.tsbuildinfo
 
 # Environment files & Secrets
 .env

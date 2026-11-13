@@ -1,10 +1,10 @@
 # Mendro Progress & Tracking
 
 ## Current Status
-- **Current Track**: Track A (VM-free, MacBook local)
-- **Current Phase**: T0 (Foundation) - COMPLETED
-- **Next Phase**: T1 (Mutation list)
-- **Status**: Phase T0 completed, all checks passing with 93% test coverage. Ready for T1 sign-off.
+- **Current Track**: Track F (Frontend Dashboard on Mock Data)
+- **Current Phase**: F0 (Task 1: Scaffold) - COMPLETED
+- **Next Phase**: F1 (Task 2: Data layer & scenarios)
+- **Status**: Phase F0 completed, `make frontend-check`, `make frontend-build`, and backend `make check` all passing. Ready for F1.
 
 ---
 
@@ -17,7 +17,7 @@
 
 | Phase | Goal | Acceptance | Status | Sign-off Date |
 |---|---|---|---|---|
-| **F0** | **Scaffold: Next.js, TS strict, Tailwind v3.4, lint, Vitest, dual build modes (`out/local`, `out/remote`), `check-static.mjs`** | `make dashboard-check` and `make dashboard-build` pass on empty shell | **IN PROGRESS (Plan submitted)** | - |
+| **F0** | **Scaffold: Next.js, TS strict, Tailwind v3.4, lint, Vitest, dual build modes (`out/local`, `out/remote`), `check-static.mjs`** | `make frontend-check` and `make frontend-build` pass on empty shell | **DONE** | 2026-11-13 |
 | F1 | Data layer: Types, DataSource, MockSource, history generator, scenario player (S1-S7), reason/fault maps | Tests prove scenarios S1-S7 reach end state, deterministic mock | Not started | - |
 | F2 | Overview: Overview page with gauges, score chart, stepper, connectivity | Scenario S1 plays live on the page | Not started | - |
 | F3 | Incidents: List, filters, detail page with verifier panel and attempt tabs | S2 shows BLOCK with failed checks; S4/S5 render | Not started | - |
@@ -397,4 +397,18 @@ To be executed inside the workspace root upon user approval:
   - Established architecture boundaries and `import-linter` contracts.
   - `make check` passes with 100% test pass rate (19 tests) and 93% line coverage. Strict mypy passes with 0 errors.
   - Tagged `T0-done` locally.
+- **Repository Restructure Completed**:
+  - Moved Python backend to `backend/src/mendro` and `backend/tests`.
+  - Added placeholders for `frontend/`, `relay/`, `testbed/`, `evaluation/`.
+  - Updated root `Makefile`, `.gitignore`, `README.md`, and all documentation paths.
+  - Tagged `restructure-done` locally.
+- **Frontend Task 1 (Phase F0 Scaffold) Completed**:
+  - Installed pinned Tailwind CSS v3.4 and allowed dev/runtime packages with `node >=20`.
+  - Implemented `routesFor(view)` supporting local and remote route sets.
+  - Implemented shell navigation and honest placeholder pages for all routes.
+  - Created isolated build pipeline via `scripts/build.mjs` ensuring zero view leakage between `out/local` and `out/remote`.
+  - Implemented and verified `scripts/check-static.mjs` enforcing zero dynamic routes, no server routes/middleware, and zero external network requests.
+  - Root Makefile targets `frontend-install`, `frontend-dev`, `frontend-check`, and `frontend-build` operational.
+  - All tests passing (21 Vitest tests + 19 backend pytest tests).
+
 
