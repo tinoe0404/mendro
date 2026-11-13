@@ -1,0 +1,47 @@
+/**
+ * Design tokens from docs/FRONTEND_DESIGN.md section 1.
+ * This is the ONLY file that may contain colour literals.
+ * Every other file must reference these CSS variables via Tailwind classes.
+ */
+
+/* ===== Light theme (default) ===== */
+:root {
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --fg: #000000;
+  --fg-muted: rgba(0,0,0,0.62);
+  --border: rgba(0,0,0,0.10);
+  --hover: rgba(0,0,0,0.04);
+  --blue-100: #EAF4FF;
+  --blue-300: #BFDFFF;
+  --blue-500: #7CC0FF;
+
+  --black: #000000;
+  --white: #FFFFFF;
+
+  /* Shadows: only this one is allowed */
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
+
+  /* Focus ring */
+  --ring: var(--blue-300);
+  --ring-offset: 2px;
+}
+
+/* ===== Dark theme ===== */
+.dark {
+  --bg: #000000;
+  --surface: #0A0A0A;
+  --fg: #FFFFFF;
+  --fg-muted: rgba(255,255,255,0.65);
+  --border: rgba(255,255,255,0.14);
+  --hover: rgba(255,255,255,0.06);
+  --blue-100: #0B1B2B;
+  --blue-300: #7CC0FF;
+  --blue-500: #BFDFFF;
+
+  --black: #000000;
+  --white: #FFFFFF;
+
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
+  --ring: var(--blue-300);
+}

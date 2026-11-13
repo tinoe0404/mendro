@@ -2,9 +2,9 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F0 (Task 1: Scaffold) - COMPLETED
-- **Next Phase**: F1 (Task 2: Data layer & scenarios)
-- **Status**: Phase F0 completed, `make frontend-check`, `make frontend-build`, and backend `make check` all passing. Ready for F1.
+- **Current Phase**: F0 (Task 2: Design system and app shell) - COMPLETED
+- **Next Phase**: Task 3 (Data layer & scenarios)
+- **Status**: Phase F0 Task 2 completed. `make frontend-check`, `make frontend-build`, and backend `make check` all passing. Ready for Task 3.
 
 ---
 
@@ -410,5 +410,14 @@ To be executed inside the workspace root upon user approval:
   - Implemented and verified `scripts/check-static.mjs` enforcing zero dynamic routes, no server routes/middleware, and zero external network requests.
   - Root Makefile targets `frontend-install`, `frontend-dev`, `frontend-check`, and `frontend-build` operational.
   - All tests passing (21 Vitest tests + 19 backend pytest tests).
+- **Frontend Task 2 (Design System & App Shell) Completed**:
+  - Implemented CSS variables token file `frontend/src/styles/tokens.css` strictly adhering to FRONTEND_DESIGN.md section 1 palette.
+  - Integrated self-hosted Inter variable font via `@fontsource-variable/inter` and monospace stack `ui-monospace`.
+  - Built design enforcement validator `frontend/scripts/check-design.mjs` with unit tests in `tests/design-check.test.ts`, wired into `make frontend-check`.
+  - Verified WCAG 2.1 contrast ratios (all >= 4.5:1, up to 21.0:1) across both themes in `frontend/tests/contrast.test.ts`.
+  - Redesigned `AppShell` and `Navigation` with 240px desktop sidebar, mobile top bar with menu button and slide-in panel, skip-to-content link, landmarks, active item styling (`bg-blue-100`, `aria-current="page"`), Lucide route icons, and persistent theme toggle (system/light/dark) with zero-flash inline head script.
+  - Implemented UI components in `frontend/src/components/ui/`: `Button`, `Card`, `StatusPill`, `Input`, `Tabs`, `Table`, `EmptyState`, `Skeleton`, `PageHeader`, `ThemeToggle`.
+  - Added `/styleguide` living reference page included in both static builds.
+  - All verification gates passing: `make frontend-check` (64 Vitest tests, ESLint, TypeScript, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests).
 
 

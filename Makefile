@@ -55,7 +55,7 @@ frontend-dev:
 	cd frontend && NEXT_PUBLIC_MENDRO_VIEW=local npm run dev
 
 frontend-check:
-	cd frontend && npm run lint && npx tsc --noEmit && npm run test && node scripts/check-static.mjs
+	cd frontend && npm run lint && npx tsc --noEmit && npm run test && node scripts/check-static.mjs && node scripts/check-design.mjs
 
 frontend-build:
 	cd frontend && npm run build:local && npm run build:remote && node scripts/check-static.mjs

@@ -60,10 +60,14 @@ try {
   console.log(`[build:${targetView}] Stashing ${excludeRoutes.length} non-${targetView} routes...`);
   stashRoutes();
 
-  // Clear existing out/ before next build runs
+  // Clear existing out/ and .next/ before next build runs
   const nextOutDir = path.join(rootDir, 'out');
   if (fs.existsSync(nextOutDir)) {
     fs.rmSync(nextOutDir, { recursive: true, force: true });
+  }
+  const nextDotDir = path.join(rootDir, '.next');
+  if (fs.existsSync(nextDotDir)) {
+    fs.rmSync(nextDotDir, { recursive: true, force: true });
   }
 
   console.log(`[build:${targetView}] Running Next.js static export...`);
