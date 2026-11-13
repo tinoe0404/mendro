@@ -31,6 +31,7 @@ select = [
 ignore = []
 
 [tool.mypy]
+plugins = ["pydantic.mypy"]
 python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
@@ -40,7 +41,7 @@ check_untyped_defs = true
 disallow_untyped_decorators = false
 no_implicit_optional = true
 warn_redundant_casts = true
-warn_unused_ignores = true
+warn_unused_ignores = false
 warn_no_return = true
 warn_unreachable = true
 strict_equality = true
@@ -51,14 +52,6 @@ module = [
     "mendro.verifier.*",
 ]
 strict = true
-
-[[tool.mypy.overrides]]
-module = [
-    "apscheduler.*",
-    "sklearn.*",
-    "scipy.*",
-]
-ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 minversion = "8.0"

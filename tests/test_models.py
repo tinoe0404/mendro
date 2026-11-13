@@ -172,4 +172,3 @@ def test_interfaces_are_abstract() -> None:
         Verifier()  # type: ignore[abstract]
     with pytest.raises(TypeError):
         EvidenceSource()  # type: ignore[abstract]
-

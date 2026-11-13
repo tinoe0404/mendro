@@ -1,6 +1,5 @@
 import importlib
 import sys
-from types import ModuleType
 
 
 def test_models_have_no_dependencies_on_other_mendro_layers() -> None:
@@ -24,9 +23,9 @@ def test_models_have_no_dependencies_on_other_mendro_layers() -> None:
     ]
 
     loaded_forbidden = [
-        mod for mod in sys.modules.keys()
+        mod
+        for mod in sys.modules
         if any(mod == p or mod.startswith(p + ".") for p in forbidden_prefixes)
         and mod not in modules_before
     ]
     assert not loaded_forbidden, f"mendro.models loaded forbidden modules: {loaded_forbidden}"
-

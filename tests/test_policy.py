@@ -91,4 +91,3 @@ actions:
     )
     with pytest.raises((ValidationError, ValueError, KeyError)):
         load_policy(bad_yaml)
-

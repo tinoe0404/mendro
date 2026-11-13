@@ -1,9 +1,6 @@
-# pyrefly: ignore[missing-import]
 import pytest
 
-# pyrefly: ignore[missing-import]
 from mendro.evidence.fake import FakeEvidence
-# pyrefly: ignore[missing-import]
 from mendro.models.clock import FakeClock
 
 
@@ -15,4 +12,3 @@ def fake_clock() -> FakeClock:
 @pytest.fixture
 def empty_fake_evidence() -> FakeEvidence:
     return FakeEvidence({})
-

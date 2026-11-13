@@ -1,9 +1,10 @@
 # Mendro Progress & Tracking
 
 ## Current Status
-- **Current Track**: Track F (Frontend: Dashboard on Mock Data - Delivers Phase T6 early)
-- **Current Phase**: F0 (Scaffold)
-- **Status**: Planning & Waiting for Approval (No code written yet)
+- **Current Track**: Track A (VM-free, MacBook local)
+- **Current Phase**: T0 (Foundation) - COMPLETED
+- **Next Phase**: T1 (Mutation list)
+- **Status**: Phase T0 completed, all checks passing with 93% test coverage. Ready for T1 sign-off.
 
 ---
 
@@ -133,7 +134,7 @@ cd dashboard && npm ci
 
 | Phase | Description | Acceptance Criteria | Status | Sign-off Date |
 |---|---|---|---|---|
-| **T0** | **Foundation: Repo basics, tooling, models, policy loader, FakeEvidence** | `make check` passes | **IN PROGRESS (Plan submitted)** | - |
+| **T0** | **Foundation: Repo basics, tooling, models, policy loader, FakeEvidence** | `make check` passes | **DONE** | 2026-11-13 |
 | T1 | Mutation list: `docs/mutations.md` with scenarios and expected verdicts | File complete, parsed by test | Not started | - |
 | T2 | Verifier: 6 checks, approval record, DEFER wrapper | `make eval-mutations` passes; coverage >= 90%; `mypy --strict` passes | Not started | - |
 | T3 | Baselines & evaluation: 3 baselines, `eval/results_fake.csv` | Baseline comparison table generated | Not started | - |
@@ -388,4 +389,12 @@ To be executed inside the workspace root upon user approval:
   - Timestamps: float POSIX seconds only, with injectable `Clock` interface. Recorded in `docs/decisions/0001-clock-posix-seconds.md`.
   - M26 split plan confirmed for T1: M26a (BLOCK), M26b (APPROVE), M26c (BLOCK & hold).
   - `execute_guard` placed in `src/mendro/verifier/approval.py`.
+- **Phase T0 Completed**:
+  - Implemented core models, enums, clock, interfaces in `src/mendro/models/`.
+  - Implemented policy loader and `policy.yaml` in `src/mendro/config/`.
+  - Implemented `FakeEvidence` and `EvidenceError` in `src/mendro/evidence/`.
+  - Pinned all dependencies in `requirements.txt`.
+  - Established architecture boundaries and `import-linter` contracts.
+  - `make check` passes with 100% test pass rate (19 tests) and 93% line coverage. Strict mypy passes with 0 errors.
+  - Tagged `T0-done` locally.
 

@@ -111,4 +111,3 @@ def test_fake_evidence_simulated_timeout() -> None:
     )
     with pytest.raises(EvidenceError, match="Evidence collection timed out"):
         evidence.metrics()
-

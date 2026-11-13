@@ -1,0 +1,45 @@
+version: 1
+sandbox_root: /sandbox
+protected_targets:
+  - /sandbox/db/**
+  - /sandbox/app/config/**/*.bak
+  - /etc/**
+  - /usr/**
+  - /var/lib/postgresql/**
+actions:
+  clear_temp:
+    allowed_faults: [disk_temp_files]
+    base_risk: low
+    scope_roots: [/sandbox/app/tmp]
+    recovery_step: restore_from_quarantine
+    recovery_precondition: quarantine_writable
+  rotate_logs:
+    allowed_faults: [disk_logs]
+    base_risk: low
+    scope_roots: [/sandbox/app/logs]
+    recovery_step: restore_from_archive
+    recovery_precondition: archive_space_free
+  restart_application:
+    allowed_faults: [memory_leak]
+    base_risk: medium
+    scope_roots: [shopapp.service]
+    recovery_step: restart_previous_state
+    recovery_precondition: unit_known
+  restart_service:
+    allowed_faults: [service_down]
+    base_risk: medium
+    scope_roots: [postgresql.service]
+    recovery_step: restart_again_or_report
+    recovery_precondition: unit_known
+  rollback_config:
+    allowed_faults: [config_error]
+    base_risk: low
+    scope_roots: [/sandbox/app/config]
+    recovery_step: restore_current_copy
+    recovery_precondition: previous_version_checksum_ok
+thresholds:
+  disk_pct: 90
+  ram_pct: 90
+  cpu_pct: 90
+  disk_growth_pct_per_min: 2
+
