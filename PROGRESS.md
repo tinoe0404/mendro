@@ -2,9 +2,9 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F0 (Task 2: Design system and app shell) - COMPLETED
-- **Next Phase**: Task 3 (Data layer & scenarios)
-- **Status**: Phase F0 Task 2 completed. `make frontend-check`, `make frontend-build`, and backend `make check` all passing. Ready for Task 3.
+- **Current Phase**: F1 (Task 3: Types and data layer) - COMPLETED
+- **Next Phase**: Task 4 (Mock engine and scenarios S1-S7)
+- **Status**: Phase F1 Task 3 completed. `make frontend-check`, `make frontend-build`, and backend `make check` all passing. Ready for Task 4.
 
 ---
 
@@ -419,5 +419,15 @@ To be executed inside the workspace root upon user approval:
   - Implemented UI components in `frontend/src/components/ui/`: `Button`, `Card`, `StatusPill`, `Input`, `Tabs`, `Table`, `EmptyState`, `Skeleton`, `PageHeader`, `ThemeToggle`.
   - Added `/styleguide` living reference page included in both static builds.
   - All verification gates passing: `make frontend-check` (64 Vitest tests, ESLint, TypeScript, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests).
+- **Frontend Task 3 (Types & Data Layer) Completed**:
+  - Defined types in `frontend/src/lib/types.ts` strictly mirroring FRONTEND_SPEC.md section 6.1 with runtime const arrays and derived types for Operation, FaultType, CheckStatus, Verdict, Risk, PlanSource, ReasonCode, IncidentStatus, and ScenarioId.
+  - Added contract test `frontend/tests/contract.test.ts` reading `backend/src/mendro/models/enums.py` (read-only) asserting all frontend lists match backend enum values, with documented frontend extras (`NOT_RUN` in CheckStatus, `IncidentStatus`).
+  - Implemented `DataSource` interface and `DataError` ('not_implemented' | 'network' | 'not_found') in `frontend/src/data/source.ts`, along with stub sources `LocalAgentSource` and `RelaySource` in `frontend/src/data/live/`.
+  - Created `DataProvider` context and factory in `frontend/src/data/provider.tsx` with polling intervals (overview 2000ms, incidents 3000ms, alerts 3000ms, others 5000ms) and clear Task 4 error for mock source.
+  - Implemented SWR data hooks in `frontend/src/hooks/` (`useOverview`, `useIncidents`, `useIncident`, `useAlerts`, `useSettings`, `useMachines`, `useMachine`, `useIncidentCounts`), verified with `StubSource` in `tests/hooks.test.tsx`.
+  - Added `frontend/src/lib/reasonCodes.ts` with calm, plain-language owner sentences (zero snake_case, zero uppercase tokens, zero jargon) and technical descriptions for all 17 reason codes.
+  - Defined plain names, descriptions, and the 6 canonical verifier checks in exact sequence in `frontend/src/lib/names.ts`, documented in `docs/decisions/0003-verifier-check-ids.md`.
+  - Implemented `frontend/src/lib/format.ts` pure formatting utilities (`formatRelative`, `formatExact`, `formatPercent`, `formatDuration`, `formatScore`) with extensive edge-case tests.
+  - All gates passing: `make frontend-check` (111 Vitest tests in 12 suites, ESLint, TypeScript, check-static, check-design), `make frontend-build` (dual views), and `make check` (19 backend tests).
 
 
