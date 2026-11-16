@@ -37,7 +37,7 @@ export function getMachineDetail(
   const machine = machines.find((m) => m.id === id);
   if (!machine) return null;
 
-  const recent: RemoteIncidentSummary[] = history.slice(0, 10).map((inc) => {
+  const recent: RemoteIncidentSummary[] = history.map((inc) => {
     let outcome: RemoteIncidentSummary['outcome'] = 'cleared';
     if (inc.status === 'resolved') outcome = 'fixed';
     else if (inc.status === 'rolled_back') outcome = 'rolled_back';

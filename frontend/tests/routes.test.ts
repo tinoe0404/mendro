@@ -8,7 +8,7 @@ describe('routesFor', () => {
     expect(routesWithNav).toEqual([
       { path: '/', nav: true },
       { path: '/incidents', nav: true },
-      { path: '/incident', nav: true },
+      { path: '/incident', nav: false },
       { path: '/alerts', nav: true },
       { path: '/settings', nav: true },
       { path: '/demo', nav: true },
@@ -16,13 +16,18 @@ describe('routesFor', () => {
     ]);
   });
 
-  it('returns exactly the specified remote routes with nav true', () => {
+  it('returns exactly the specified remote routes with nav flags and expected labels', () => {
     const remoteRoutes = routesFor('remote');
-    const routesWithNav = remoteRoutes.map((r) => ({ path: r.path, nav: r.nav }));
+    const routesWithNav = remoteRoutes.map((r) => ({
+      path: r.path,
+      label: r.label,
+      nav: r.nav,
+    }));
     expect(routesWithNav).toEqual([
-      { path: '/', nav: true },
-      { path: '/machine', nav: true },
-      { path: '/counts', nav: true },
+      { path: '/', label: 'Machines', nav: true },
+      { path: '/machine', label: 'Machine', nav: false },
+      { path: '/counts', label: 'Incident counts', nav: true },
+      { path: '/login', label: 'Login', nav: false },
     ]);
   });
 

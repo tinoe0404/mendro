@@ -2,9 +2,102 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F4 (Task 13: Demo control and login) - COMPLETED
-- **Next Phase**: Task 14 (Remote fleet view)
-- **Status**: Task 13 completed. All checks passed. Ready for Task 14.
+- **Current Phase**: F5 (Task 14: Remote fleet view) - IN PROGRESS
+- **Next Phase**: Task 15 (Verification and cleanup)
+- **Status**: Task 14 plan drafted. Commencing implementation.
+
+### Task 14 Plan: Remote Fleet View
+
+#### 1. Architecture & Design Decisions
+- **Routes & Static Check**:
+  - In `src/lib/routes.ts`, configure `REMOTE_ROUTES` with:
+    - `/` ("Machines", `nav: true`)
+    - `/counts` ("Incident counts", `nav: true`)
+    - `/machine` ("Machine", `nav: false`)
+    - `/login` ("Login", `nav: false`)
+  - Update `LOCAL_ROUTES`: change `/incident` to `nav: false` (detail page requiring query parameter ID).
+  - Update `scripts/check-static.mjs` and its tests:
+    - Treat `/` and `/login` as shared routes permitted in both `out/local` and `out/remote`.
+    - Local-only routes remain: `['incidents', 'incident', 'alerts', 'settings', 'demo']`.
+    - Remote-only routes remain: `['machine', 'counts']`.
+- **Makefile Target**:
+  - Add `frontend-dev-remote` running dev server with `NEXT_PUBLIC_MENDRO_VIEW=remote NEXT_PUBLIC_DATA_SOURCE=mock npm run dev -- -p 3001`.
+- **Auth Abstraction Extension (Approved Change)**:
+  - Modify `Auth.signIn` in `src/auth/types.ts` to accept `opts: { identifier?: string; password: string }`.
+  - Update `MockAuth`:
+    - Accept `{ identifier?: string; password: string }`.
+    - If `identifier` is provided, require it to contain `@` and `.` (otherwise fail).
+    - Password validation remains: non-empty and `!== 'wrong'` (otherwise fail).
+    - Failure tracking and 5-attempt 30-second lockout preserved.
+  - Update `LiveAuth`, `AuthProvider`, and existing auth and login tests for backward and forward compatibility.
+- **Fleet Domain Logic (`src/lib/fleet.ts`)**:
+  - `STALE_AFTER_MINUTES = 15` (snapshots sent when connection allows; silence > 15m is stale).
+  - `machineState(machine, now)`: returns `{ state: 'healthy' | 'incident' | 'attention' | 'unreachable', stale: boolean, silentFor: number }`.
+    - Machine is `unreachable` if `machine.health === 'unreachable'` or `(now - machine.last_seen) > STALE_AFTER_MINUTES * 60`.
+    - Otherwise preserves `machine.health`.
+  - `sortMachines(machines, now)`: sort priority `attention` -> `incident` -> `unreachable` -> `healthy`. Alphabetical by machine name within groups, stable.
+  - `fleetSummary(machines, now)`: counts by state and plain summary sentence (e.g. "3 machines. 1 healthy, 1 fixing a problem, 1 not heard from."). Singular "1 machine." Omit zero groups.
+- **Remote Plain-Language Text (`src/lib/remoteText.ts`)**:
+  - Status pills mapping: `healthy` -> ("Healthy", approve), `incident` -> ("Fixing a problem", in-progress), `attention` -> ("Needs attention", block), `unreachable` -> ("Not heard from", not-run).
+  - Silence text: "Not heard from for [duration]. The machine may be offline or switched off." using `formatDuration`.
+  - Last-known line for unreachable machines: "Last known: no open problems." or "Last known: [N] problem(s) being fixed."
+  - Open problems line for reachable machines: "No open problems" or "[N] problem(s) being fixed".
+  - Outcome pills: `fixed` ("Fixed", approve), `rolled_back` ("Undone", rolled-back), `blocked` ("Stopped", block), `deferred` ("Held", defer), `cleared` ("Cleared", not-run).
+  - Safety-checks column words: `APPROVE` ("Approved"), `BLOCK` ("Stopped"), `DEFER` ("Held"), `null` ("None").
+  - Privacy notice: "This view shows summaries only. Detailed readings and safety checks stay on each machine."
+- **Counts Analytics & Download (`src/lib/counts.ts`, `src/lib/download.ts`)**:
+  - `totalsByWeek(data)`: sums counts across faults per week, sorted oldest to newest.
+  - `totalsByFault(data)`: sums counts across all weeks per fault, sorted descending, stable.
+  - `windowTotal(data, weeks)`: total incident count in the last N weeks.
+  - `mostCommon(data, weeks)`: `{ fault_type, count }` with highest occurrences in window, or null if none.
+  - `toCsv(data)`: CSV output formatted with header `"Week,Fault,Count\n"`, sorted week asc, then fault asc.
+  - `downloadText(name, text)`: creates a temporary Blob, object URL, and anchor click.
+- **Remote Pages & Components**:
+  - `/` Fleet page (`src/app/page.tsx`):
+    - Conditional rendering based on `getViewMode() === 'remote'`.
+    - Header "Machines" with fleet summary sentence.
+    - Mock badge: "Showing demonstration fleet." (mock mode only).
+    - Grid of `MachineCard` components sorted by `sortMachines`.
+    - Calm loading skeleton and error state with Retry.
+  - `/machine/?id=` Machine Detail page (`src/app/machine/page.tsx`):
+    - Reads query param `id`.
+    - Loading skeleton and calm "Machine not found" Card if missing or non-existent.
+    - Calm warning banner when unreachable (silence text + last-known line).
+    - Status card: name, state pill, last seen (relative time with exact on hover), open problems count.
+    - Recent incidents table: Time, Problem, Fix taken, Outcome, Safety checks.
+    - Client-side pagination (10 per page) with Previous and Next buttons.
+    - Empty state: "No recent incidents recorded for this machine."
+    - Privacy footer.
+  - `/counts/` Incident Counts page (`src/app/counts/page.tsx`):
+    - Header "Incident counts" with muted sentence "Aggregated counts from the fleet. Used to spot repeated problems."
+    - Summary cards: Total incidents (last 12 weeks), Most common problem (plain name and count), Active weeks.
+    - Recharts BarChart: stacked/grouped bars by week, using design system tokens (`--border`, `--blue-300`, `--blue-500`, black text), `aria-label` describing contents.
+    - Accessible Table: Week, Fault, Incidents, sorted week desc. Mobile-responsive card layout on small screens.
+    - Ghost button "Export CSV" invoking `downloadText`.
+    - Quiet note: "Counts are updated when machines check in."
+    - Privacy footer.
+  - `/login/` Remote Login (`src/app/login/page.tsx`):
+    - In remote view, displays Email and Password inputs.
+    - Heading "Remote sign in", muted sentence "Sign in to view your fleet's status."
+    - Mock line: "Demonstration build: any email and password work."
+    - Redirects to `/` on success.
+  - Privacy footer component (`PrivacyFooter` in `src/components/ui/` or `src/components/shell/`).
+- **Dev Scenario Guard (`src/hooks/useDevScenario.ts`)**:
+  - No-op when `process.env.NEXT_PUBLIC_MENDRO_VIEW === 'remote'`.
+- **Privacy Enforcement (`tests/privacy.test.tsx`)**:
+  - Verifies remote pages do not leak CPU/RAM/disk percentages, anomaly scores, check codes (C1..C6), evidence dicts, raw paths, audit logs, or command buttons.
+
+#### 2. TDD Steps & Test Coverage Plan
+- 1. Update `routes.ts`, `routes.test.ts`, `check-static.mjs`, `check-static.test.ts`.
+- 2. Makefile: add `frontend-dev-remote`.
+- 3. Auth extension: update `types.ts`, `MockAuth.ts`, `LiveAuth.ts`, `index.tsx`, `auth.test.ts`, `login-page.test.tsx`.
+- 4. Fleet logic: write `tests/fleet.test.ts`, implement `src/lib/fleet.ts`.
+- 5. Remote text: write `tests/remote-text.test.ts`, implement `src/lib/remoteText.ts`.
+- 6. Counts logic: write `tests/counts.test.ts`, implement `src/lib/counts.ts` & `src/lib/download.ts`.
+- 7. Dev scenario remote guard: write `tests/dev-scenario-remote.test.ts`, update `useDevScenario.ts`.
+- 8. UI pages & components: write `fleet-page.test.tsx`, `machine-page.test.tsx`, `counts-page.test.tsx`, `remote-login.test.tsx`, `privacy.test.tsx`, implement pages.
+- 9. Shell & navigation tests: update `shell.test.tsx`.
+- 10. Verification: `make frontend-check`, `make frontend-build`, `make check`.
 
 ### Task 13 Completion Summary: Demo Control and Login
 

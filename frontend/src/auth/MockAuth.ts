@@ -1,4 +1,4 @@
-import type { Auth } from './types';
+import type { Auth, SignInCredentials } from './types';
 import { type Clock, SystemClock } from '@/lib/clock';
 
 export interface MockAuthOptions {
@@ -28,7 +28,7 @@ export class MockAuth implements Auth {
     return this.inMemorySignedIn;
   }
 
-  async signIn(password: string): Promise<
+  async signIn(credentials: SignInCredentials | string): Promise<
     | { ok: true }
     | { ok: false; reason: 'wrong' | 'locked'; retryInSeconds?: number }
   > {
@@ -45,8 +45,17 @@ export class MockAuth implements Auth {
       this.consecutiveFailures = 0;
     }
 
-    // Fail if empty or "wrong"
-    if (!password || password === 'wrong') {
+    const identifier =
+      typeof credentials === 'string' ? undefined : credentials.identifier;
+    const password =
+      typeof credentials === 'string' ? credentials : credentials.password;
+
+    // Fail if identifier is provided but does not contain both '@' and '.'
+    const identifierValid =
+      identifier === undefined || (identifier.includes('@') && identifier.includes('.'));
+
+    // Fail if empty, "wrong", or invalid identifier
+    if (!password || password === 'wrong' || !identifierValid) {
       this.consecutiveFailures++;
       if (this.consecutiveFailures >= 5) {
         this.lockedUntil = now + 30;

@@ -109,7 +109,7 @@ describe('check-static static analysis', () => {
       expect(errors).toContain('View leakage: out/remote contains local-only route "alerts"');
     });
 
-    it('passes when local and remote outputs strictly match their view routes', () => {
+    it('passes when local and remote outputs strictly match their view routes with shared login', () => {
       const localFiles = [
         'index.html',
         'incidents/index.html',
@@ -123,6 +123,7 @@ describe('check-static static analysis', () => {
         'index.html',
         'machine/index.html',
         'counts/index.html',
+        'login/index.html',
       ];
       const errors = checkViewLeakage(localFiles, remoteFiles);
       expect(errors).toHaveLength(0);

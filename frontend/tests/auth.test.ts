@@ -18,7 +18,7 @@ describe('MockAuth', () => {
   it('starts signed out and signs in with any non-empty password', async () => {
     expect(auth.isSignedIn()).toBe(false);
 
-    const result = await auth.signIn('technician-secret');
+    const result = await auth.signIn({ password: 'technician-secret' });
     expect(result).toEqual({ ok: true });
     expect(auth.isSignedIn()).toBe(true);
 
@@ -31,52 +31,67 @@ describe('MockAuth', () => {
   });
 
   it('rejects password "wrong" with reason "wrong"', async () => {
-    const result = await auth.signIn('wrong');
+    const result = await auth.signIn({ password: 'wrong' });
     expect(result).toEqual({ ok: false, reason: 'wrong' });
     expect(auth.isSignedIn()).toBe(false);
   });
 
   it('rejects empty password with reason "wrong"', async () => {
-    const result = await auth.signIn('');
+    const result = await auth.signIn({ password: '' });
     expect(result).toEqual({ ok: false, reason: 'wrong' });
     expect(auth.isSignedIn()).toBe(false);
   });
 
+  it('validates identifier if provided: requires "@" and "."', async () => {
+    // Missing "@"
+    const noAt = await auth.signIn({ identifier: 'invalid.com', password: 'secret' });
+    expect(noAt).toEqual({ ok: false, reason: 'wrong' });
+
+    // Missing "."
+    const noDot = await auth.signIn({ identifier: 'user@domain', password: 'secret' });
+    expect(noDot).toEqual({ ok: false, reason: 'wrong' });
+
+    // Valid email identifier
+    const valid = await auth.signIn({ identifier: 'owner@example.com', password: 'secret' });
+    expect(valid).toEqual({ ok: true });
+    expect(auth.isSignedIn()).toBe(true);
+  });
+
   it('locks out for 30 seconds after 5 consecutive failures', async () => {
     for (let i = 0; i < 4; i++) {
-      const res = await auth.signIn('wrong');
+      const res = await auth.signIn({ password: 'wrong' });
       expect(res).toEqual({ ok: false, reason: 'wrong' });
     }
 
     // 5th failure triggers lock-out
-    const fifthRes = await auth.signIn('wrong');
+    const fifthRes = await auth.signIn({ password: 'wrong' });
     expect(fifthRes).toEqual({ ok: false, reason: 'locked', retryInSeconds: 30 });
 
     // Subsequent attempt while locked out is still locked
     clock.advance(10);
-    const lockedRes = await auth.signIn('any-password');
+    const lockedRes = await auth.signIn({ password: 'any-password' });
     expect(lockedRes).toEqual({ ok: false, reason: 'locked', retryInSeconds: 20 });
 
     // After 30 seconds elapse, lock ends and sign-in succeeds
     clock.advance(20);
-    const successRes = await auth.signIn('valid-password');
+    const successRes = await auth.signIn({ password: 'valid-password' });
     expect(successRes).toEqual({ ok: true });
     expect(auth.isSignedIn()).toBe(true);
   });
 
   it('resets consecutive failure counter on successful sign in', async () => {
     for (let i = 0; i < 4; i++) {
-      await auth.signIn('wrong');
+      await auth.signIn({ password: 'wrong' });
     }
 
     // 1 successful attempt resets the counter
-    const successRes = await auth.signIn('correct');
+    const successRes = await auth.signIn({ password: 'correct' });
     expect(successRes).toEqual({ ok: true });
 
     auth.signOut();
 
     // Now 1 more failure should NOT lock out
-    const res = await auth.signIn('wrong');
+    const res = await auth.signIn({ password: 'wrong' });
     expect(res).toEqual({ ok: false, reason: 'wrong' });
   });
 
@@ -94,7 +109,7 @@ describe('MockAuth', () => {
     const memAuth = new MockAuth({ clock });
     expect(memAuth.isSignedIn()).toBe(false);
 
-    const res = await memAuth.signIn('secret');
+    const res = await memAuth.signIn({ password: 'secret' });
     expect(res).toEqual({ ok: true });
     expect(memAuth.isSignedIn()).toBe(true);
 

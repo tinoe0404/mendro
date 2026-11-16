@@ -13,6 +13,7 @@ import { formatCountdown } from '@/lib/format';
 
 export default function LoginPage() {
   const view = getViewMode();
+  const isRemote = view === 'remote';
   const router = useRouter();
   const { auth, signIn, signedIn } = useAuth();
   const isMock = useIsMock();
@@ -21,6 +22,7 @@ export default function LoginPage() {
     return (auth as any)?.clock ? (auth as any).clock.now() : Math.floor(Date.now() / 1000);
   }, [auth]);
 
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -53,15 +55,6 @@ export default function LoginPage() {
     return () => clearInterval(interval);
   }, [lockUntilSec, getNow]);
 
-  if (view === 'remote') {
-    return (
-      <main className="py-8">
-        <h1 className="text-2xl font-bold mb-2">Sign in</h1>
-        <p className="text-sm">Sign in is only available in local view.</p>
-      </main>
-    );
-  }
-
   const isLocked = lockUntilSec !== null && nowSec < lockUntilSec;
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -71,7 +64,9 @@ export default function LoginPage() {
     setSubmitting(true);
     setErrorReason(null);
 
-    const res = await signIn(password);
+    const res = isRemote
+      ? await signIn({ identifier: email, password })
+      : await signIn({ password });
     setSubmitting(false);
 
     if (res.ok) {
@@ -93,6 +88,19 @@ export default function LoginPage() {
   const countdownText =
     lockUntilSec !== null ? formatCountdown(lockUntilSec, nowSec) : '';
 
+  const headingText = isRemote ? 'Remote sign in' : 'Sign in';
+  const descriptionText = isRemote
+    ? "Sign in to view your fleet's status."
+    : "This computer's dashboard is protected with a password set by your technician.";
+
+  const wrongErrorText = isRemote
+    ? 'That email or password did not work.'
+    : 'That password did not work.';
+
+  const mockHelperText = isRemote
+    ? 'Demonstration build: any email and password work.'
+    : 'Demonstration build: any password works.';
+
   return (
     <div className="w-full flex justify-center items-center py-12 px-4">
       <Card className="max-w-[400px] w-full p-8 space-y-6 border-border shadow-none">
@@ -101,15 +109,42 @@ export default function LoginPage() {
             Mendro
           </span>
           <h1 className="text-heading font-semibold text-fg tracking-[-0.01em]">
-            Sign in
+            {headingText}
           </h1>
           <p className="text-body text-muted pt-1">
-            This computer&apos;s dashboard is protected with a password set by
-            your technician.
+            {descriptionText}
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+          {/* Email field in remote view */}
+          {isRemote && (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="login-email"
+                className="block text-body font-medium text-fg"
+              >
+                Email
+              </label>
+              <Input
+                id="login-email"
+                type="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errorReason === 'wrong') {
+                    setErrorReason(null);
+                  }
+                }}
+                aria-invalid={Boolean(errorReason)}
+                disabled={submitting || isLocked}
+                placeholder="name@example.com"
+                autoComplete="email"
+              />
+            </div>
+          )}
+
+          {/* Password field */}
           <div className="space-y-1.5">
             <label
               htmlFor="login-password"
@@ -153,7 +188,7 @@ export default function LoginPage() {
           <div aria-live="polite" className="min-h-[20px]">
             {errorReason === 'wrong' && (
               <p id="login-error" className="text-caption text-fg font-medium">
-                That password did not work.
+                {wrongErrorText}
               </p>
             )}
             {errorReason === 'locked' && (
@@ -174,7 +209,7 @@ export default function LoginPage() {
 
           {isMock && (
             <p className="text-caption text-muted text-center pt-2">
-              Demonstration build: any password works.
+              {mockHelperText}
             </p>
           )}
         </form>

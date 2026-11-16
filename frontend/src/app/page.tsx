@@ -17,6 +17,7 @@ import { StatusStrip } from '@/components/overview/StatusStrip';
 import { formatRelative } from '@/lib/format';
 import { AlertTriangle } from 'lucide-react';
 import type { Incident } from '@/lib/types';
+import { RemoteFleetView } from '@/components/remote/RemoteFleetView';
 
 function OverviewSkeleton() {
   return (
@@ -108,12 +109,7 @@ export default function RootPage() {
   } = useIncidents();
 
   if (view === 'remote') {
-    return (
-      <main className="py-8">
-        <h1 className="text-2xl font-bold mb-2">Fleet Overview</h1>
-        <p className="text-sm">This page is built in Task 14.</p>
-      </main>
-    );
+    return <RemoteFleetView />;
   }
 
   const handleRetry = () => {

@@ -19,11 +19,11 @@ describe('Navigation component', () => {
     // Verify local links exist
     expect(screen.getByRole('link', { name: /overview/i })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: /incidents/i })).toHaveAttribute('href', '/incidents');
-    expect(screen.getByRole('link', { name: /incident detail/i })).toHaveAttribute('href', '/incident');
     expect(screen.getByRole('link', { name: /alerts/i })).toHaveAttribute('href', '/alerts');
     expect(screen.getByRole('link', { name: /settings/i })).toHaveAttribute('href', '/settings');
 
-    // /login has nav: false so must NOT be in the navigation links
+    // /incident and /login have nav: false so must NOT be in the navigation links
+    expect(screen.queryByRole('link', { name: /incident detail/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /login/i })).not.toBeInTheDocument();
 
     // Demo must NOT be shown while loading
@@ -57,13 +57,12 @@ describe('Navigation component', () => {
     expect(demoLink).toHaveAttribute('aria-current', 'page');
     expect(demoLink.className).toContain('bg-blue-100');
 
-    // Verify keyboard / DOM order: Overview -> Incidents -> Incident Detail -> Alerts -> Settings -> Demo
+    // Verify keyboard / DOM order: Overview -> Incidents -> Alerts -> Settings -> Demo
     const links = screen.getAllByRole('link');
     const hrefs = links.map((l) => l.getAttribute('href'));
     expect(hrefs).toEqual([
       '/',
       '/incidents',
-      '/incident',
       '/alerts',
       '/settings',
       '/demo',
@@ -73,17 +72,19 @@ describe('Navigation component', () => {
   it('renders all remote links and no local links in remote mode', () => {
     render(<Navigation view="remote" />);
 
-    // Verify remote links exist
-    expect(screen.getByRole('link', { name: /fleet/i })).toHaveAttribute('href', '/');
-    expect(screen.getByRole('link', { name: /machine/i })).toHaveAttribute('href', '/machine');
-    expect(screen.getByRole('link', { name: /counts/i })).toHaveAttribute('href', '/counts');
+    // Verify remote links exist (only nav: true routes: / "Machines" and /counts "Incident counts")
+    expect(screen.getByRole('link', { name: /machines/i })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: /incident counts/i })).toHaveAttribute('href', '/counts');
+
+    // /machine and /login have nav: false so must NOT be in navigation
+    expect(screen.queryByRole('link', { name: /^machine$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /login/i })).not.toBeInTheDocument();
 
     // Local-only links must NOT be present
     expect(screen.queryByRole('link', { name: /incidents/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /alerts/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /demo/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /login/i })).not.toBeInTheDocument();
   });
 });
 

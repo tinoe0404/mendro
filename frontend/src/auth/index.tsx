@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useMemo, useState, useCallback, useEffect } from 'react';
-import type { Auth } from './types';
+import type { Auth, SignInCredentials } from './types';
 import { MockAuth } from './MockAuth';
 import { LiveAuth } from './LiveAuth';
 
@@ -27,7 +27,7 @@ export function createAuth(dataSourceEnv?: string): Auth {
 export interface AuthContextValue {
   auth: Auth;
   signedIn: boolean;
-  signIn: (password: string) => Promise<
+  signIn: (credentials: SignInCredentials | string) => Promise<
     | { ok: true }
     | { ok: false; reason: 'wrong' | 'locked'; retryInSeconds?: number }
   >;
@@ -51,8 +51,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ auth, children }) =>
   }, [activeAuth]);
 
   const signIn = useCallback(
-    async (password: string) => {
-      const res = await activeAuth.signIn(password);
+    async (credentials: SignInCredentials | string) => {
+      const res = await activeAuth.signIn(credentials);
       if (res.ok) {
         setSignedIn(true);
       }

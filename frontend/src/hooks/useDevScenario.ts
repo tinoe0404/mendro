@@ -17,6 +17,10 @@ export function useDevScenario(source: DataSource): void {
   useEffect(() => {
     if (process.env.NODE_ENV !== 'development') return;
 
+    // Remote view is strictly read-only: no scenario injection or dev commands
+    const viewEnv = process.env.NEXT_PUBLIC_MENDRO_VIEW;
+    if (viewEnv === 'remote') return;
+
     const dataSourceEnv =
       process.env.NEXT_PUBLIC_DATA_SOURCE || 'mock';
     if (dataSourceEnv !== 'mock') return;
