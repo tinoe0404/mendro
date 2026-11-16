@@ -10,7 +10,7 @@ export interface RouteItem {
 export const LOCAL_ROUTES: RouteItem[] = [
   { path: '/', label: 'Overview', description: 'System health, gauges, and recent events', nav: true },
   { path: '/incidents', label: 'Incidents', description: 'Incident history and active status', nav: true },
-  { path: '/incident', label: 'Incident Detail', description: 'Deep-dive into verification and evidence', nav: false },
+  { path: '/incident', label: 'Incident Detail', description: 'Deep-dive into verification and evidence', nav: true },
   { path: '/alerts', label: 'Alerts', description: 'Notification outbox and delivery status', nav: true },
   { path: '/settings', label: 'Settings', description: 'Agent configuration and policy limits', nav: true },
   { path: '/demo', label: 'Demo', description: 'Interactive fault injection and verifier demo', nav: true },

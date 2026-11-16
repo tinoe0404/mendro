@@ -8,7 +8,7 @@ describe('routesFor', () => {
     expect(routesWithNav).toEqual([
       { path: '/', nav: true },
       { path: '/incidents', nav: true },
-      { path: '/incident', nav: false },
+      { path: '/incident', nav: true },
       { path: '/alerts', nav: true },
       { path: '/settings', nav: true },
       { path: '/demo', nav: true },

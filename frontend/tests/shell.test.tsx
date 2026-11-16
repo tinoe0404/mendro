@@ -22,8 +22,9 @@ describe('Navigation component', () => {
     expect(screen.getByRole('link', { name: /alerts/i })).toHaveAttribute('href', '/alerts');
     expect(screen.getByRole('link', { name: /settings/i })).toHaveAttribute('href', '/settings');
 
-    // /incident and /login have nav: false so must NOT be in the navigation links
-    expect(screen.queryByRole('link', { name: /incident detail/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /incident detail/i })).toHaveAttribute('href', '/incident');
+
+    // /login has nav: false so must NOT be in the navigation links
     expect(screen.queryByRole('link', { name: /login/i })).not.toBeInTheDocument();
 
     // Demo must NOT be shown while loading
@@ -63,6 +64,7 @@ describe('Navigation component', () => {
     expect(hrefs).toEqual([
       '/',
       '/incidents',
+      '/incident',
       '/alerts',
       '/settings',
       '/demo',
