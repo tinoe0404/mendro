@@ -684,6 +684,42 @@ To be executed inside the workspace root upon user approval:
   - Polyfilled `ResizeObserver` in `frontend/tests/setup.ts` for headless JSDOM Recharts execution.
   - Built comprehensive test suites: `tests/stepper.test.ts`, `tests/overview-task7.test.tsx`, and updated integration tests in `tests/overview-page.test.tsx` verifying all banner and stepper scenario flows (S1, S2, S4, S5, S6).
   - All verification gates passing: `make frontend-check` (208 Vitest tests in 22 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
+- **Frontend Task 8 (Incident List) Completed**:
+  - Implemented `outcomeFor(incident)` and `actionLabel(incident)` in `frontend/src/lib/outcome.ts` mapping all incident outcomes (fixed 1st attempt, fixed 2nd attempt, held, undone, cleared, in_progress, blocked) to { kind, label, pill, note }.
+  - Implemented query parameter state in `frontend/src/lib/incidentFilters.ts` (`parseFilters`, `serializeFilters`) with URL synchronization (status, fault, q, page).
+  - Decision recorded: Route `/incidents/` uses `useIncidents()` without backend filter, filtering on client because outcome groups span multiple statuses.
+  - Implemented filter bar with accessible outcome tabs and counts, fault select dropdown, debounced search with clear button, and conditional reset button.
+  - Implemented responsive incident table and card list with pagination controls (10 items per page).
+  - All verification gates passing: `make frontend-check` (235 Vitest tests in 25 suites), `make frontend-build`, and `make check`. Tagged `fe-task-8-done` locally.
+- **Frontend Task 9 (Incident Detail) Completed**:
+  - Implemented `/incident/?id=INC-XXXX` route with Suspense boundary, ID format validation (`^INC-\d{4,}$`), and dynamic `document.title`.
+  - Implemented `OutcomeCard` in `frontend/src/components/incident/OutcomeCard.tsx` with live region, status pill, headline, plain explanation, and muted key facts.
+  - Implemented `Timeline` in `frontend/src/components/incident/Timeline.tsx` with chronological event steps, relative timestamps, and live progress indicators.
+  - Implemented `PlanCard` in `frontend/src/components/incident/PlanCard.tsx` with plain action/target, technical details disclosure, and retry notification.
+  - Implemented `ResultCard`, `NotificationsCard`, and `AuditCard`.
+  - Added honest placeholder `VerifierSlot`.
+  - All verification gates passing: `make frontend-check` (260 Vitest tests in 28 suites), `make frontend-build`, and `make check`. Tagged `fe-task-9-done` locally.
+- **Frontend Task 10 (Verifier Panel) Completed**:
+  - Implemented pure wording utilities in `frontend/src/lib/verifierText.ts` with plain, calm sentence case passing plain-language rules (zero snake_case, zero UPPER_CASE tokens, zero forbidden jargon: resolve, symlink, evidence, hash):
+    - Status words: PASS ("Passed"), FAIL ("Failed"), UNKNOWN ("Could not confirm"), NOT_RUN ("Not run").
+    - Pass sentences for all 6 checks in `CHECK_ORDER`.
+    - Fail and unknown answers sourced from `getReasonCodeDescription(code).owner`, NOT_RUN answered with "Not run because an earlier check failed."
+    - Verdict sentences: APPROVE ("Mendro checked this plan against the computer's current state and found it safe to run."), BLOCK ("Stopped. N of 6 checks failed, so Mendro did not run this plan." with singular handling for N=1), DEFER ("Held. Mendro could not confirm every check, so it ran nothing.").
+    - Empty verdict sentence ("No safety checks were needed because no fix was proposed.") and trust note ("These checks read the computer's current state themselves. They do not rely on what the planner saw.").
+  - Implemented `getEvidenceLabel` in `frontend/src/lib/evidenceNames.ts` covering all keys in mock history and scenarios (`telemetry.*`, `plan.*`, `policy.*`), falling back to raw key with `isFallback: true` for monospace display.
+  - Implemented pure function `buildCheckRows(decision, incidentStatus)` in `frontend/src/lib/checkRows.ts` returning exactly 6 rows in `CHECK_ORDER`. In-progress missing checks during verification are marked pending (first missing as "Checking…", remaining as "Waiting"); otherwise marked NOT_RUN.
+  - Implemented pure function `attemptsOf(incident)` in `frontend/src/lib/attempts.ts` pairing plans and decisions by attempt index.
+  - Implemented `VerifierPanel` component in `frontend/src/components/incident/VerifierPanel.tsx`:
+    - Heading "Safety checks" with calm subtext.
+    - Verdict banner with `role="status"` and `aria-live="polite"`: APPROVE (`bg-blue-100 border border-blue-300`), BLOCK (solid black band `bg-fg text-bg` - strongest element on the page with largest heading), DEFER (white band `border-[1.5px] border-border`).
+    - Six check rows with 3px left status bars (`border-l-blue-300` for PASS, `border-l-fg` for FAIL, dashed `border-l-fg` for UNKNOWN, transparent for NOT_RUN/pending), Lucide status icons, plain question, answer, and StatusPill.
+    - Expandable Disclosure "What Mendro looked at" on each run check (starts open for FAIL and UNKNOWN, closed for PASS) detailing evidence inspected, technical rule description, and observation details.
+    - Footer with "Why you can trust this" disclosure and policy version in monospace.
+  - Integrated into `/incident/` page under "Plan and safety checks" with `Tabs` for multiple attempts, defaulting to latest attempt, auto-switching on new attempts during live execution, and preserving manual user tab selection.
+  - Deleted `VerifierSlot.tsx`.
+  - Added VerifierPanel fixtures (approved, blocked, deferred, partial/checking, not-run) to `/styleguide`.
+  - Built comprehensive test suites: `tests/verifier-text.test.ts`, `tests/evidence-names.test.ts`, `tests/check-rows.test.ts`, `tests/attempts.test.ts`, `tests/verifier-panel.test.tsx`, and updated `tests/incident-page.test.tsx` verifying all verdict banners, row bars, pills, default disclosure expansions, evidence label coverage, and full live S2 multi-attempt simulation.
+  - All verification gates passing: `make frontend-check` (288 Vitest tests in 33 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues). Tagged `fe-task-10-done` locally.
 
 
 

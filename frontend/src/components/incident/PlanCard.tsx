@@ -61,7 +61,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({
 
       {hasEarlierPlan && (
         <p className="text-caption text-muted mb-4">
-          An earlier plan was stopped. The checks for each attempt appear in the next task.
+          Second attempt. An earlier plan was stopped for safety.
         </p>
       )}
 

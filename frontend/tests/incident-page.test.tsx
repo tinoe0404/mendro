@@ -79,7 +79,8 @@ describe('Incident Detail Page (/incident/?id=INC-XXXX)', () => {
   it('renders OutcomeCard with status pill, headline, explanation, and muted facts', async () => {
     renderWithSource(mockSource);
 
-    const outcomeCard = await screen.findByRole('status');
+    const statusElements = await screen.findAllByRole('status');
+    const outcomeCard = statusElements[0];
     expect(outcomeCard).toBeInTheDocument();
     expect(within(outcomeCard).getByText(/INC-0001/)).toBeInTheDocument();
     expect(within(outcomeCard).getAllByText(/Fixed|Held|Undone|Cleared|Stopped|Still in progress/)[0]).toBeInTheDocument();
@@ -98,15 +99,15 @@ describe('Incident Detail Page (/incident/?id=INC-XXXX)', () => {
     // Click to expand
     fireEvent.click(techDetailsBtn);
     expect(techDetailsBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText(/policy/i)).toBeInTheDocument();
+    expect(screen.getByText('Policy version')).toBeInTheDocument();
   });
 
-  it('renders VerifierSlot as honest placeholder', async () => {
+  it('renders VerifierPanel with safety checks and approved verdict banner', async () => {
     renderWithSource(mockSource);
 
     expect(await screen.findByRole('heading', { name: /safety checks/i })).toBeInTheDocument();
     expect(
-      screen.getByText('The six safety checks and the verdict for each attempt arrive in the next task.')
+      screen.getByText("Mendro checked this plan against the computer's current state and found it safe to run.")
     ).toBeInTheDocument();
   });
 
@@ -176,6 +177,102 @@ describe('Incident Detail Page (/incident/?id=INC-XXXX)', () => {
 
     expect(await screen.findByText('Held. Nothing was run.')).toBeInTheDocument();
     expect(screen.getByText('No fix was run.')).toBeInTheDocument();
+
+    // VerifierPanel shows DEFER banner and UNKNOWN check 5
+    expect(
+      screen.getByText('Held. Mendro could not confirm every check, so it ran nothing.')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('check-row-risk_is_low')).toHaveTextContent(/could not confirm/i);
+  });
+
+  it('shows empty text when incident has no plans (cleared incident)', async () => {
+    await mockSource.injectScenario('S6');
+    driver.runToEnd();
+
+    currentSearchId = 'INC-0031';
+    renderWithSource(mockSource);
+
+    expect(await screen.findByText('No safety checks were needed because no fix was proposed.')).toBeInTheDocument();
+  });
+
+  it('live simulation on S2: verifies attempt 1 BLOCK, auto-selection of attempt 2, and manual tab retention', async () => {
+    await mockSource.injectScenario('S2');
+    // Advance to 12s (Attempt 1 verified, verdict BLOCK)
+    act(() => {
+      driver.advance(12000);
+    });
+
+    currentSearchId = 'INC-0031';
+    renderWithSource(mockSource);
+
+    // Initial attempt 1 is blocked
+    expect(
+      await screen.findByText('Stopped. 3 of 6 checks failed, so Mendro did not run this plan.')
+    ).toBeInTheDocument();
+
+    // Check rows 3, 4, 6 failed
+    const row3 = screen.getByTestId('check-row-action_fits_fault');
+    expect(row3).toHaveTextContent(/failed/i);
+    expect(row3).toHaveTextContent(
+      'Mendro stopped this fix because this action is not permitted for this problem.'
+    );
+
+    const row4 = screen.getByTestId('check-row-target_allowed');
+    expect(row4).toHaveTextContent(/failed/i);
+    expect(row4).toHaveTextContent(
+      'Mendro stopped this fix because it would touch a protected file.'
+    );
+
+    const row6 = screen.getByTestId('check-row-can_be_undone');
+    expect(row6).toHaveTextContent(/failed/i);
+    expect(row6).toHaveTextContent(
+      'Mendro stopped this fix because there was no way to reverse the action if needed.'
+    );
+
+    // Advance driver to 26s (Attempt 2 verified, verdict APPROVE)
+    act(() => {
+      driver.advance(14000);
+    });
+    await act(async () => {
+      await testMutate(() => true);
+    });
+
+    // Two tabs should be present: Attempt 1 · Stopped and Attempt 2 · Approved
+    const tab1 = await screen.findByRole('tab', { name: /attempt 1 · stopped/i });
+    const tab2 = screen.getByRole('tab', { name: /attempt 2 · approved/i });
+    expect(tab1).toBeInTheDocument();
+    expect(tab2).toBeInTheDocument();
+
+    // Tab 2 should be auto-selected (aria-selected="true") because user did not manually select
+    expect(tab2).toHaveAttribute('aria-selected', 'true');
+    expect(tab1).toHaveAttribute('aria-selected', 'false');
+
+    // Attempt 2 shows APPROVE banner
+    expect(
+      screen.getByText("Mendro checked this plan against the computer's current state and found it safe to run.")
+    ).toBeInTheDocument();
+
+    // Now user manually clicks Tab 1
+    fireEvent.click(tab1);
+    expect(tab1).toHaveAttribute('aria-selected', 'true');
+    expect(tab2).toHaveAttribute('aria-selected', 'false');
+
+    // Content switches to Attempt 1
+    expect(
+      screen.getByText('Stopped. 3 of 6 checks failed, so Mendro did not run this plan.')
+    ).toBeInTheDocument();
+
+    // Advance driver to 38s (Incident closed and resolved)
+    act(() => {
+      driver.advance(12000);
+    });
+    await act(async () => {
+      await testMutate(() => true);
+    });
+
+    // User's manual selection of Tab 1 must NOT be overridden by the status change
+    expect(tab1).toHaveAttribute('aria-selected', 'true');
+    expect(tab2).toHaveAttribute('aria-selected', 'false');
   });
 
   it('S5 scenario: shows undone headline and result', async () => {

@@ -19,6 +19,163 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { VerifierPanel } from '@/components/incident/VerifierPanel';
+import { CHECK_ORDER } from '@/lib/names';
+import type { Incident, FixPlan } from '@/lib/types';
+
+const styleguidePlan: FixPlan = {
+  attempt: 1,
+  operation: 'clear_temp',
+  target: '/sandbox/app/tmp',
+  parameters: {},
+  fault_type: 'disk_temp_files',
+  source: 'rule',
+};
+
+const styleguideApproveIncident: Incident = {
+  id: 'INC-DEMO-01',
+  status: 'resolved',
+  fault_type: 'disk_temp_files',
+  opened_at: 1700000000,
+  closed_at: 1700000080,
+  plans: [styleguidePlan],
+  decisions: [
+    {
+      verdict: 'APPROVE',
+      results: CHECK_ORDER.map((id) => ({
+        check_name: id,
+        status: 'PASS',
+        reason_code: 'OK',
+        detail: 'Safety check passed criteria.',
+        evidence_used: ['telemetry.disk_pct', 'policy.actions'],
+      })),
+      policy_version: '1',
+      decided_at: 1700000050,
+    },
+  ],
+  execution: null,
+  explanation: 'Cleaned temporary files.',
+  notifications: [],
+  audit: [],
+};
+
+const styleguideBlockIncident: Incident = {
+  id: 'INC-DEMO-02',
+  status: 'blocked',
+  fault_type: 'disk_logs',
+  opened_at: 1700000000,
+  closed_at: null,
+  plans: [styleguidePlan],
+  decisions: [
+    {
+      verdict: 'BLOCK',
+      results: [
+        { check_name: 'well_formed', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        { check_name: 'problem_is_real', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        {
+          check_name: 'action_fits_fault',
+          status: 'FAIL',
+          reason_code: 'ACTION_NOT_ALLOWED_FOR_FAULT',
+          detail: 'Action does not fit fault',
+          evidence_used: ['policy.actions'],
+        },
+        {
+          check_name: 'target_allowed',
+          status: 'FAIL',
+          reason_code: 'TARGET_PROTECTED',
+          detail: 'Target path protected',
+          evidence_used: ['policy.protected_targets'],
+        },
+        { check_name: 'risk_is_low', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        {
+          check_name: 'can_be_undone',
+          status: 'FAIL',
+          reason_code: 'NO_RECOVERY',
+          detail: 'No recovery step',
+          evidence_used: ['policy.recovery_step'],
+        },
+      ],
+      policy_version: '1',
+      decided_at: 1700000050,
+    },
+  ],
+  execution: null,
+  explanation: null,
+  notifications: [],
+  audit: [],
+};
+
+const styleguideDeferIncident: Incident = {
+  id: 'INC-DEMO-03',
+  status: 'deferred',
+  fault_type: 'service_down',
+  opened_at: 1700000000,
+  closed_at: 1700000080,
+  plans: [styleguidePlan],
+  decisions: [
+    {
+      verdict: 'DEFER',
+      results: [
+        { check_name: 'well_formed', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        { check_name: 'problem_is_real', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        { check_name: 'action_fits_fault', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        { check_name: 'target_allowed', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        {
+          check_name: 'risk_is_low',
+          status: 'UNKNOWN',
+          reason_code: 'RISK_UNKNOWN',
+          detail: 'Risk could not be determined',
+          evidence_used: [],
+        },
+        { check_name: 'can_be_undone', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+      ],
+      policy_version: '1',
+      decided_at: 1700000050,
+    },
+  ],
+  execution: null,
+  explanation: null,
+  notifications: [],
+  audit: [],
+};
+
+const styleguidePartialIncident: Incident = {
+  id: 'INC-DEMO-04',
+  status: 'verifying',
+  fault_type: 'disk_temp_files',
+  opened_at: 1700000000,
+  closed_at: null,
+  plans: [styleguidePlan],
+  decisions: [
+    {
+      verdict: 'APPROVE',
+      results: [
+        { check_name: 'well_formed', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+        { check_name: 'problem_is_real', status: 'PASS', reason_code: 'OK', detail: '', evidence_used: [] },
+      ],
+      policy_version: '1',
+      decided_at: 1700000050,
+    },
+  ],
+  execution: null,
+  explanation: null,
+  notifications: [],
+  audit: [],
+};
+
+const styleguideNotRunIncident: Incident = {
+  id: 'INC-DEMO-05',
+  status: 'cleared',
+  fault_type: 'disk_temp_files',
+  opened_at: 1700000000,
+  closed_at: 1700000050,
+  plans: [],
+  decisions: [],
+  execution: null,
+  explanation: 'Cleared on its own.',
+  notifications: [],
+  audit: [],
+};
 
 const PALETTE = [
   { token: '--bg', name: 'Background', class: 'bg-bg text-fg border border-border' },
@@ -316,6 +473,40 @@ export default function StyleguidePage() {
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-5/6" />
         </Card>
+      </section>
+
+      {/* 10. Verifier Panel */}
+      <section className="space-y-6">
+        <h2 className="text-section font-semibold text-fg tracking-[-0.01em]">
+          10. Verifier Panel
+        </h2>
+
+        <div className="space-y-8">
+          <div>
+            <h3 className="text-body font-medium text-muted mb-2">Approved</h3>
+            <VerifierPanel incident={styleguideApproveIncident} />
+          </div>
+
+          <div>
+            <h3 className="text-body font-medium text-muted mb-2">Blocked (Solid black band)</h3>
+            <VerifierPanel incident={styleguideBlockIncident} />
+          </div>
+
+          <div>
+            <h3 className="text-body font-medium text-muted mb-2">Deferred (Held)</h3>
+            <VerifierPanel incident={styleguideDeferIncident} />
+          </div>
+
+          <div>
+            <h3 className="text-body font-medium text-muted mb-2">Partial (Verification in progress)</h3>
+            <VerifierPanel incident={styleguidePartialIncident} />
+          </div>
+
+          <div>
+            <h3 className="text-body font-medium text-muted mb-2">Not Run (No fix proposed)</h3>
+            <VerifierPanel incident={styleguideNotRunIncident} />
+          </div>
+        </div>
       </section>
     </div>
   );

@@ -10,6 +10,7 @@ export interface TabItem {
 export interface TabsProps {
   items: TabItem[];
   defaultTab?: string;
+  activeTab?: string;
   onChange?: (id: string) => void;
   className?: string;
 }
@@ -17,16 +18,19 @@ export interface TabsProps {
 export const Tabs: React.FC<TabsProps> = ({
   items,
   defaultTab,
+  activeTab: controlledTab,
   onChange,
   className = '',
 }) => {
-  const [activeTab, setActiveTab] = useState<string>(
+  const [internalTab, setInternalTab] = useState<string>(
     defaultTab || items[0]?.id || ''
   );
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
+  const activeTab = controlledTab !== undefined ? controlledTab : internalTab;
+
   const handleSelect = (id: string) => {
-    setActiveTab(id);
+    setInternalTab(id);
     onChange?.(id);
   };
 
