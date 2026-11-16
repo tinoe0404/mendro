@@ -2,9 +2,67 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F5 (Task 14: Remote fleet view) - IN PROGRESS
+- **Current Phase**: F5 (Task 14: Remote fleet view) - COMPLETE
 - **Next Phase**: Task 15 (Verification and cleanup)
-- **Status**: Task 14 plan drafted. Commencing implementation.
+- **Status**: Task 14 committed and tagged `fe-task-14-done`.
+
+### Task 14 Completion Summary: Remote Fleet View
+
+#### Verification Results
+- **`make frontend-check`**: PASSED — ESLint clean, tsc --noEmit clean, Vitest 57 files / 466 tests passed, static checks passed, design checks passed.
+- **`make frontend-build`**: PASSED — out/local 10 HTML pages, out/remote 7 HTML pages, check-static passed.
+- **`make check`**: PASSED — Ruff clean, Mypy strict + full, import-linter 3 contracts kept, Pytest 19 passed, 93% coverage.
+
+#### Build Outputs
+- **`out/local`**: index.html, alerts/, demo/, incident/, incidents/, login/, settings/, styleguide/, 404.html, 404/
+- **`out/remote`**: index.html, counts/, login/, machine/, styleguide/, 404.html, 404/
+
+#### `/incident` Nav Flag
+- Previously had `nav: true`. Changed to `nav: false` (it is a detail page requiring a query parameter `id`, so it should not appear in the sidebar).
+
+#### Files Created (17)
+- `frontend/src/components/remote/MachineCard.tsx`
+- `frontend/src/components/remote/RemoteFleetView.tsx`
+- `frontend/src/components/ui/PrivacyFooter.tsx`
+- `frontend/src/lib/counts.ts`
+- `frontend/src/lib/download.ts`
+- `frontend/src/lib/fleet.ts`
+- `frontend/src/lib/remoteText.ts`
+- `frontend/tests/counts-page.test.tsx` (6 tests)
+- `frontend/tests/counts.test.ts` (13 tests)
+- `frontend/tests/dev-scenario-remote.test.ts` (1 test)
+- `frontend/tests/fleet-page.test.tsx` (5 tests)
+- `frontend/tests/fleet.test.ts` (12 tests)
+- `frontend/tests/machine-page.test.tsx` (8 tests)
+- `frontend/tests/privacy.test.tsx` (3 tests)
+- `frontend/tests/remote-login.test.tsx` (5 tests)
+- `frontend/tests/remote-text.test.ts` (24 tests)
+
+#### Files Modified (19)
+- `Makefile` — added `frontend-dev-remote` target (port 3001)
+- `frontend/scripts/build.mjs` — `/login` moved from LOCAL_EXCLUSIVE to shared
+- `frontend/scripts/check-static.mjs` — `/login` treated as shared route
+- `frontend/src/app/counts/page.tsx` — full implementation
+- `frontend/src/app/login/page.tsx` — remote view: email + password; added `noValidate`
+- `frontend/src/app/machine/page.tsx` — full implementation
+- `frontend/src/app/page.tsx` — branches on `getViewMode() === 'remote'`
+- `frontend/src/auth/LiveAuth.ts` — signIn accepts `{ identifier?, password }`
+- `frontend/src/auth/MockAuth.ts` — signIn accepts `{ identifier?, password }`
+- `frontend/src/auth/index.tsx` — updated AuthProvider for new signIn signature
+- `frontend/src/auth/types.ts` — Auth.signIn extended
+- `frontend/src/data/mock/remote.ts` — removed artificial `history.slice(0, 10)`
+- `frontend/src/hooks/useDevScenario.ts` — no-op when view is remote
+- `frontend/src/lib/routes.ts` — `/incident` nav: false; remote routes added
+- `frontend/tests/auth.test.ts` — updated for new signIn signature
+- `frontend/tests/check-static.test.ts` — updated for shared `/login`
+- `frontend/tests/routes.test.ts` — updated for `/incident` nav: false and remote routes
+- `frontend/tests/shell.test.tsx` — updated for nav changes
+
+#### Decisions Not Explicitly Covered by Spec
+1. `/login` treated as a shared route in both `build.mjs` and `check-static.mjs` (it was previously LOCAL_EXCLUSIVE but both views need it).
+2. `noValidate` added to login form to let React/MockAuth handle validation instead of native HTML5 validation blocking JSDOM form submissions.
+3. `MapIterator` spread avoided in `counts.ts`; used `map.forEach()` to avoid `--downlevelIteration` requirement.
+4. Machine detail page uses client-side pagination (10 per page) with Previous/Next buttons.
 
 ### Task 14 Plan: Remote Fleet View
 
