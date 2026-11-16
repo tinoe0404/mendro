@@ -4,22 +4,23 @@ export interface RouteItem {
   path: string;
   label: string;
   description: string;
+  nav: boolean;
 }
 
 export const LOCAL_ROUTES: RouteItem[] = [
-  { path: '/', label: 'Overview', description: 'System health, gauges, and recent events' },
-  { path: '/incidents', label: 'Incidents', description: 'Incident history and active status' },
-  { path: '/incident', label: 'Incident Detail', description: 'Deep-dive into verification and evidence' },
-  { path: '/alerts', label: 'Alerts', description: 'Notification outbox and delivery status' },
-  { path: '/settings', label: 'Settings', description: 'Agent configuration and policy limits' },
-  { path: '/demo', label: 'Demo', description: 'Interactive fault injection and verifier demo' },
-  { path: '/login', label: 'Login', description: 'Authentication and session management' },
+  { path: '/', label: 'Overview', description: 'System health, gauges, and recent events', nav: true },
+  { path: '/incidents', label: 'Incidents', description: 'Incident history and active status', nav: true },
+  { path: '/incident', label: 'Incident Detail', description: 'Deep-dive into verification and evidence', nav: true },
+  { path: '/alerts', label: 'Alerts', description: 'Notification outbox and delivery status', nav: true },
+  { path: '/settings', label: 'Settings', description: 'Agent configuration and policy limits', nav: true },
+  { path: '/demo', label: 'Demo', description: 'Interactive fault injection and verifier demo', nav: true },
+  { path: '/login', label: 'Login', description: 'Authentication and session management', nav: false },
 ];
 
 export const REMOTE_ROUTES: RouteItem[] = [
-  { path: '/', label: 'Fleet', description: 'Multi-machine overview and fleet health' },
-  { path: '/machine', label: 'Machine', description: 'Individual machine status and history' },
-  { path: '/counts', label: 'Counts', description: 'Aggregated incident metrics and analytics' },
+  { path: '/', label: 'Fleet', description: 'Multi-machine overview and fleet health', nav: true },
+  { path: '/machine', label: 'Machine', description: 'Individual machine status and history', nav: true },
+  { path: '/counts', label: 'Counts', description: 'Aggregated incident metrics and analytics', nav: true },
 ];
 
 export function routesFor(view: ViewMode): RouteItem[] {
@@ -31,4 +32,3 @@ export function routesFor(view: ViewMode): RouteItem[] {
   }
   throw new Error(`Unknown view mode: ${String(view)}`);
 }
-

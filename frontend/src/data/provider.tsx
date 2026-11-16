@@ -34,15 +34,22 @@ export function createDefaultSource(
   throw new Error(`Unknown NEXT_PUBLIC_DATA_SOURCE: "${dataSource}"`);
 }
 
-const DataContext = createContext<DataSource | null>(null);
+export interface DataContextValue {
+  source: DataSource;
+  isMock: boolean;
+}
+
+const DataContext = createContext<DataContextValue | null>(null);
 
 export interface DataProviderProps {
   source?: DataSource;
+  isMock?: boolean;
   children: React.ReactNode;
 }
 
 export const DataProvider: React.FC<DataProviderProps> = ({
   source,
+  isMock: propIsMock,
   children,
 }) => {
   const activeSource = useMemo(() => {
@@ -50,14 +57,31 @@ export const DataProvider: React.FC<DataProviderProps> = ({
     return createDefaultSource();
   }, [source]);
 
+  const isMock = useMemo(() => {
+    if (propIsMock !== undefined) return propIsMock;
+    const ds = process.env.NEXT_PUBLIC_DATA_SOURCE || 'mock';
+    return ds === 'mock';
+  }, [propIsMock]);
+
+  const value = useMemo(
+    () => ({ source: activeSource, isMock }),
+    [activeSource, isMock]
+  );
+
   return (
-    <DataContext.Provider value={activeSource}>{children}</DataContext.Provider>
+    <DataContext.Provider value={value}>{children}</DataContext.Provider>
   );
 };
 
 export function useDataSource(): DataSource {
   const context = useContext(DataContext);
-  if (context) return context;
+  if (context) return context.source;
   return createDefaultSource();
 }
 
+export function useIsMock(): boolean {
+  const context = useContext(DataContext);
+  if (context) return context.isMock;
+  const ds = process.env.NEXT_PUBLIC_DATA_SOURCE || 'mock';
+  return ds === 'mock';
+}

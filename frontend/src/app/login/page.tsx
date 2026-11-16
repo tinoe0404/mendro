@@ -1,8 +1,184 @@
+'use client';
+
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import { Eye, EyeOff } from 'lucide-react';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { useAuth } from '@/auth';
+import { useIsMock } from '@/data/provider';
+import { getViewMode } from '@/lib/viewMode';
+import { formatCountdown } from '@/lib/format';
+
 export default function LoginPage() {
+  const view = getViewMode();
+  const router = useRouter();
+  const { auth, signIn, signedIn } = useAuth();
+  const isMock = useIsMock();
+
+  const getNow = useCallback(() => {
+    return (auth as any)?.clock ? (auth as any).clock.now() : Math.floor(Date.now() / 1000);
+  }, [auth]);
+
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorReason, setErrorReason] = useState<'wrong' | 'locked' | null>(null);
+  const [lockUntilSec, setLockUntilSec] = useState<number | null>(null);
+  const [nowSec, setNowSec] = useState<number>(getNow);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // If already signed in, redirect to /
+  useEffect(() => {
+    if (signedIn) {
+      router.replace('/');
+    }
+  }, [signedIn, router]);
+
+  // Live timer for lock-out countdown
+  useEffect(() => {
+    if (lockUntilSec === null) return;
+
+    const interval = setInterval(() => {
+      const current = getNow();
+      setNowSec(current);
+      if (current >= lockUntilSec) {
+        setLockUntilSec(null);
+        setErrorReason(null);
+      }
+    }, 100);
+
+    return () => clearInterval(interval);
+  }, [lockUntilSec, getNow]);
+
+  if (view === 'remote') {
+    return (
+      <main className="py-8">
+        <h1 className="text-2xl font-bold mb-2">Sign in</h1>
+        <p className="text-sm">Sign in is only available in local view.</p>
+      </main>
+    );
+  }
+
+  const isLocked = lockUntilSec !== null && nowSec < lockUntilSec;
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (submitting || isLocked) return;
+
+    setSubmitting(true);
+    setErrorReason(null);
+
+    const res = await signIn(password);
+    setSubmitting(false);
+
+    if (res.ok) {
+      router.replace('/');
+    } else {
+      if (res.reason === 'locked') {
+        const retrySec = res.retryInSeconds ?? 30;
+        const current = getNow();
+        setNowSec(current);
+        setLockUntilSec(current + retrySec);
+        setErrorReason('locked');
+      } else {
+        setErrorReason('wrong');
+        inputRef.current?.focus();
+      }
+    }
+  };
+
+  const countdownText =
+    lockUntilSec !== null ? formatCountdown(lockUntilSec, nowSec) : '';
+
   return (
-    <main className="py-8">
-      <h1 className="text-2xl font-bold mb-2">Login</h1>
-      <p className="text-sm">This page is built in Task 5.</p>
-    </main>
+    <div className="w-full flex justify-center items-center py-12 px-4">
+      <Card className="max-w-[400px] w-full p-8 space-y-6 border-border shadow-none">
+        <div className="space-y-1">
+          <span className="text-section font-semibold tracking-[-0.01em] text-fg block select-none">
+            Mendro
+          </span>
+          <h1 className="text-heading font-semibold text-fg tracking-[-0.01em]">
+            Sign in
+          </h1>
+          <p className="text-body text-muted pt-1">
+            This computer&apos;s dashboard is protected with a password set by
+            your technician.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="login-password"
+              className="block text-body font-medium text-fg"
+            >
+              Password
+            </label>
+            <div className="relative">
+              <Input
+                ref={inputRef}
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errorReason === 'wrong') {
+                    setErrorReason(null);
+                  }
+                }}
+                aria-invalid={Boolean(errorReason)}
+                aria-describedby={errorReason ? 'login-error' : undefined}
+                disabled={submitting || isLocked}
+                className="pr-12"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-btn text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+              >
+                {showPassword ? (
+                  <EyeOff className="w-4 h-4" strokeWidth={1.5} />
+                ) : (
+                  <Eye className="w-4 h-4" strokeWidth={1.5} />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div aria-live="polite" className="min-h-[20px]">
+            {errorReason === 'wrong' && (
+              <p id="login-error" className="text-caption text-fg font-medium">
+                That password did not work.
+              </p>
+            )}
+            {errorReason === 'locked' && (
+              <p id="login-error" className="text-caption text-fg font-medium">
+                Too many attempts. Try again {countdownText}.
+              </p>
+            )}
+          </div>
+
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={submitting || isLocked}
+            className="w-full justify-center"
+          >
+            {submitting ? 'Signing in…' : 'Sign in'}
+          </Button>
+
+          {isMock && (
+            <p className="text-caption text-muted text-center pt-2">
+              Demonstration build: any password works.
+            </p>
+          )}
+        </form>
+      </Card>
+    </div>
   );
 }

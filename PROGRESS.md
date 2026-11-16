@@ -2,9 +2,155 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F4 (Task 12: Settings and policy) - COMPLETED
-- **Next Phase**: Task 13 (Demo control)
-- **Status**: Task 12 completed. All checks passed. Ready for Task 13.
+- **Current Phase**: F4 (Task 13: Demo control and login) - COMPLETED
+- **Next Phase**: Task 14 (Remote fleet view)
+- **Status**: Task 13 completed. All checks passed. Ready for Task 14.
+
+### Task 13 Completion Summary: Demo Control and Login
+
+#### 1. Architecture & Design Decisions
+- **Route Navigation Metadata**:
+  - Extended `RouteItem` in `src/lib/routes.ts` with `nav: boolean`.
+  - Configured `/login` as `nav: false` in the local view; all other local and remote routes have `nav: true`.
+  - `Navigation.tsx` renders only routes with `nav: true` (and conditionally displays `/demo` only when `settings.demo_mode === true`).
+  - `AppShell.tsx` renders a bare layout on `/login/` (no sidebar, no mobile top bar, preserving skip link and theme wrapper).
+- **Authentication Abstraction (`src/auth/`)**:
+  - Pure `Auth` interface: `isSignedIn(): boolean`, `signIn(password: string): Promise<{ ok: true } | { ok: false; reason: 'wrong' | 'locked'; retryInSeconds?: number }>`, `signOut(): void`.
+  - `MockAuth`: allows any non-empty password to sign in; password of exactly `"wrong"` fails; after 5 consecutive failures locks out for 30 seconds using injected `Clock`. Session flag stored in `sessionStorage` under `mendro.signedIn` with fallback to in-memory boolean if storage throws.
+  - `LiveAuth`: stub throwing `DataError('not_implemented')`.
+  - `createAuth()` factory reading `NEXT_PUBLIC_DATA_SOURCE`.
+  - `AuthProvider` and `useAuth()` hook for React context.
+- **Opt-in Login Gate (`NEXT_PUBLIC_REQUIRE_LOGIN`)**:
+  - `NEXT_PUBLIC_REQUIRE_LOGIN=true` gates all local pages except `/login/`, redirecting unauthenticated users to `/login/` and authenticated visits on `/login/` back to `/`.
+  - Renders a neutral skeleton while the signed-in flag is read, preventing protected content flashes.
+  - When the gate is active and user is signed in, displays a "Sign out" ghost button in the desktop sidebar footer and mobile menu.
+- **Login Route (`/login/`)**:
+  - Centered Card (max-width 400px) with wordmark "Mendro", heading "Sign in", and muted explanation.
+  - Password Input with visible label and show/hide ghost button (`aria-pressed`, `aria-label`).
+  - Full-width primary "Sign in" Button with Enter-key submission and disabled state while submitting or locked.
+  - Calm error message on wrong password ("That password did not work.", `aria-live="polite"`, `aria-invalid`).
+  - Lock-out announcement with live countdown formatted via `formatCountdown`.
+  - Mock mode helper: "Demonstration build: any password works." (rendered only when `isMock === true`, absent in live mode).
+  - Successful sign-in navigates to `/` with `router.replace('/')`.
+- **Demo Guard & Control Route (`/demo/`)**:
+  - `DemoGuard`: reads `useSettings()`; renders a neutral skeleton while loading; displays a calm Card "Demonstration mode is off" with sentence "Turn it on in Settings to run pretend incidents." and a link button to `/settings/` when `demo_mode === false`.
+  - Header: "Demo" with data-source-aware muted sentence:
+    - Mock: "For presentations. Starts pretend incidents so you can show how Mendro responds. Nothing here changes this computer."
+    - Live: "For presentations. Starts test faults on the demonstration computer."
+  - Scenario cards: 7 cards defined in `src/lib/scenarios.ts` (S1-S7) with titles, sentences, expected outcomes, durations, and accessible Start buttons calling `injectScenario(id)`. S2 marked with "Centrepiece" outlined pill. Explanatory note explains that starting a second scenario fast-forwards the first immediately.
+  - `NowPlaying` bar: appears when `overview.open_incident_id` is present (and remains for 20s after closing), showing running scenario title, plain stage sentence (reusing `INCIDENT_STAGE_TEXT`), and link button "Watch it live" (`/incident/?id=...` or `/incidents/`).
+  - Offline control: Switch "Pretend the internet is off" reflecting `overview.connectivity === 'offline'` calling `source.setOffline()`, with 1s in-flight debounce.
+  - Reset control: "Reset demo" secondary button expanding to inline confirmation ("Reset" primary, "Cancel" ghost), handling Escape key and focus management, calling `source.resetDemo()`, with 4s `aria-live` announcement.
+  - Presenter run: Collapsible Disclosure ("Suggested 8-minute run") with ordered 8-step checklist matching `docs/ENGINEERING.md` section 10, local checkbox state, direct action buttons, and "Reset checklist" ghost button.
+  - Removed deprecated `DevControls` from `/alerts/` and deleted the component.
+- **Notes for Future Phases and Backend API**:
+  - (a) The remote view needs its own sign-in design (relay-issued session), left for Task 14 and not invented here;
+  - (b) The real agent needs login, demo inject, demo offline and demo reset endpoints, and the live demo endpoints must be disabled unless demo mode is on;
+  - (c) The live `LiveAuth` is a stub.
+
+#### 2. Files Created & Modified
+- `frontend/src/lib/routes.ts`: Extended `RouteItem` with `nav: boolean`, marked `/login` as `nav: false`.
+- `frontend/src/auth/types.ts`: `Auth` interface.
+- `frontend/src/auth/MockAuth.ts`: `MockAuth` implementation with lock-out and sessionStorage fallback.
+- `frontend/src/auth/LiveAuth.ts`: `LiveAuth` stub throwing `DataError('not_implemented')`.
+- `frontend/src/auth/index.tsx`: Context, `AuthProvider`, hook `useAuth`, and `createAuth` factory.
+- `frontend/src/lib/scenarios.ts`: Metadata for scenarios S1-S7 and presenter checklist.
+- `frontend/src/data/provider.tsx`: Added `isMock` to `DataContext` and exported `useIsMock()`.
+- `frontend/src/components/shell/AppShell.tsx`: Bare layout for `/login/`, sign out button in sidebar and mobile menu.
+- `frontend/src/components/shell/Navigation.tsx`: Filter by `route.nav`.
+- `frontend/src/components/shell/ClientProviders.tsx`: Wrapped with `AuthProvider` and `LoginGate`.
+- `frontend/src/app/login/page.tsx`: Full `/login/` implementation.
+- `frontend/src/app/demo/page.tsx`: Full `/demo/` implementation with guard, scenario cards, NowPlaying bar, offline toggle, reset flow, and presenter checklist.
+- `frontend/src/app/alerts/page.tsx`: Removed `DevControls`.
+- `frontend/src/components/dev/DevControls.tsx`: Deleted.
+- `frontend/tests/routes.test.ts`: Updated tests for `nav` property.
+- `frontend/tests/shell.test.tsx`: Updated tests for navigation links.
+- `frontend/tests/alerts-page.test.tsx`: Removed old `DevControls` tests and verified `DevControls` is gone.
+- `frontend/tests/auth.test.ts`: 8 unit tests for MockAuth, LiveAuth, and createAuth.
+- `frontend/tests/login-page.test.tsx`: 6 integration tests for `/login/` page.
+- `frontend/tests/login-gate.test.tsx`: 3 integration tests for opt-in login gate.
+- `frontend/tests/demo-page.test.tsx`: 10 integration tests for `/demo/` page, guard, scenarios, offline, reset, and checklist.
+
+#### 3. Verification & Gate Results
+- `make frontend-check`: PASSED
+  - ESLint: 0 warnings, 0 errors
+  - `tsc --noEmit`: 0 errors
+  - Vitest: 46 test files, 381 passed (100%)
+  - `check-static.mjs`: PASSED
+  - `check-design.mjs`: PASSED
+- `make frontend-build`: PASSED
+  - `build:local`: static export assembled cleanly (`/login` 6.45 kB, `/demo` 13.6 kB)
+  - `build:remote`: static export assembled cleanly
+- `make check`: PASSED
+  - Ruff check & format: PASSED (29 files)
+  - Mypy (strict + general): PASSED (7 strict, 29 total files)
+  - Import linter: 3 contracts kept, 0 broken
+  - Pytest: 19 passed, 93% coverage
+
+### Task 13 Plan: Demo Control and Login
+
+#### 1. Architecture & Design Decisions
+- **Route Navigation Metadata**:
+  - Extend `RouteItem` in `src/lib/routes.ts` with `nav: boolean`.
+  - Mark `/login` as `nav: false` in local view; all other local routes have `nav: true`. Remote routes have `nav: true`.
+  - `Navigation.tsx` renders only routes with `nav: true` (and filters `/demo` when `demo_mode` is false).
+  - `AppShell.tsx` detects `/login/` route and renders a bare layout (no sidebar, no mobile top bar, preserving skip link and theme wrapper).
+- **Authentication Abstraction (`src/auth/`)**:
+  - Pure `Auth` interface: `isSignedIn(): boolean`, `signIn(password: string): Promise<{ ok: true } | { ok: false; reason: 'wrong' | 'locked'; retryInSeconds?: number }>`, `signOut(): void`.
+  - `MockAuth`: accepts any non-empty password except `"wrong"`. After 5 consecutive failures, returns `{ ok: false, reason: 'locked', retryInSeconds: 30 }` driven by injected `Clock`. Tracks session flag in `sessionStorage` under `mendro.signedIn` with `try / catch` fallback to in-memory boolean.
+  - `LiveAuth`: stub throwing `DataError('not_implemented')`.
+  - `createAuth()` factory reading `NEXT_PUBLIC_DATA_SOURCE`.
+  - `AuthProvider` and `useAuth()` hook for React context.
+- **Opt-in Login Gate (`NEXT_PUBLIC_REQUIRE_LOGIN`)**:
+  - When enabled (`NEXT_PUBLIC_REQUIRE_LOGIN === 'true'`), redirects unauthenticated local pages to `/login/`, and authenticated visits to `/login/` back to `/`.
+  - Renders a neutral skeleton while reading authentication state on mount to prevent protected content flashes.
+  - When gate is active and user is signed in, displays a "Sign out" ghost button in the sidebar footer and mobile menu.
+- **Sign-in Route (`/login/`)**:
+  - Centered Card (max-width 400px) with wordmark "Mendro", heading "Sign in", and muted explanation.
+  - Password Input with visible label and show/hide toggle button (`aria-pressed`, `aria-label`).
+  - Full-width primary "Sign in" Button, Enter-key submission, disabled state while submitting.
+  - Calm error message on wrong password ("That password did not work.", `aria-live="polite"`, `aria-invalid`).
+  - Lock-out announcement with live countdown formatted by `formatCountdown`.
+  - Mock mode helper: "Demonstration build: any password works." (rendered only when `isMock === true`, absent in live).
+  - Successful sign-in replaces URL to `/`.
+- **Demo Guard & Scenario Control (`/demo/`)**:
+  - `DemoGuard`: reads `useSettings()`; shows skeleton during load; when `demo_mode === false`, renders a calm Card "Demonstration mode is off" with button linking to `/settings/` and prevents scenario execution.
+  - Demo page header with data-source aware subtext: "For presentations. Starts pretend incidents so you can show how Mendro responds. Nothing here changes this computer." (mock) vs "For presentations. Starts test faults on the demonstration computer." (live). Flag `isMock` exposed on `DataProvider` context.
+  - Scenario cards: 7 cards defined in `src/lib/scenarios.ts` (S1-S7) with titles, plain explanations, outcome labels, approximate durations, and "Start" buttons with accessible labels. S2 highlighted with "Centrepiece" pill.
+  - `NowPlaying` bar: appears when `overview.open_incident_id` is set (and for 20s after closing), showing running scenario title, plain stage sentence (from `bannerText.ts`), and link button "Watch it live" (`/incident/?id=...` or `/incidents/`). `role="status"`, `aria-live="polite"` announcing on stage change.
+  - Offline control: Switch reflecting `overview.connectivity === 'offline'` calling `source.setOffline()`, with 1s in-flight debounce.
+  - Reset control: "Reset demo" button expanding to inline confirmation ("Reset" primary, "Cancel" ghost), handling Escape key and focus management, calling `source.resetDemo()`, with 4s `aria-live` announcement.
+  - Presenter run: Collapsible Disclosure ("Suggested 8-minute run") with ordered 8-step checklist matching `docs/ENGINEERING.md` section 10, local checkbox state, direct action buttons, and "Reset checklist" ghost button.
+  - Remove deprecated `DevControls` from `/alerts/` and delete component.
+
+#### 2. Files to Create and Modify
+- `frontend/src/lib/routes.ts`: Add `nav: boolean` to `RouteItem`.
+- `frontend/src/auth/types.ts`: `Auth` interface.
+- `frontend/src/auth/MockAuth.ts`: `MockAuth` implementation with lock-out and sessionStorage fallback.
+- `frontend/src/auth/LiveAuth.ts`: `LiveAuth` stub throwing `DataError('not_implemented')`.
+- `frontend/src/auth/index.ts`: Context, provider `AuthProvider`, hook `useAuth`, and `createAuth` factory.
+- `frontend/src/lib/scenarios.ts`: Metadata for scenarios S1-S7 and presenter checklist.
+- `frontend/src/data/provider.tsx`: Add `isMock` to `DataContext` and export `useIsMock()`.
+- `frontend/src/components/shell/AppShell.tsx`: Bare layout for `/login/`, sign out button in sidebar/top-bar.
+- `frontend/src/components/shell/Navigation.tsx`: Filter by `route.nav`.
+- `frontend/src/components/shell/ClientProviders.tsx`: Wrap with `AuthProvider` and login gate.
+- `frontend/src/app/login/page.tsx`: Full `/login/` implementation.
+- `frontend/src/app/demo/page.tsx`: Full `/demo/` implementation with guard, scenario cards, NowPlaying bar, offline toggle, reset flow, and presenter checklist.
+- `frontend/src/app/alerts/page.tsx`: Remove `DevControls`.
+- `frontend/src/components/dev/DevControls.tsx`: Delete.
+- `frontend/tests/routes.test.ts`: Update for `nav` property.
+- `frontend/tests/auth.test.ts`: MockAuth unit tests.
+- `frontend/tests/login-page.test.tsx`: Login page integration tests.
+- `frontend/tests/demo-page.test.tsx`: Demo page, guard, NowPlaying, offline, reset, and checklist integration tests.
+- `frontend/tests/alerts-page.test.tsx`: Remove DevControls tests.
+
+#### 3. Verification Steps
+- Run tests first, demonstrating failures before implementation.
+- Execute full test suite (`npm run test`).
+- Execute linting and typecheck (`npm run lint`, `tsc --noEmit`).
+- Verify design constraints (`check-design.mjs`) and static boundaries (`check-static.mjs`).
+- Pass `make frontend-check`, `make frontend-build`, and `make check`.
+- Commit with clear message and create local tag `fe-task-13-done`.
 
 ### Task 12 Completion Summary: Settings and Policy
 

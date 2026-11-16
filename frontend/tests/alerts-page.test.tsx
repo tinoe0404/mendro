@@ -136,32 +136,10 @@ describe('Alerts Page (/alerts/)', () => {
     expect(replaceMock).toHaveBeenCalledWith('/alerts', { scroll: false });
   });
 
-  it('renders DevControls in development and toggles offline state', async () => {
+  it('does not render DevControls on the alerts page', async () => {
     renderWithSource(mockSource);
-
-    const devBar = await screen.findByTestId('dev-controls');
-    expect(devBar).toBeInTheDocument();
-    expect(devBar).toHaveTextContent(/online/i);
-
-    const toggleBtn = within(devBar).getByRole('button', { name: /go offline/i });
-    await act(async () => {
-      fireEvent.click(toggleBtn);
-    });
-
-    // Overview connectivity should now be offline
-    const overview = await mockSource.getOverview();
-    expect(overview.connectivity).toBe('offline');
-  });
-
-  it('does not render DevControls in production builds', async () => {
-    const originalEnv = process.env.NODE_ENV;
-    try {
-      (process.env as any).NODE_ENV = 'production';
-      renderWithSource(mockSource);
-      expect(screen.queryByTestId('dev-controls')).not.toBeInTheDocument();
-    } finally {
-      (process.env as any).NODE_ENV = originalEnv;
-    }
+    await screen.findByRole('heading', { level: 1, name: /alerts/i });
+    expect(screen.queryByTestId('dev-controls')).not.toBeInTheDocument();
   });
 
   it('live simulation on S7: offline queueing, countdown, and re-connection flush 1.5s apart', async () => {

@@ -2,24 +2,28 @@ import { describe, it, expect } from 'vitest';
 import { routesFor, type ViewMode } from '@/lib/routes';
 
 describe('routesFor', () => {
-  it('returns exactly the specified local routes', () => {
+  it('returns exactly the specified local routes with nav flags', () => {
     const localRoutes = routesFor('local');
-    const paths = localRoutes.map((r) => r.path);
-    expect(paths).toEqual([
-      '/',
-      '/incidents',
-      '/incident',
-      '/alerts',
-      '/settings',
-      '/demo',
-      '/login',
+    const routesWithNav = localRoutes.map((r) => ({ path: r.path, nav: r.nav }));
+    expect(routesWithNav).toEqual([
+      { path: '/', nav: true },
+      { path: '/incidents', nav: true },
+      { path: '/incident', nav: true },
+      { path: '/alerts', nav: true },
+      { path: '/settings', nav: true },
+      { path: '/demo', nav: true },
+      { path: '/login', nav: false },
     ]);
   });
 
-  it('returns exactly the specified remote routes', () => {
+  it('returns exactly the specified remote routes with nav true', () => {
     const remoteRoutes = routesFor('remote');
-    const paths = remoteRoutes.map((r) => r.path);
-    expect(paths).toEqual(['/', '/machine', '/counts']);
+    const routesWithNav = remoteRoutes.map((r) => ({ path: r.path, nav: r.nav }));
+    expect(routesWithNav).toEqual([
+      { path: '/', nav: true },
+      { path: '/machine', nav: true },
+      { path: '/counts', nav: true },
+    ]);
   });
 
   it('provides label and destination for every route', () => {

@@ -22,7 +22,9 @@ describe('Navigation component', () => {
     expect(screen.getByRole('link', { name: /incident detail/i })).toHaveAttribute('href', '/incident');
     expect(screen.getByRole('link', { name: /alerts/i })).toHaveAttribute('href', '/alerts');
     expect(screen.getByRole('link', { name: /settings/i })).toHaveAttribute('href', '/settings');
-    expect(screen.getByRole('link', { name: /login/i })).toHaveAttribute('href', '/login');
+
+    // /login has nav: false so must NOT be in the navigation links
+    expect(screen.queryByRole('link', { name: /login/i })).not.toBeInTheDocument();
 
     // Demo must NOT be shown while loading
     expect(screen.queryByRole('link', { name: /demo/i })).not.toBeInTheDocument();
@@ -55,7 +57,7 @@ describe('Navigation component', () => {
     expect(demoLink).toHaveAttribute('aria-current', 'page');
     expect(demoLink.className).toContain('bg-blue-100');
 
-    // Verify keyboard / DOM order: Overview -> Incidents -> Incident Detail -> Alerts -> Settings -> Demo -> Login
+    // Verify keyboard / DOM order: Overview -> Incidents -> Incident Detail -> Alerts -> Settings -> Demo
     const links = screen.getAllByRole('link');
     const hrefs = links.map((l) => l.getAttribute('href'));
     expect(hrefs).toEqual([
@@ -65,7 +67,6 @@ describe('Navigation component', () => {
       '/alerts',
       '/settings',
       '/demo',
-      '/login',
     ]);
   });
 

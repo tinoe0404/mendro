@@ -32,7 +32,6 @@ import {
   TableCell,
 } from '@/components/ui/Table';
 import { OfflineBanner } from '@/components/alerts/OfflineBanner';
-import { DevControls } from '@/components/dev/DevControls';
 import type { Notification } from '@/lib/types';
 
 const PAGE_SIZE = 20;
@@ -484,16 +483,6 @@ function AlertsContent() {
           )}
         </div>
       )}
-
-      {/* Dev Controls */}
-      <DevControls
-        source={source}
-        isOffline={isOffline}
-        onToggleOffline={() => {
-          mutateAlerts();
-          mutateOverview();
-        }}
-      />
     </main>
   );
 }

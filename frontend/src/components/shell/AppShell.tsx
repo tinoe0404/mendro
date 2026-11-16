@@ -2,9 +2,12 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
 import { Navigation } from './Navigation';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/auth';
 import { getViewMode } from '@/lib/viewMode';
 import { type ViewMode } from '@/lib/routes';
 
@@ -21,6 +24,44 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const activeView = view || getViewMode();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  let pathname = currentPath;
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const hookPath = usePathname();
+    if (pathname === undefined) {
+      pathname = hookPath;
+    }
+  } catch {
+    if (pathname === undefined) {
+      pathname = '/';
+    }
+  }
+
+  const isLoginPage = pathname === '/login' || pathname === '/login/';
+  const requireLogin = process.env.NEXT_PUBLIC_REQUIRE_LOGIN === 'true';
+  const { signedIn, signOut } = useAuth();
+  const showSignOut = requireLogin && signedIn;
+
+  if (isLoginPage) {
+    return (
+      <div className="min-h-screen bg-bg text-fg flex flex-col justify-center items-center">
+        {/* Skip to content link */}
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-fg focus:text-bg focus:rounded-btn focus:outline-none focus:ring-2 focus:ring-blue-300"
+        >
+          Skip to content
+        </a>
+        <main
+          id="main-content"
+          className="w-full flex justify-center items-center"
+        >
+          {children}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-bg text-fg flex flex-col lg:flex-row">
@@ -61,6 +102,16 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {showSignOut && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={signOut}
+              className="text-muted hover:text-fg text-caption px-2"
+            >
+              Sign out
+            </Button>
+          )}
           <ThemeToggle />
         </div>
       </header>
@@ -94,6 +145,21 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onNavigate={() => setMobileMenuOpen(false)}
               />
             </div>
+            {showSignOut && (
+              <div className="pt-4 border-t border-border mt-auto">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    signOut();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full justify-start text-muted hover:text-fg"
+                >
+                  Sign out
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -117,6 +183,19 @@ export const AppShell: React.FC<AppShellProps> = ({
         <div className="flex-1">
           <Navigation view={activeView} currentPath={currentPath} />
         </div>
+
+        {showSignOut && (
+          <div className="pt-4 border-t border-border mt-auto">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={signOut}
+              className="w-full justify-start text-muted hover:text-fg"
+            >
+              Sign out
+            </Button>
+          </div>
+        )}
       </aside>
 
       {/* Main Content Area */}
