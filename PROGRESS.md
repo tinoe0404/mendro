@@ -2,9 +2,9 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F1 (Task 4: Mock history and MockSource) - COMPLETED
-- **Next Phase**: Task 5 (Scenario player S1-S7)
-- **Status**: Phase F1 Task 4 completed. `make frontend-check` (140 Vitest tests in 15 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 5.
+- **Current Phase**: F1 (Task 5: Scenario player S1-S7) - COMPLETED
+- **Next Phase**: Task 6 (Overview page UI)
+- **Status**: Phase F1 Task 5 completed. `make frontend-check` (160 Vitest tests in 16 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 6.
 
 ---
 
@@ -440,5 +440,20 @@ To be executed inside the workspace root upon user approval:
   - Implemented `MockSource` in `frontend/src/data/mock/MockSource.ts` conforming to `DataSource`, supporting status/fault_type/search query `q` filtering, newest-first sorting, settings update, offline toggle, and `injectScenario` throwing `DataError('not_implemented')`.
   - Updated `createDefaultSource` in `frontend/src/data/provider.tsx` to instantiate `MockSource`.
   - All gates passing: `make frontend-check` (140 Vitest tests in 15 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (dual views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
+- **Frontend Task 5 (Scenario Player S1-S7) Completed**:
+  - Implemented approved contract addition `resetDemo(): Promise<void>` in `frontend/src/data/source.ts`, `frontend/src/data/live/LocalAgentSource.ts`, and `frontend/src/data/live/RelaySource.ts`.
+  - Implemented `Driver` interface, `ManualDriver` (with `advance(ms)`, `runToEnd()`, `hasPending()`) and `IntervalDriver` (browser setInterval 500ms) in `frontend/src/data/mock/driver.ts`.
+  - Implemented `ScenarioPlayer` in `frontend/src/data/mock/player.ts` supporting step scheduling, speed multiplier, and instant fast-forward of running scenarios.
+  - Implemented scenario definitions S1 through S7 in `frontend/src/data/mock/scenarios.ts` with deterministic sample generators, verified status transitions (`transitionStatus`), plain-language explanations, and safety checks:
+    - S1: `disk_temp_files` rule plan approved and executed, disk 96% to 72%, resolved.
+    - S2: `disk_logs` attempt 1 blocked on checks 3, 4, 6 (with checks 1, 2, 5 passing); attempt 2 corrected and resolved.
+    - S3: `unknown` fault with memory climb, `llm_running: true` during planning, plan source `'llm'`, resolved.
+    - S4: `service_down` with unreadable state, check 5 `UNKNOWN` (`RISK_UNKNOWN`), deferred, health `'attention'`.
+    - S5: `memory_leak` approved and executed, failed to clear, rolled back (`failed_rolled_back`), health `'attention'`.
+    - S6: short anomaly spike between lower (0.3) and upper (0.7) thresholds, cleared without plan or notification.
+    - S7: offline fault handling with queued alerts, sequential delivery 1.5s apart upon `setOffline(false)`.
+  - Integrated scenario player into `MockSource` in `frontend/src/data/mock/MockSource.ts`: `injectScenario(id)` starts live incidents continuing from `INC-0031`, fast-forwards active scenarios, appends live rolling samples, and `resetDemo()` cleanly restores baseline Task 4 state.
+  - Verified determinism, transitions, plain language rules, and validation in `frontend/tests/scenario-player.test.ts`.
+  - All gates passing: `make frontend-check` (160 Vitest tests in 16 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (dual views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
 
 

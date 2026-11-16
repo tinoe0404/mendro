@@ -40,6 +40,7 @@ export interface DataSource {
   // demo only
   injectScenario(id: ScenarioId): Promise<void>;
   setOffline(offline: boolean): Promise<void>;
+  resetDemo(): Promise<void>;
 
   // remote only
   listMachines(): Promise<MachineStatus[]>;

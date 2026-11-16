@@ -125,6 +125,7 @@ class StubSource implements DataSource {
   }
   async injectScenario(): Promise<void> {}
   async setOffline(): Promise<void> {}
+  async resetDemo(): Promise<void> {}
   async listMachines(): Promise<MachineStatus[]> {
     return [MOCK_MACHINE];
   }

@@ -43,6 +43,10 @@ export class RelaySource implements DataSource {
     throw new DataError('not_implemented', 'RelaySource.setOffline is not implemented yet.');
   }
 
+  async resetDemo(): Promise<void> {
+    throw new DataError('not_implemented', 'RelaySource.resetDemo is not implemented yet.');
+  }
+
   async listMachines(): Promise<MachineStatus[]> {
     throw new DataError('not_implemented', 'RelaySource.listMachines is not implemented yet.');
   }

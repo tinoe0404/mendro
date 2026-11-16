@@ -32,6 +32,7 @@ describe('LocalAgentSource stub', () => {
     await expect(source.updateSettings({})).rejects.toThrow(DataError);
     await expect(source.injectScenario('S1')).rejects.toThrow(DataError);
     await expect(source.setOffline(true)).rejects.toThrow(DataError);
+    await expect(source.resetDemo()).rejects.toThrow(DataError);
     await expect(source.listMachines()).rejects.toThrow(DataError);
     await expect(source.getMachine('m-1')).rejects.toThrow(DataError);
     await expect(source.getIncidentCounts()).rejects.toThrow(DataError);
@@ -43,6 +44,7 @@ describe('RelaySource stub', () => {
 
   it('throws not_implemented DataError for all methods', async () => {
     await expect(source.getOverview()).rejects.toThrow(DataError);
+    await expect(source.resetDemo()).rejects.toThrow(DataError);
     await expect(source.listMachines()).rejects.toThrow(DataError);
     await expect(source.getMachine('m-1')).rejects.toThrow(DataError);
     await expect(source.getIncidentCounts()).rejects.toThrow(DataError);

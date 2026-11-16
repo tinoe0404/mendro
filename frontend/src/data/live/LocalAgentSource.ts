@@ -43,6 +43,10 @@ export class LocalAgentSource implements DataSource {
     throw new DataError('not_implemented', 'LocalAgentSource.setOffline is not implemented yet.');
   }
 
+  async resetDemo(): Promise<void> {
+    throw new DataError('not_implemented', 'LocalAgentSource.resetDemo is not implemented yet.');
+  }
+
   async listMachines(): Promise<MachineStatus[]> {
     throw new DataError('not_implemented', 'LocalAgentSource.listMachines is not implemented yet.');
   }

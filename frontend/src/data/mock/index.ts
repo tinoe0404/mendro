@@ -10,3 +10,18 @@ export {
   generateIncidentCounts,
 } from './remote';
 export { MockSource, type MockSourceOptions } from './MockSource';
+export {
+  type Driver,
+  ManualDriver,
+  IntervalDriver,
+  type ScheduledTask,
+} from './driver';
+export { ScenarioPlayer, type ScenarioPlayerOptions } from './player';
+export {
+  buildScenarioDefinition,
+  transitionStatus,
+  DEFAULT_STOP_AT_FIRST_FAIL,
+  type ScenarioDefinition,
+  type ScenarioStep,
+  type ScenarioContext,
+} from './scenarios';

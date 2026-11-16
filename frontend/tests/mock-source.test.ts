@@ -96,8 +96,9 @@ describe('MockSource implementation', () => {
     await expect(source.setOffline(false)).resolves.not.toThrow();
   });
 
-  it('injectScenario throws DataError not_implemented until Task 5', async () => {
-    await expect(source.injectScenario('S1')).rejects.toThrow(DataError);
+  it('injectScenario and resetDemo resolve successfully in Task 5', async () => {
+    await expect(source.injectScenario('S1')).resolves.not.toThrow();
+    await expect(source.resetDemo()).resolves.not.toThrow();
   });
 
   describe('Remote data methods', () => {
