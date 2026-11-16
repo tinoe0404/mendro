@@ -2,9 +2,69 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F3 (Task 8: Incidents list, filters, and search) - COMPLETED
-- **Next Phase**: Task 9 (Incident detail)
-- **Status**: Task 8 complete. All gates pass (`make frontend-check`, `make frontend-build`, `make check`).
+- **Current Phase**: F3 (Task 9: Incident detail) - COMPLETED
+- **Next Phase**: Task 10 (Verifier panel)
+- **Status**: Task 9 completed. All unit, integration, static, and design tests passing. Production builds verified. Ready for Task 10.
+
+### Task 9 Completion Summary: Incident Detail Page
+
+#### 1. Architecture & Design Decisions
+- **Route `/incident/` in Local View Only**: Implemented with Next.js client component inside `<Suspense>` reading query parameter `id` (matching `^INC-\d{4,}$`). Uses `useIncident(id)` with automatic background polling. Sets `document.title = "${id} · Mendro"`.
+- **Pure Functions for Plain-Language Presentation**:
+  - `src/lib/outcomeText.ts`: Pure functions `outcomeHeadline(incident)` and `outcomeSubtext(incident)` adhering strictly to plain-language requirements (no snake_case, no UPPER_CASE tokens, no jargon, calm phrasing).
+  - `src/lib/timeline.ts`: Pure function `buildTimeline(incident)` deriving chronological timeline events (`Detected`, `Plan proposed`, `Checked`, `Fix applied`, `Fix result`, `Explained`, `Alert sent`, or `Cleared`) directly from incident models without string scraping.
+- **Progressive Disclosure**:
+  - Reusable `Disclosure` component in `src/components/ui/Disclosure.tsx` with keyboard control, proper ARIA attributes (`aria-expanded`, `aria-controls`), and 150ms ease-out transitions (`motion-reduce:transition-none`).
+  - Added `Disclosure` showcase to the styleguide (`/styleguide`).
+  - Monospace technical parameters (paths, reason codes, policy version) tucked behind disclosures in `PlanCard` and `AuditCard`.
+- **Card-Based Visual Rhythm**:
+  - `OutcomeCard`: Status pill, plain headline, 16px explanation, and muted facts (opened timestamp, duration, ID). Card style dynamically reflects outcome kind using design tokens only (`bg-blue-100` for fixed, solid black with white text for blocked, `border-[1.5px] border-fg` for held, `border border-fg` for undone, dashed border for cleared, pulsing border for in-progress). Role `status` with `aria-live="polite"` announces state changes.
+  - `Timeline`: Vertical line with indicator dots, timestamp formatting (`formatRelative` and `formatExact`), and in-progress pulsing dot for active incidents.
+  - `PlanCard`: Plain operation name heading, fault description, plain target description, and expandable technical details. Shows muted note when an earlier plan was stopped.
+  - `VerifierSlot`: Honest placeholder card indicating safety checks arrive in Task 10.
+  - `ResultCard`: Before-and-after table of CPU, RAM, and disk metrics (`formatPercent`), highlighting the key metric for the fault type (Disk for temp/logs, RAM for memory leaks), plain sentences for service recovery and configuration reset, or "No fix was run." / "The fix is being applied."
+  - `NotificationsCard`: Rows per notification with Lucide icons (`Mail`, `MessageCircle`), delivery status, and message previews. Empty state: "No alerts were sent for this incident."
+  - `AuditCard`: Collapsed Disclosure titled "Audit trail" revealing a monospace table of timestamped audit events.
+- **Calm Error & Not-Found Handling**:
+  - Invalid/missing ID or non-existent incident displays a calm card: "We could not find that incident." with a link "Back to all incidents" to `/incidents/`.
+  - Fetch failure displays a calm card: "Mendro could not load the latest readings." with a "Retry" button.
+- **Decisions Not Covered by Spec**:
+  - When an incident has no plans (e.g., cleared incidents), the grid gracefully displays a calm card indicating no repair plan was needed, preserving grid alignment.
+  - When an incident has multiple plans (e.g. S2 retry), `hasEarlierPlan` renders a calm note in `PlanCard` and `Timeline` displays attempt details.
+  - `StatusPill` within `OutcomeCard` is marked with `role="presentation"` to prevent nested `status` landmarks while keeping `OutcomeCard` as the polite live region.
+
+#### 2. Files Created & Modified
+- `frontend/src/lib/outcomeText.ts`: Pure functions for plain headlines and subtext.
+- `frontend/src/lib/timeline.ts`: Pure function `buildTimeline` for ordered timeline events.
+- `frontend/src/components/ui/Disclosure.tsx`: Accessible disclosure component.
+- `frontend/src/components/incident/OutcomeCard.tsx`: Outcome hero card with status pill and muted facts.
+- `frontend/src/components/incident/Timeline.tsx`: Vertical incident timeline component.
+- `frontend/src/components/incident/PlanCard.tsx`: Plan card with operation, description, target, and technical details.
+- `frontend/src/components/incident/VerifierSlot.tsx`: Safety checks placeholder card.
+- `frontend/src/components/incident/ResultCard.tsx`: Before/after metric comparison table.
+- `frontend/src/components/incident/NotificationsCard.tsx`: Delivery status and message preview list.
+- `frontend/src/components/incident/AuditCard.tsx`: Collapsible monospace audit trail.
+- `frontend/src/app/incident/page.tsx`: Incident detail page with Suspense, breadcrumb, fault heading, responsive layout, loading skeleton, and error handling.
+- `frontend/src/app/styleguide/page.tsx`: Added Disclosure component showcase.
+- `frontend/tests/outcome-text.test.ts`: Unit tests for outcome text generation (8 tests).
+- `frontend/tests/timeline.test.ts`: Unit tests for timeline builder (6 tests).
+- `frontend/tests/incident-page.test.tsx`: Integration tests covering breadcrumb, document.title, cards, fault highlighting, disclosures, not-found, S1 live simulation, S2, S4, and S5 (13 tests).
+
+#### 3. Verification & Gate Results
+- `make frontend-check`: PASSED
+  - ESLint: 0 warnings, 0 errors
+  - TypeScript (`tsc --noEmit`): clean, no errors
+  - Vitest: 28 test files passed, 260 tests passed
+  - Static checks (`check-static.mjs`): PASSED
+  - Design checks (`check-design.mjs`): PASSED (no forbidden color literals, shadows, or fonts)
+- `make frontend-build`: PASSED
+  - `build:local`: 11 static pages generated (`out/local`)
+  - `build:remote`: 7 static pages generated (`out/remote`)
+- `make check`: PASSED
+  - Ruff check & format: clean (29 files)
+  - Mypy strict & full: clean (7 strict, 29 total files)
+  - Import-linter contracts: 3 kept, 0 broken
+  - Pytest: 19 passed, 93% coverage
 
 ### Task 8 Completion Summary: Incidents List, Filters, and Search
 

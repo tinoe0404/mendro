@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { StatusPill, type StatusPillState } from '@/components/ui/StatusPill';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
+import { Disclosure } from '@/components/ui/Disclosure';
 import { Tabs } from '@/components/ui/Tabs';
 import {
   Table,
@@ -190,6 +191,15 @@ export default function StyleguidePage() {
             disabled
             options={[{ value: 'disabled', label: 'Disabled select option' }]}
           />
+          <div className="pt-2 border-t border-border">
+            <Disclosure title="Technical details">
+              <p className="text-caption text-muted font-mono">
+                policy_version: 1.0.0<br />
+                target: /sandbox/app/tmp<br />
+                operation: clear_temp
+              </p>
+            </Disclosure>
+          </div>
         </Card>
       </section>
 
