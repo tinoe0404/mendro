@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import type { DataSource } from './source';
 import { LocalAgentSource, RelaySource } from './live';
+import { MockSource } from './mock/MockSource';
+import { SystemClock } from '@/lib/clock';
 import { POLLING_INTERVALS } from './constants';
 
 export { POLLING_INTERVALS };
@@ -16,7 +18,7 @@ export function createDefaultSource(
   const view = viewEnv || process.env.NEXT_PUBLIC_MENDRO_VIEW || 'local';
 
   if (dataSource === 'mock') {
-    throw new Error('MockSource arrives in Task 4.');
+    return new MockSource({ seed: 42, clock: new SystemClock() });
   }
 
   if (dataSource === 'live') {

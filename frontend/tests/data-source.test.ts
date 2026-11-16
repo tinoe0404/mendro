@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { DataError } from '@/data/source';
 import { LocalAgentSource } from '@/data/live/LocalAgentSource';
 import { RelaySource } from '@/data/live/RelaySource';
+import { MockSource } from '@/data/mock/MockSource';
 import { createDefaultSource, POLLING_INTERVALS } from '@/data/provider';
 
 describe('DataError', () => {
@@ -56,9 +57,11 @@ describe('DataProvider and defaults', () => {
     expect(POLLING_INTERVALS.others).toBe(5000);
   });
 
-  it('throws clear error for mock source factory indicating Task 4 arrival', () => {
-    expect(() => createDefaultSource('mock', 'local')).toThrow(/MockSource arrives in Task 4/i);
-    expect(() => createDefaultSource('mock', 'remote')).toThrow(/MockSource arrives in Task 4/i);
+  it('instantiates MockSource for mock source factory in Task 4', () => {
+    const mockLocal = createDefaultSource('mock', 'local');
+    expect(mockLocal).toBeInstanceOf(MockSource);
+    const mockRemote = createDefaultSource('mock', 'remote');
+    expect(mockRemote).toBeInstanceOf(MockSource);
   });
 
   it('instantiates live sources according to view', () => {

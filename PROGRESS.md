@@ -2,9 +2,9 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F1 (Task 3: Types and data layer) - COMPLETED
-- **Next Phase**: Task 4 (Mock engine and scenarios S1-S7)
-- **Status**: Phase F1 Task 3 completed. `make frontend-check`, `make frontend-build`, and backend `make check` all passing. Ready for Task 4.
+- **Current Phase**: F1 (Task 4: Mock history and MockSource) - COMPLETED
+- **Next Phase**: Task 5 (Scenario player S1-S7)
+- **Status**: Phase F1 Task 4 completed. `make frontend-check` (140 Vitest tests in 15 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 5.
 
 ---
 
@@ -429,5 +429,16 @@ To be executed inside the workspace root upon user approval:
   - Defined plain names, descriptions, and the 6 canonical verifier checks in exact sequence in `frontend/src/lib/names.ts`, documented in `docs/decisions/0003-verifier-check-ids.md`.
   - Implemented `frontend/src/lib/format.ts` pure formatting utilities (`formatRelative`, `formatExact`, `formatPercent`, `formatDuration`, `formatScore`) with extensive edge-case tests.
   - All gates passing: `make frontend-check` (111 Vitest tests in 12 suites, ESLint, TypeScript, check-static, check-design), `make frontend-build` (dual views), and `make check` (19 backend tests).
+- **Frontend Task 4 (Mock History & MockSource) Completed**:
+  - Implemented `Clock` interface with `SystemClock` and `FakeClock` in `frontend/src/lib/clock.ts`.
+  - Built in-house Mulberry32 seeded PRNG in `frontend/src/data/mock/prng.ts` (zero `Math.random` and zero `Date.now`).
+  - Implemented deterministic history generator in `frontend/src/data/mock/history.ts` producing exactly 30 incidents over the 14 days before `now` with strictly ascending timestamps, IDs `INC-0001` to `INC-0030`, exact outcome distribution (20 resolved 1st attempt, 4 blocked attempt 1 -> resolved attempt 2, 2 deferred, 2 rolled back, 2 cleared), exact fault mix (8 `disk_temp_files`, 6 `disk_logs`, 6 `memory_leak`, 4 `service_down`, 3 `config_error`, 3 `unknown` with source `llm`; all others `rule`), unique notifications (56 total with retry attempt), plain-language owner explanations (no snake_case, no uppercase tokens, no jargon), and `stopAtFirstFail` support.
+  - Implemented `validateIncident` in `frontend/src/data/mock/validate.ts` asserting all 10 structural and semantic consistency rules.
+  - Implemented `generateMockOverview` and `MOCK_OVERVIEW` in `frontend/src/data/mock/overview.ts` with 240 samples (2 hours @ 30s) staying under thresholds.
+  - Implemented `MOCK_SETTINGS` in `frontend/src/data/mock/settings.ts`, verified against `backend/src/mendro/config/policy.yaml` by contract test `frontend/tests/policy-contract.test.ts`.
+  - Implemented remote mock data in `frontend/src/data/mock/remote.ts` (3 machines: `m-01` healthy, `m-02` attention, `m-03` unreachable last seen >= 3h ago, 12 weeks of incident counts = 72 entries, and machine details).
+  - Implemented `MockSource` in `frontend/src/data/mock/MockSource.ts` conforming to `DataSource`, supporting status/fault_type/search query `q` filtering, newest-first sorting, settings update, offline toggle, and `injectScenario` throwing `DataError('not_implemented')`.
+  - Updated `createDefaultSource` in `frontend/src/data/provider.tsx` to instantiate `MockSource`.
+  - All gates passing: `make frontend-check` (140 Vitest tests in 15 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (dual views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
 
 
