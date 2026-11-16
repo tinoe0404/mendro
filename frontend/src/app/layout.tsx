@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { AppShell } from '@/components/shell/AppShell';
+import { ClientProviders } from '@/components/shell/ClientProviders';
 
 export const metadata: Metadata = {
   title: 'Mendro Self-Healing System',
@@ -22,7 +23,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-bg text-fg font-sans antialiased">
-        <AppShell>{children}</AppShell>
+        <ClientProviders>
+          <AppShell>{children}</AppShell>
+        </ClientProviders>
       </body>
     </html>
   );

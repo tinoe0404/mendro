@@ -2,9 +2,9 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F1 (Task 5: Scenario player S1-S7) - COMPLETED
-- **Next Phase**: Task 6 (Overview page UI)
-- **Status**: Phase F1 Task 5 completed. `make frontend-check` (160 Vitest tests in 16 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 6.
+- **Current Phase**: F2 (Task 6: Overview, part 1) - COMPLETED
+- **Next Phase**: Task 7 (Overview, part 2: Score chart, progress tracker, and recent incidents)
+- **Status**: Phase F2 Task 6 completed. `make frontend-check` (187 Vitest tests in 20 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 7.
 
 ---
 
@@ -455,5 +455,21 @@ To be executed inside the workspace root upon user approval:
   - Integrated scenario player into `MockSource` in `frontend/src/data/mock/MockSource.ts`: `injectScenario(id)` starts live incidents continuing from `INC-0031`, fast-forwards active scenarios, appends live rolling samples, and `resetDemo()` cleanly restores baseline Task 4 state.
   - Verified determinism, transitions, plain language rules, and validation in `frontend/tests/scenario-player.test.ts`.
   - All gates passing: `make frontend-check` (160 Vitest tests in 16 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (dual views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
+- **Frontend Task 6 (Overview, part 1) Completed**:
+  - Mounted DataSource provider in root layout via `ClientProviders` using `createDataSource()`.
+  - Implemented `StatusBanner` in `frontend/src/components/overview/StatusBanner.tsx` with role="status", aria-live="polite", and three distinct states:
+    - healthy: light blue (`bg-blue-100`) card, check icon, "Everything is running normally", "Mendro is watching this computer."
+    - incident: light-blue outline (`border-2 border-blue-300`) with in-progress pulse animation (disabled under `prefers-reduced-motion`), "Mendro is fixing a problem", plain fault name, and stage sentence (planning "Working out the safest fix", verifying "Checking the fix is safe", executing "Applying the fix").
+    - attention: solid black (`bg-fg text-bg`), white text (inverted in dark theme), "Needs your attention", sentence by cause (deferred "Mendro did not run a fix because it could not confirm it was safe." / rolled_back "A fix did not work and Mendro undid it."), and "Please contact your technician."
+  - Defined all wording in `frontend/src/lib/bannerText.ts`, tested for plain language rules (zero snake_case, zero UPPER_CASE tokens, zero jargon).
+  - Implemented `Gauge` in `frontend/src/components/overview/Gauge.tsx`: label, 40px value, thin bar with black fill and track border, limit tick positioned from `settings.thresholds`, above-limit alert text with warning icon and striped SVG pattern without extra colours, role="meter" with full ARIA attributes, fading value animation, and responsive layout (stacked on mobile, 3-in-a-row from 640px up).
+  - Implemented `StatusStrip` in `frontend/src/components/overview/StatusStrip.tsx`: online/offline indicator with icon, offline explanation banner, queued alerts count ("No alerts waiting", "1 alert waiting to send", "2 alerts waiting to send"), relative updated time with exact time in title, and policy version in muted monospace.
+  - Implemented local view `/` in `frontend/src/app/page.tsx`:
+    - Loading state: skeletons matching layout shape without spinners.
+    - Error state: calm card ("Mendro could not load the latest readings.") with Retry button and no raw error text; renders last known data when earlier readings exist.
+    - Layout: PageHeader "Overview" with machine name, StatusBanner, Gauge grid in Card, StatusStrip, and muted footer notice.
+  - Implemented dev shortcut `useDevScenario` in `frontend/src/hooks/useDevScenario.ts`, triggering `injectScenario` once on mount when `NODE_ENV === 'development'` and `?demo=S1..S7` is present, guarded against React strict mode double invocation and inactive in production.
+  - Added comprehensive test suites: `banner-text.test.ts`, `overview-components.test.tsx`, `dev-scenario.test.ts`, and `overview-page.test.tsx` verifying all banner states, live region announcement stability, gauge attributes and patterns, offline messaging, loading/error states, and end-to-end scenario integration (S1, S4, S5, S6).
+  - All verification gates passing: `make frontend-check` (187 Vitest tests in 20 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
 
 

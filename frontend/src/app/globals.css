@@ -12,3 +12,24 @@
     font-family: 'Inter Variable', system-ui, -apple-system, sans-serif;
   }
 }
+
+/* In-progress banner pulse: light blue border pulse, off under reduced motion */
+@keyframes banner-pulse-anim {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.banner-pulse {
+  animation: banner-pulse-anim 2s ease-in-out infinite;
+}
+
+.banner-dot {
+  animation: banner-pulse-anim 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner-pulse,
+  .banner-dot {
+    animation: none;
+  }
+}

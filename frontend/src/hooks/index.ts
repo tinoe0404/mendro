@@ -6,4 +6,5 @@ export { useSettings } from './useSettings';
 export { useMachines } from './useMachines';
 export { useMachine } from './useMachine';
 export { useIncidentCounts } from './useIncidentCounts';
+export { useDevScenario } from './useDevScenario';
 

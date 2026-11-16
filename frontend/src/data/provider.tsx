@@ -9,6 +9,9 @@ import { POLLING_INTERVALS } from './constants';
 
 export { POLLING_INTERVALS };
 
+/** Alias used by layout wiring (Task 6). */
+export const createDataSource = createDefaultSource;
+
 export function createDefaultSource(
   dataSourceEnv?: string,
   viewEnv?: string
