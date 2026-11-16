@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, within, waitFor, act } from '@testing-library/react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import RootPage from '@/app/page';
 import { DataProvider } from '@/data/provider';
@@ -286,7 +286,8 @@ describe('Overview Page', () => {
       });
 
       // Stepper shows Held with "Nothing was run."
-      expect(screen.getByText('Held')).toBeInTheDocument();
+      const stepper = screen.getByLabelText('Fix progress');
+      expect(within(stepper).getByText('Held')).toBeInTheDocument();
       expect(screen.getByText('Nothing was run.')).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CAUSE_TEXT.deferred)).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CTA)).toBeInTheDocument();
@@ -316,7 +317,8 @@ describe('Overview Page', () => {
       });
 
       // Stepper shows Fixed marked Undone
-      expect(screen.getByText('Undone')).toBeInTheDocument();
+      const stepper = screen.getByLabelText('Fix progress');
+      expect(within(stepper).getByText('Undone')).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CAUSE_TEXT.rolled_back)).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CTA)).toBeInTheDocument();
     });

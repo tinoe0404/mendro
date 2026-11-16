@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { StatusPill, type StatusPillState } from '@/components/ui/StatusPill';
 import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import {
   Table,
@@ -170,14 +171,25 @@ export default function StyleguidePage() {
         </Card>
       </section>
 
-      {/* 5. Inputs */}
+      {/* 5. Inputs & Selects */}
       <section className="space-y-4">
         <h2 className="text-section font-semibold text-fg tracking-[-0.01em]">
-          5. Inputs
+          5. Inputs & Selects
         </h2>
         <Card className="space-y-4 max-w-md">
           <Input placeholder="Enter hostname or service name..." />
           <Input defaultValue="Disabled input value" disabled />
+          <Select
+            options={[
+              { value: 'all', label: 'All fault types' },
+              { value: 'disk_temp_files', label: 'Temporary files filling disk' },
+              { value: 'service_down', label: 'Service stopped' },
+            ]}
+          />
+          <Select
+            disabled
+            options={[{ value: 'disabled', label: 'Disabled select option' }]}
+          />
         </Card>
       </section>
 

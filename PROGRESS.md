@@ -2,9 +2,91 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F2 (Task 7: Overview, part 2) - COMPLETED
-- **Next Phase**: Task 8 (Incidents list, filters, and search)
-- **Status**: Phase F2 Task 7 completed. `make frontend-check` (208 Vitest tests in 22 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 8.
+- **Current Phase**: F3 (Task 8: Incidents list, filters, and search) - COMPLETED
+- **Next Phase**: Task 9 (Incident detail)
+- **Status**: Task 8 complete. All gates pass (`make frontend-check`, `make frontend-build`, `make check`).
+
+### Task 8 Completion Summary: Incidents List, Filters, and Search
+
+#### 1. Architecture & Design Decisions
+- **Client-Side Filtering on `/incidents/`**: The route `/incidents/` fetches all incidents via `useIncidents()` and performs filtering client-side. The user-facing outcome categories (`fixed`, `held`, `undone`, `cleared`, `in_progress`, `blocked`) span multiple backend statuses (e.g. `in_progress` covers `open`, `planning`, `verifying`, `executing`; `fixed` covers single-attempt and retried resolutions). Client-side filtering ensures instant sub-millisecond filtering, reactive category tab counts, debounced search, and zero server round-trip latency.
+- **Outcome Mapping**: Extracted pure function `outcomeFor(incident)` into `src/lib/outcome.ts` returning `{ kind, label, pill, note }`. Mapped `actionLabel(incident)` returning the plain operation name of the last plan or `"None"`. Both functions reused across `/incidents/` and `RecentIncidents.tsx`.
+- **URL Synchronization**: Implemented `parseFilters` and `serializeFilters` with query params `status`, `fault`, `q`, and `page`. Page resets to 1 on any filter change. Search debounced by 250ms with visible clear button. Invalid query parameters gracefully fall back to defaults.
+- **Accessible Responsive Layout**: Desktop view renders semantic `Table` with link rows and hover fill; below 640px viewport switches to stacked cards with identical information. `aria-live="polite"` region announces results summary ("Showing X of Y incidents"). Outcome filter bar supports full keyboard navigation (ArrowLeft/ArrowRight/Home/End).
+
+#### 2. Files Created & Modified
+- `frontend/src/lib/outcome.ts`: Shared outcome mapping logic (`outcomeFor`, `actionLabel`).
+- `frontend/src/lib/incidentFilters.ts`: URL filter parser, serializer, and types.
+- `frontend/src/components/ui/Select.tsx`: Accessible styled native select element per FRONTEND_DESIGN.md.
+- `frontend/src/app/incidents/page.tsx`: Full `/incidents/` route with filter bar, responsive results, pagination, and suspense wrapper.
+- `frontend/src/components/overview/RecentIncidents.tsx`: Updated to use shared `outcomeFor` and `actionLabel`.
+- `frontend/src/app/styleguide/page.tsx`: Added `Select` component showcase.
+- `frontend/tests/outcome.test.ts`: 9 unit tests for all outcome and action mappings.
+- `frontend/tests/incident-filters.test.ts`: 6 tests for URL parsing, serialization, and round-tripping.
+- `frontend/tests/incidents-page.test.tsx`: 10 integration tests with MockSource, ManualDriver, and FakeClock.
+- `frontend/tests/overview-page.test.tsx`: Scoped stepper assertion to the stepper component container.
+
+#### 3. Verification & Gate Results
+- `make frontend-check`: PASSED
+  - ESLint: 0 warnings, 0 errors
+  - `tsc --noEmit`: 0 errors
+  - Vitest: 25 test files, 233 passed (100%)
+  - `check-static.mjs`: PASSED (no view leaks, no forbidden imports)
+  - `check-design.mjs`: PASSED (strict token and typography constraints)
+- `make frontend-build`: PASSED
+  - `build:local`: static export assembled cleanly (`/incidents` 6.69 kB, 121 kB First Load JS)
+  - `build:remote`: static export assembled cleanly
+- `make check`: PASSED
+  - Ruff check & format: PASSED
+  - Mypy (strict + general): PASSED
+  - Import linter: 3 contracts kept, 0 broken
+  - Pytest: 19 passed, 93% coverage
+
+### Task 8 Plan: Incidents List, Filters, and Search
+
+#### 1. Architectural Decisions
+- **Client-Side Filtering on `/incidents/`**: The route `/incidents/` fetches all incidents via `useIncidents()` without parameters and performs filtering on the client. Reason: The user-facing outcome categories (`fixed`, `held`, `undone`, `cleared`, `in_progress`, `blocked`) span multiple backend statuses (e.g. `in_progress` covers `open`, `planning`, `verifying`, `executing`; `fixed` covers single-attempt and retried resolutions). Client-side filtering ensures instant sub-millisecond filtering, reactive category tab counts, debounced search, and zero server round-trip latency.
+
+#### 2. Components & Logic to Implement
+1. `src/lib/outcome.ts`:
+   - Pure function `outcomeFor(incident: Incident): OutcomeInfo`: maps incident status and attempt history to `{ kind, label, pill, note }`.
+   - Pure function `actionLabel(incident: Incident): string`: extracts operation name of last plan via `OPERATION_NAMES` or returns `'None'`.
+   - Update `RecentIncidents.tsx` to reuse both.
+2. `src/lib/incidentFilters.ts`:
+   - Types: `IncidentFilters`, `StatusFilter` (`all|fixed|held|undone|cleared|in_progress`), `FaultFilter`.
+   - Pure functions `parseFilters(searchParams)` and `serializeFilters(filters)` supporting URL round-tripping and graceful default fallback on invalid query params.
+3. `src/components/ui/Select.tsx`:
+   - Styled native select (40px high, 10px radius, 1px border, focus ring per FRONTEND_DESIGN.md).
+   - Export and showcase in `/styleguide` page.
+4. `src/app/incidents/page.tsx`:
+   - Page header: "Incidents" with description "Everything Mendro has noticed and what it did about it."
+   - Filter bar:
+     - Outcome segmented control / tabs with live counts (`All (30)`, `Fixed (24)`, `Held (2)`, `Undone (2)`, `Cleared (2)`, `In progress (0)`).
+     - Fault-type `Select` dropdown.
+     - Search `Input` with visible label, clear button, debounced by 250ms, matching id, fault name, and plan target.
+     - "Clear filters" ghost button visible only when filters are active.
+   - Paging: 15 per page, previous/next controls, "Page X of Y", focus management on page change, and `aria-live="polite"` results summary ("Showing X of Y incidents").
+   - Responsive presentation: desktop table with focusable link rows and hover fill; mobile card layout below 640px.
+   - Live updates: "New" badge for incidents opened within the last 30 seconds.
+   - States: loading skeletons, calm error card, empty state, and no-match state.
+   - Wrapped in `<Suspense>` for client search param hydration.
+
+#### 3. Tests (TDD - Written First)
+1. `tests/outcome.test.ts`:
+   - Unit tests verifying every mapping of `outcomeFor(incident)` and `actionLabel(incident)`.
+2. `tests/incident-filters.test.ts`:
+   - URL parameter parsing, serialization, default handling, invalid input resilience, and round-trip consistency.
+3. `tests/incidents-page.test.tsx`:
+   - Integration tests with `MockSource` and `ManualDriver`:
+     - Initial outcome group counts match Task 4 distribution (fixed 24, held 2, undone 2, cleared 2, in progress 0).
+     - Filtering by status, fault type, and combination.
+     - Search matching id, fault name, and target path.
+     - Paging controls, boundaries, page reset on filter changes, and aria-live summary text.
+     - Empty and no-match states with "Clear filters" button.
+     - Keyboard navigation of the outcome control.
+     - Mobile card layout rendering at narrow viewport.
+     - "New" label appearance on S1 injection and disappearance after 30 seconds of driver time.
+
 
 ### Task 7 Plan: Overview, Part 2 (ScoreChart, IncidentStepper, RecentIncidents)
 

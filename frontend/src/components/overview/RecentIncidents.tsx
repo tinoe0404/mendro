@@ -15,56 +15,13 @@ import { StatusPill, StatusPillState } from '@/components/ui/StatusPill';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useIncidents } from '@/hooks';
-import { FAULT_TYPE_NAMES, OPERATION_NAMES } from '@/lib/names';
+import { FAULT_TYPE_NAMES } from '@/lib/names';
 import { formatRelative, formatExact } from '@/lib/format';
+import { outcomeFor, actionLabel } from '@/lib/outcome';
 import type { Incident } from '@/lib/types';
 
 export interface RecentIncidentsProps {
   className?: string;
-}
-
-export function getIncidentActionTaken(incident: Incident): string {
-  if (incident.status === 'cleared') {
-    return 'None';
-  }
-  if (incident.plans && incident.plans.length > 0) {
-    const lastPlan = incident.plans[incident.plans.length - 1];
-    return OPERATION_NAMES[lastPlan.operation] ?? lastPlan.operation;
-  }
-  return 'None';
-}
-
-export function getIncidentPillConfig(incident: Incident): {
-  state: StatusPillState;
-  subnote?: string;
-} {
-  const isBlockedThenResolved =
-    incident.status === 'resolved' &&
-    (incident.plans.some((p) => p.attempt === 2) ||
-      incident.decisions.some((d) => d.verdict === 'BLOCK'));
-
-  switch (incident.status) {
-    case 'resolved':
-      return {
-        state: 'approve',
-        subnote: isBlockedThenResolved ? 'Second attempt' : undefined,
-      };
-    case 'deferred':
-      return { state: 'defer' };
-    case 'rolled_back':
-      return { state: 'rolled-back' };
-    case 'cleared':
-      return { state: 'not-run' };
-    case 'open':
-    case 'planning':
-    case 'verifying':
-    case 'executing':
-      return { state: 'in-progress' };
-    case 'blocked':
-      return { state: 'block' };
-    default:
-      return { state: 'not-run' };
-  }
 }
 
 export const RecentIncidents: React.FC<RecentIncidentsProps> = ({
@@ -125,8 +82,8 @@ export const RecentIncidents: React.FC<RecentIncidentsProps> = ({
           <TableBody>
             {recent.map((inc) => {
               const faultName = FAULT_TYPE_NAMES[inc.fault_type]?.name ?? inc.fault_type;
-              const actionTaken = getIncidentActionTaken(inc);
-              const pillConfig = getIncidentPillConfig(inc);
+              const action = actionLabel(inc);
+              const outcome = outcomeFor(inc);
 
               return (
                 <TableRow key={inc.id}>
@@ -147,13 +104,13 @@ export const RecentIncidents: React.FC<RecentIncidentsProps> = ({
                       <span className="sr-only"> ({inc.id})</span>
                     </Link>
                   </TableCell>
-                  <TableCell className="text-muted">{actionTaken}</TableCell>
+                  <TableCell className="text-muted">{action}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <StatusPill state={pillConfig.state} />
-                      {pillConfig.subnote && (
+                      <StatusPill state={outcome.pill} label={outcome.label} />
+                      {outcome.note && (
                         <span className="text-caption text-muted">
-                          {pillConfig.subnote}
+                          {outcome.note}
                         </span>
                       )}
                     </div>
