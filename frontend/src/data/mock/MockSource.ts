@@ -1,8 +1,10 @@
 import { FAULT_TYPE_NAMES } from '@/lib/names';
-import type {
-  DataSource,
-  IncidentFilter,
+import {
+  type DataSource,
+  type IncidentFilter,
+  DataError,
 } from '@/data/source';
+import { maskRecipient } from '@/lib/settingsValidation';
 import type {
   FaultType,
   Incident,
@@ -48,6 +50,10 @@ export class MockSource implements DataSource {
   private overview: Overview;
   private settings: Settings;
   private isOffline: boolean = false;
+  private realRecipients = {
+    whatsapp: MOCK_SETTINGS.channels.whatsapp.recipient,
+    email: MOCK_SETTINGS.channels.email.recipient,
+  };
 
   constructor(options: MockSourceOptions = {}) {
     this.seed = options.seed ?? 42;
@@ -149,27 +155,96 @@ export class MockSource implements DataSource {
   }
 
   async getSettings(): Promise<Settings> {
-    return JSON.parse(JSON.stringify(this.settings));
+    const copy: Settings = JSON.parse(JSON.stringify(this.settings));
+    copy.channels.whatsapp.recipient = maskRecipient(
+      this.realRecipients.whatsapp,
+      'whatsapp'
+    );
+    copy.channels.email.recipient = maskRecipient(
+      this.realRecipients.email,
+      'email'
+    );
+    return copy;
   }
 
   async updateSettings(patch: Partial<Settings>): Promise<Settings> {
-    this.settings = {
-      ...this.settings,
-      ...patch,
-      thresholds: {
+    // 1. Deep-merge thresholds with validation
+    if (patch.thresholds) {
+      const { disk_pct, ram_pct, cpu_pct, disk_growth_pct_per_min } = patch.thresholds;
+      const percentFields = [
+        { name: 'disk_pct', val: disk_pct },
+        { name: 'ram_pct', val: ram_pct },
+        { name: 'cpu_pct', val: cpu_pct },
+      ];
+
+      for (const field of percentFields) {
+        if (field.val !== undefined) {
+          if (
+            typeof field.val !== 'number' ||
+            !Number.isInteger(field.val) ||
+            field.val < 50 ||
+            field.val > 99
+          ) {
+            throw new DataError('invalid', `Invalid threshold for ${field.name}`);
+          }
+        }
+      }
+
+      if (disk_growth_pct_per_min !== undefined) {
+        if (
+          typeof disk_growth_pct_per_min !== 'number' ||
+          disk_growth_pct_per_min < 0.5 ||
+          disk_growth_pct_per_min > 20 ||
+          Number(disk_growth_pct_per_min.toFixed(1)) !== disk_growth_pct_per_min
+        ) {
+          throw new DataError('invalid', 'Invalid threshold for disk_growth_pct_per_min');
+        }
+      }
+
+      this.settings.thresholds = {
         ...this.settings.thresholds,
-        ...(patch.thresholds || {}),
-      },
-      channels: {
-        ...this.settings.channels,
-        ...(patch.channels || {}),
-      },
-      policy: {
-        ...this.settings.policy,
-        ...(patch.policy || {}),
-      },
-    };
-    return JSON.parse(JSON.stringify(this.settings));
+        ...patch.thresholds,
+      };
+    }
+
+    // 2. Deep-merge channels preserving real recipient when patch echoes masked form
+    if (patch.channels) {
+      if (patch.channels.whatsapp) {
+        if (patch.channels.whatsapp.enabled !== undefined) {
+          this.settings.channels.whatsapp.enabled = patch.channels.whatsapp.enabled;
+        }
+        if (patch.channels.whatsapp.recipient !== undefined) {
+          const currentMasked = maskRecipient(this.realRecipients.whatsapp, 'whatsapp');
+          if (patch.channels.whatsapp.recipient !== currentMasked) {
+            this.realRecipients.whatsapp = patch.channels.whatsapp.recipient;
+          }
+        }
+      }
+
+      if (patch.channels.email) {
+        if (patch.channels.email.enabled !== undefined) {
+          this.settings.channels.email.enabled = patch.channels.email.enabled;
+        }
+        if (patch.channels.email.recipient !== undefined) {
+          const currentMasked = maskRecipient(this.realRecipients.email, 'email');
+          if (patch.channels.email.recipient !== currentMasked) {
+            this.realRecipients.email = patch.channels.email.recipient;
+          }
+        }
+      }
+    }
+
+    // 3. Demo mode toggle
+    if (patch.demo_mode !== undefined) {
+      this.settings.demo_mode = patch.demo_mode;
+    }
+
+    // Policy is completely ignored (read-only guarantee)
+    return this.getSettings();
+  }
+
+  getRealRecipient(channel: 'email' | 'whatsapp'): string {
+    return this.realRecipients[channel];
   }
 
   async injectScenario(id: ScenarioId): Promise<void> {

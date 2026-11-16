@@ -4,11 +4,11 @@ import useSWR from 'swr';
 import { useDataSource, POLLING_INTERVALS } from '@/data/provider';
 import type { Settings } from '@/lib/types';
 
-export function useSettings() {
+export function useSettings(enabled: boolean = true) {
   const source = useDataSource();
 
   const { data, error, isLoading, mutate } = useSWR<Settings>(
-    'settings',
+    enabled ? 'settings' : null,
     () => source.getSettings(),
     {
       refreshInterval: POLLING_INTERVALS.others,

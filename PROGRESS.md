@@ -2,9 +2,131 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F3 (Task 9: Incident detail) - COMPLETED
-- **Next Phase**: Task 10 (Verifier panel)
-- **Status**: Task 9 completed. All unit, integration, static, and design tests passing. Production builds verified. Ready for Task 10.
+- **Current Phase**: F4 (Task 12: Settings and policy) - COMPLETED
+- **Next Phase**: Task 13 (Demo control)
+- **Status**: Task 12 completed. All checks passed. Ready for Task 13.
+
+### Task 12 Completion Summary: Settings and Policy
+
+#### 1. Architecture & Design Decisions
+- **Route `/settings/` in Local View Only**: Implemented with Next.js client component using `useSettings()`. Page header "Settings" with muted sentence "How Mendro decides when to act, and what it is allowed to do." Card sections with individual headers and muted subtext. Skeletons for loading; calm error card with Retry.
+- **Section "When Mendro acts"**:
+  - Fieldset with legend and four number fields: Disk use limit (%), Memory use limit (%), Processor use limit (%), Disk growth limit (% / min).
+  - Pure validation in `src/lib/settingsValidation.ts` (`validateThresholds`): percent whole numbers 50-99; growth 0.5-20 with at most 1 decimal.
+  - Linked `aria-describedby` hint and error messages, `aria-invalid` on field errors. Caution note: "Changing these changes when Mendro notices a problem and acts."
+  - Save changes (primary, disabled until changed and valid) and Discard (ghost, disabled until changed). Disabled state during save; 4-second `aria-live="polite"` "Saved" message; "You have unsaved changes" prompt; calm error message on save failure.
+- **Section "Alerts"**:
+  - Switch for email and WhatsApp (enabled toggle).
+  - Masked recipients in monospace (e.g. `o***r@example.com`, `+1555****567`).
+  - "Change" ghost button reveals Input with validation (`validateRecipient`) and Cancel button. Unchanged saves send masked value back; MockSource treats matching masked value as unchanged and preserves real stored recipient.
+  - Save changes / Discard behavior matches thresholds section.
+- **Section "Demonstration mode"**:
+  - Switch with description: "Shows the Demo page in the menu and plays a short sound when an incident opens. For presentations."
+  - "Test sound" ghost button triggering single tone. Immediate persist through `updateSettings({ demo_mode })` with 4-second "Saved" banner.
+- **Demo tones (`src/hooks/useDemoTones.ts`)**:
+  - Mounted once in application layout (`ClientProviders.tsx`). When `demo_mode` is true: single 880 Hz tone (200ms, gain 0.05) on incident open (`overview.open_incident_id` transitions from null to id); double tone (two 150ms tones, 100ms gap) when incident status becomes `'planning'`. Never repeat for the same incident.
+  - Web Audio only (zero audio files), lazy AudioContext creation/resumption on user gesture. Injected `AudioPlayer` interface for deterministic testing.
+- **Sidebar Integration**:
+  - Hide `/demo` item unless `settings.demo_mode` is true. Nav hides Demo while settings are loading. Preserves active highlight and keyboard navigation.
+- **Section "What Mendro is allowed to do" & "Protected files and services" (Read-only)**:
+  - Fixed rule notice with Lucide `Lock` icon, rule list version in monospace ("Rule list version 1").
+  - Five action cards using `Disclosure`: operation name heading, plain explanation, risk pill ("Low risk" / "Medium risk", outlined, no color). Disclosures detail "Used for", "Allowed only in" (lead-in "Mendro may only touch:" + monospace scope roots), "If it goes wrong" (plain recovery sentences from `src/lib/policyText.ts`).
+  - Protected targets list with derived plain labels ("Database data", "Configuration backups", "System folders", "Protected location"). Coverage tests for all operations, recovery steps, and protected targets.
+  - Read-only guarantee: UI never sends policy in `updateSettings`; MockSource ignores `policy` in patch, deep-merges thresholds and channels, and throws `DataError('invalid')` on invalid threshold inputs.
+- **Cross-page Effect**:
+  - Mutating SWR `'settings'` cache on save immediately updates Overview gauge limit markers without reloading.
+- **Notes for Backend API**:
+  - (a) `updateSettings` must treat an echoed masked recipient as unchanged or accept partial channel updates so client does not overwrite secrets/PII.
+  - (b) The backend must decide whether the same thresholds feed the verifier's problem-is-real check and whether editing them from the UI is allowed in the real product (or restricted to policy files / admin roles).
+  - (c) Settings has no demo-tone preference separate from `demo_mode`.
+
+#### 2. Files Created & Modified
+- `frontend/src/data/source.ts`: Added `'invalid'` to `DataErrorKind`.
+- `frontend/src/lib/settingsValidation.ts`: Pure functions `validateThresholds`, `validateRecipient`, `maskRecipient`.
+- `frontend/src/lib/policyText.ts`: Plain-language text mappings, recovery step wording, and protected target labels.
+- `frontend/src/lib/audio.ts`: `AudioPlayer` interface and `WebAudioPlayer` implementation with Web Audio API.
+- `frontend/src/components/ui/Switch.tsx`: Accessible toggle switch component adhering to FRONTEND_DESIGN.md.
+- `frontend/src/hooks/useDemoTones.ts`: Demo sound trigger hook.
+- `frontend/src/hooks/useSettings.ts`: Added conditional fetching support (`enabled` parameter).
+- `frontend/src/hooks/index.ts`: Re-exported `useDemoTones`.
+- `frontend/src/components/shell/ClientProviders.tsx`: Mounted `DemoTonesListener`.
+- `frontend/src/components/shell/Navigation.tsx`: Conditionally display `/demo` based on `demo_mode`.
+- `frontend/src/data/mock/MockSource.ts`: Deep-merge thresholds (throwing `DataError('invalid')`), deep-merge channels preserving real recipient when masked string is echoed back, ignore policy patches.
+- `frontend/src/app/settings/page.tsx`: Settings page with all 5 sections, loading skeleton, and error handling.
+- `frontend/src/app/styleguide/page.tsx`: Added `Switch` component showcase.
+- `frontend/tests/switch.test.tsx`: 6 unit tests for Switch component (touch target, states, keyboard).
+- `frontend/tests/settings-validation.test.ts`: 9 unit tests for threshold and recipient validation and masking.
+- `frontend/tests/policy-text.test.ts`: 7 unit tests and coverage tests for policy and target plain-text mappings.
+- `frontend/tests/mock-source-settings.test.ts`: 5 integration tests for MockSource updateSettings behavior.
+- `frontend/tests/demo-tones.test.ts`: 3 integration tests for demo tones hook.
+- `frontend/tests/shell.test.tsx`: Updated tests for sidebar demo link visibility.
+- `frontend/tests/settings-page.test.tsx`: 12 comprehensive integration tests for Settings page.
+
+#### 3. Verification & Gate Results
+- `make frontend-check`: PASSED
+  - ESLint: 0 warnings, 0 errors
+  - `tsc --noEmit`: 0 errors
+  - Vitest: 44 test files, 362 passed (100%)
+  - `check-static.mjs`: PASSED (no view leaks, no external requests, no forbidden source patterns)
+  - `check-design.mjs`: PASSED (strict token and typography constraints)
+- `make frontend-build`: PASSED
+  - `build:local`: static export assembled cleanly (`/settings` 6.09 kB)
+  - `build:remote`: static export assembled cleanly
+- `make check`: PASSED
+  - Ruff check & format: PASSED (29 files)
+  - Mypy (strict + general): PASSED (7 strict, 29 total files)
+  - Import linter: 3 contracts kept, 0 broken
+  - Pytest: 19 passed, 93% coverage
+
+### Task 12 Plan: Settings and Policy
+
+#### 1. Architecture & Design Decisions
+- **Route `/settings/` in Local View Only**: Implemented with Next.js client component using `useSettings()`. Page header "Settings" with muted sentence "How Mendro decides when to act, and what it is allowed to do." Card sections with individual headers and muted subtext. Skeletons for loading; calm error card with Retry.
+- **Section "When Mendro acts"**:
+  - Fieldset with legend and four number fields: Disk use limit (%), Memory use limit (%), Processor use limit (%), Disk growth limit (% / min).
+  - Pure validation in `src/lib/settingsValidation.ts` (`validateThresholds`): percent whole numbers 50-99; growth 0.5-20 with at most 1 decimal.
+  - Linked `aria-describedby` hint and error messages, `aria-invalid` on field errors. Caution note: "Changing these changes when Mendro notices a problem and acts."
+  - Save changes (primary, disabled until changed and valid) and Discard (ghost, disabled until changed). Disabled state during save; 4-second `aria-live="polite"` "Saved" message; "You have unsaved changes" prompt; calm error message on save failure.
+- **Section "Alerts"**:
+  - Switch for email and WhatsApp (enabled toggle).
+  - Masked recipients in monospace (e.g. `o***r@example.com`, `+1555****4567`).
+  - "Change" ghost button reveals Input with validation (`validateRecipient`) and Cancel button. Unchanged saves send masked value back; MockSource treats matching masked value as unchanged and preserves real stored recipient.
+  - Save changes / Discard behavior matches thresholds section.
+- **Section "Demonstration mode"**:
+  - Switch with description: "Shows the Demo page in the menu and plays a short sound when an incident opens. For presentations."
+  - "Test sound" ghost button triggering single tone. Immediate persist through `updateSettings({ demo_mode })` with 4-second "Saved" banner.
+- **Demo tones (`src/hooks/useDemoTones.ts`)**:
+  - Mounted once in application layout. When `demo_mode` is true: single 880 Hz tone (200ms, gain 0.05) on incident open (`overview.open_incident_id` transitions from null to id); double tone (two 150ms tones, 100ms gap) when incident status becomes `'planning'`. Never repeat for the same incident.
+  - Web Audio only (zero audio files), lazy AudioContext creation/resumption on user gesture. Injected `AudioPlayer` interface for deterministic testing.
+- **Sidebar Integration**:
+  - Hide `/demo` item unless `settings.demo_mode` is true. Nav hides Demo while settings are loading. Preserves active highlight and keyboard navigation.
+- **Section "What Mendro is allowed to do" & "Protected files and services" (Read-only)**:
+  - Fixed rule notice with Lucide `Lock` icon, rule list version in monospace ("Rule list version 1").
+  - Five action cards using `Disclosure`: operation name heading, plain explanation, risk pill ("Low risk" / "Medium risk", outlined, no color). Disclosures detail "Used for", "Allowed only in" (lead-in "Mendro may only touch:" + monospace scope roots), "If it goes wrong" (plain recovery sentences from `src/lib/policyText.ts`).
+  - Protected targets list with derived plain labels ("Database data", "Configuration backups", "System folders", "Protected location"). Coverage tests for all operations, recovery steps, and protected targets.
+  - Read-only guarantee: UI never sends policy in `updateSettings`; MockSource ignores `policy` in patch, deep-merges thresholds and channels, and throws `DataError('invalid')` on invalid threshold inputs.
+- **Cross-page Effect**:
+  - Mutating SWR `'settings'` cache on save immediately updates Overview gauge limit markers without reloading.
+
+#### 2. Files to Create and Modify
+- `frontend/src/data/source.ts`: Add `'invalid'` to `DataErrorKind`.
+- `frontend/src/lib/settingsValidation.ts`: Pure functions `validateThresholds`, `validateRecipient`, `maskRecipient`.
+- `frontend/src/lib/policyText.ts`: Plain-language text mappings, recovery step wording, and protected target labels.
+- `frontend/src/data/mock/MockSource.ts`: Deep-merge thresholds (with validation error throwing `DataError('invalid')`), deep-merge channels with masked recipient preservation, ignore policy patches.
+- `frontend/src/components/ui/Switch.tsx`: Accessible toggle switch component adhering to FRONTEND_DESIGN.md.
+- `frontend/src/lib/audio.ts`: `AudioPlayer` interface and `WebAudioPlayer` implementation.
+- `frontend/src/hooks/useDemoTones.ts`: Demo sound trigger hook.
+- `frontend/src/components/shell/Navigation.tsx`: Conditionally display `/demo` based on `demo_mode`.
+- `frontend/src/app/settings/page.tsx`: Settings page with all 5 sections, loading skeleton, and error handling.
+- `frontend/src/app/styleguide/page.tsx`: Add `Switch` component showcase.
+- `frontend/tests/`:
+  - `switch.test.tsx`
+  - `settings-validation.test.ts`
+  - `policy-text.test.ts`
+  - `mock-source-settings.test.ts`
+  - `demo-tones.test.ts`
+  - `settings-page.test.tsx`
+
 
 ### Task 9 Completion Summary: Incident Detail Page
 

@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { StatusPill, type StatusPillState } from '@/components/ui/StatusPill';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
+import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Tabs } from '@/components/ui/Tabs';
 import {
@@ -199,6 +200,7 @@ const STATUS_STATES: StatusPillState[] = [
 ];
 
 export default function StyleguidePage() {
+  const [switchChecked, setSwitchChecked] = React.useState(true);
   return (
     <div className="space-y-12">
       <PageHeader
@@ -348,6 +350,24 @@ export default function StyleguidePage() {
             disabled
             options={[{ value: 'disabled', label: 'Disabled select option' }]}
           />
+          <div className="pt-2 border-t border-border space-y-3">
+            <span className="text-caption text-muted block font-medium">
+              Switches (role=&quot;switch&quot;, 44px touch target)
+            </span>
+            <Switch
+              checked={switchChecked}
+              onCheckedChange={setSwitchChecked}
+              label="Demonstration mode"
+              description="Shows the Demo page in the menu and plays a short sound when an incident opens."
+            />
+            <Switch
+              checked={false}
+              onCheckedChange={() => {}}
+              disabled
+              label="Disabled switch"
+              description="This control is disabled"
+            />
+          </div>
           <div className="pt-2 border-t border-border">
             <Disclosure title="Technical details">
               <p className="text-caption text-muted font-mono">

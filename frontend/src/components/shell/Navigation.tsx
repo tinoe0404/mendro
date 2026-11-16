@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { routesFor, type ViewMode } from '@/lib/routes';
+import { useSettings } from '@/hooks/useSettings';
 
 interface NavigationProps {
   view: ViewMode;
@@ -61,7 +62,16 @@ export const Navigation: React.FC<NavigationProps> = ({
     }
   }
 
-  const routes = routesFor(view);
+  const isLocal = view === 'local';
+  const { data: settings } = useSettings(isLocal);
+
+  const rawRoutes = routesFor(view);
+  const routes = rawRoutes.filter((r) => {
+    if (r.path === '/demo') {
+      return settings?.demo_mode === true;
+    }
+    return true;
+  });
 
   return (
     <nav aria-label="Main Navigation" className="flex flex-col space-y-1">

@@ -11,7 +11,7 @@ import type {
   IncidentCount,
 } from '@/lib/types';
 
-export type DataErrorKind = 'not_implemented' | 'network' | 'not_found';
+export type DataErrorKind = 'not_implemented' | 'network' | 'not_found' | 'invalid';
 
 export class DataError extends Error {
   readonly kind: DataErrorKind;
