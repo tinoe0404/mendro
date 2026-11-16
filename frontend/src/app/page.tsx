@@ -2,17 +2,21 @@
 
 import React from 'react';
 import { getViewMode } from '@/lib/viewMode';
-import { useOverview, useSettings, useDevScenario } from '@/hooks';
+import { useOverview, useSettings, useIncidents, useDevScenario } from '@/hooks';
 import { useDataSource } from '@/data/provider';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBanner } from '@/components/overview/StatusBanner';
+import { IncidentStepper } from '@/components/overview/IncidentStepper';
 import { Gauge } from '@/components/overview/Gauge';
+import { ScoreChart } from '@/components/overview/ScoreChart';
+import { RecentIncidents } from '@/components/overview/RecentIncidents';
 import { StatusStrip } from '@/components/overview/StatusStrip';
 import { formatRelative } from '@/lib/format';
 import { AlertTriangle } from 'lucide-react';
+import type { Incident } from '@/lib/types';
 
 function OverviewSkeleton() {
   return (
@@ -47,13 +51,35 @@ function OverviewSkeleton() {
         </div>
       </Card>
 
+      {/* Chart Skeleton */}
+      <Card className="p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <Skeleton className="h-6 w-36 mb-2" />
+            <Skeleton className="h-4 w-72" />
+          </div>
+          <Skeleton className="h-8 w-28" />
+        </div>
+        <Skeleton className="h-[220px] sm:h-[280px] w-full" />
+      </Card>
+
+      {/* Recent Incidents Skeleton */}
+      <Card className="p-6">
+        <div className="flex items-center justify-between mb-4">
+          <Skeleton className="h-6 w-36" />
+          <Skeleton className="h-4 w-28" />
+        </div>
+        <div className="space-y-3">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      </Card>
+
       {/* Strip Skeleton */}
       <Card className="p-4">
         <Skeleton className="h-6 w-full" />
       </Card>
-
-      {/* Muted line Skeleton */}
-      <Skeleton className="h-4 w-96" />
     </div>
   );
 }
@@ -76,6 +102,11 @@ export default function RootPage() {
     mutate: mutateSettings,
   } = useSettings();
 
+  const {
+    data: incidents,
+    mutate: mutateIncidents,
+  } = useIncidents();
+
   if (view === 'remote') {
     return (
       <main className="py-8">
@@ -88,6 +119,7 @@ export default function RootPage() {
   const handleRetry = () => {
     mutateOverview();
     mutateSettings();
+    mutateIncidents();
   };
 
   // Loading state (no earlier data)
@@ -134,6 +166,24 @@ export default function RootPage() {
   const ramLimit = settings?.thresholds.ram_pct ?? 90;
   const diskLimit = settings?.thresholds.disk_pct ?? 90;
 
+  // Active / just-closed incident for stepper
+  let activeIncident: Incident | null = null;
+  if (overview.open_incident_id) {
+    activeIncident =
+      incidents?.find((i) => i.id === overview.open_incident_id) ?? null;
+  } else if (incidents && incidents.length > 0) {
+    const newest = incidents[0];
+    const currentSec =
+      overview.latest?.timestamp ?? Math.floor(Date.now() / 1000);
+    if (
+      newest.closed_at !== null &&
+      currentSec - newest.closed_at <= 60 &&
+      newest.status !== 'cleared'
+    ) {
+      activeIncident = newest;
+    }
+  }
+
   return (
     <div className="space-y-8">
       {/* Page Header */}
@@ -162,11 +212,14 @@ export default function RootPage() {
         </Card>
       )}
 
-      {/* Status Banner */}
-      <StatusBanner
-        health={overview.health}
-        openIncidentId={overview.open_incident_id}
-      />
+      {/* Status Banner & Stepper */}
+      <div className="space-y-3">
+        <StatusBanner
+          health={overview.health}
+          openIncidentId={overview.open_incident_id}
+        />
+        {activeIncident && <IncidentStepper incident={activeIncident} />}
+      </div>
 
       {/* Gauges */}
       <Card>
@@ -192,6 +245,16 @@ export default function RootPage() {
         </div>
       </Card>
 
+      {/* Score Chart */}
+      <ScoreChart
+        series={overview.series}
+        thresholds={overview.thresholds}
+        incidents={incidents ?? []}
+      />
+
+      {/* Recent Incidents */}
+      <RecentIncidents />
+
       {/* Status Strip */}
       <StatusStrip
         connectivity={overview.connectivity}
@@ -199,11 +262,6 @@ export default function RootPage() {
         lastUpdated={overview.latest.timestamp}
         policyVersion={overview.policy_version}
       />
-
-      {/* Upcoming features note */}
-      <p className="text-body text-muted">
-        The score chart, progress tracker and recent incidents arrive in the next task.
-      </p>
     </div>
   );
 }

@@ -2,9 +2,63 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F2 (Task 6: Overview, part 1) - COMPLETED
-- **Next Phase**: Task 7 (Overview, part 2: Score chart, progress tracker, and recent incidents)
-- **Status**: Phase F2 Task 6 completed. `make frontend-check` (187 Vitest tests in 20 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 7.
+- **Current Phase**: F2 (Task 7: Overview, part 2) - COMPLETED
+- **Next Phase**: Task 8 (Incidents list, filters, and search)
+- **Status**: Phase F2 Task 7 completed. `make frontend-check` (208 Vitest tests in 22 suites), `make frontend-build`, and backend `make check` all passing. Ready for Task 8.
+
+### Task 7 Plan: Overview, Part 2 (ScoreChart, IncidentStepper, RecentIncidents)
+
+#### 1. Dependencies
+- Pinned `recharts@2.15.4` in `frontend/package.json`: Composable SVG charting library for anomaly timeline charts and reference thresholds (peer dependencies verified compatible with `react@^18.3.1` and `next@^14.2.20`).
+
+#### 2. Components & Logic to Implement
+1. `src/lib/stepper.ts`:
+   - Pure function `stepState(incident: Incident): StepState[]`
+   - Maps incident status to 5 steps: Detected, Planned, Checked, Fixed, Explained.
+   - States: `done`, `current`, `not-started`, `held` (deferred with clock icon), `undone` (rolled_back with undo icon).
+   - Handles blocked-then-retried with "Second attempt" label on Planned.
+   - Handles cleared (stepper not shown).
+2. `src/components/overview/IncidentStepper.tsx`:
+   - Ordered list with `aria-current="step"`.
+   - Completed steps filled black with white check; current step light blue with in-progress pulse (off under `prefers-reduced-motion`).
+   - Visible labels, held / undone icons and captions per FRONTEND_DESIGN.md section 5.
+   - Shown inside or directly under StatusBanner when open incident exists or newest closed <60s ago.
+3. `src/components/overview/ScoreChart.tsx`:
+   - Line chart using Recharts fed by `overview.series` and `overview.thresholds`.
+   - Score line: solid 2px `var(--fg)`, no dots, no animation (`isAnimationActive={false}`).
+   - Thresholds: two ReferenceLines with stroke `var(--fg)`, lower dashed "4 4" ("Mendro starts watching"), upper dashed "8 3" ("Mendro acts"), direct chart labels, no legend.
+   - Incident period: ReferenceArea filled with `var(--blue-300)` at low opacity for visible incidents.
+   - Axes: X axis HH:mm 24h, Y axis 0 to 1 with `var(--border)` gridlines, `var(--fg-muted)` 12px text.
+   - Tooltip: Card style per FRONTEND_DESIGN.md with exact time, score, and plain word ("Normal", "Unusual", "Acting").
+   - Aria-label summarizing latest score and state.
+   - "View as table" toggle (ghost Button) swapping chart for Table of last 20 readings (time, score, state word), remembered while navigating.
+   - Responsive height: 280px desktop, 220px mobile.
+4. `src/components/overview/RecentIncidents.tsx`:
+   - 5 newest incidents from `useIncidents` in a Table: time (relative, exact on hover), plain fault name, action taken ("None" for cleared), StatusPill outcome (with "Second attempt" for blocked then resolved), row link to `/incident/?id=ID`.
+   - "View all incidents" link to `/incidents/`.
+   - Empty state: "No incidents yet. When Mendro fixes something, it will appear here."
+5. `src/app/page.tsx`:
+   - Wire Stepper under/in banner, ScoreChart, RecentIncidents.
+   - Page order: banner (with stepper), gauges, chart, recent incidents, status strip.
+   - Remove Task 6 placeholder line.
+   - Loading skeletons for chart and table; existing calm error card.
+
+#### 3. Tests (TDD - Written First)
+1. `tests/stepper.test.ts`:
+   - `stepState` for every `IncidentStatus` (open, planning, verifying, executing, resolved, deferred, rolled_back, cleared) and blocked-then-retried.
+2. `tests/overview-task7.test.tsx`:
+   - Stepper rendering, labels, and `aria-current="step"`.
+   - ScoreChart rendering line, threshold lines with labels, reference area, no legend.
+   - ScoreChart table toggle (swaps chart and table, keyboard operable).
+   - Tooltip words ("Normal", "Unusual", "Acting").
+   - RecentIncidents table columns, formatting, links, and empty state.
+3. `tests/overview-page.test.tsx` integration tests:
+   - S1 stepper advances Planned -> Checked -> Fixed -> Explained.
+   - S2 stepper shows Planned current again with "Second attempt".
+   - S4 ends on Held with "Nothing was run.".
+   - S5 ends with Fixed marked Undone.
+   - S6 shows no stepper.
+
 
 ---
 
@@ -471,5 +525,23 @@ To be executed inside the workspace root upon user approval:
   - Implemented dev shortcut `useDevScenario` in `frontend/src/hooks/useDevScenario.ts`, triggering `injectScenario` once on mount when `NODE_ENV === 'development'` and `?demo=S1..S7` is present, guarded against React strict mode double invocation and inactive in production.
   - Added comprehensive test suites: `banner-text.test.ts`, `overview-components.test.tsx`, `dev-scenario.test.ts`, and `overview-page.test.tsx` verifying all banner states, live region announcement stability, gauge attributes and patterns, offline messaging, loading/error states, and end-to-end scenario integration (S1, S4, S5, S6).
   - All verification gates passing: `make frontend-check` (187 Vitest tests in 20 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
+- **Frontend Task 7 (Overview, part 2) Completed**:
+  - Pinned `recharts@2.15.4` in `frontend/package.json` for SVG anomaly timeline charting and threshold indicators (zero peer dependency conflicts with React 18.3.1 and Next 14.2.35).
+  - Implemented `stepState` pure function in `frontend/src/lib/stepper.ts` mapping incident status to the 5-step model (Detected, Planned, Checked, Fixed, Explained) with states for `open`, `planning`, `verifying`, `executing`, `resolved`, `deferred` (Checked marked Held with "Nothing was run."), `rolled_back` (Fixed marked Undone, Explained done), and blocked-then-retried ("Second attempt" label on Planned with Planned current again).
+  - Implemented `IncidentStepper` in `frontend/src/components/overview/IncidentStepper.tsx` as an accessible ordered list (`aria-current="step"`), circular step indicators with check/clock/undo icons, in-progress pulse animation adhering to `prefers-reduced-motion`, visible step labels, and conditional rendering.
+  - Implemented `ScoreChart` in `frontend/src/components/overview/ScoreChart.tsx` using Recharts:
+    - 2px solid score line (`stroke="var(--fg)"`), no dots, no animation (`isAnimationActive={false}`).
+    - ReferenceLines for thresholds with direct text labels: lower dashed "4 4" ("Mendro starts watching") and upper dashed "8 3" ("Mendro acts"), no legend.
+    - Shaded `ReferenceArea` in `var(--blue-300)` at low opacity for active/past incident periods.
+    - X-axis in 24-hour HH:mm, Y-axis 0 to 1 with `var(--border)` gridlines and 12px `var(--fg-muted)` labels.
+    - Custom Card-styled Tooltip showing exact timestamp (`formatExact`), score (`formatScore`), and plain word state ("Normal", "Unusual", "Acting").
+    - Accessible `aria-label` summarizing latest score and state.
+    - "View as table" toggle button swapping the chart for a Table of the last 20 readings with persisted view preference.
+  - Implemented `RecentIncidents` in `frontend/src/components/overview/RecentIncidents.tsx` presenting the 5 newest incidents from `useIncidents`: relative time with exact timestamp in title, plain fault name, plain action taken ("None" for cleared / no plans), outcome `StatusPill` with "Second attempt" badge for retried incidents, links to `/incident/?id=ID`, "View all incidents" link to `/incidents/`, and empty state handling.
+  - Integrated into `frontend/src/app/page.tsx` adhering to the required page section hierarchy: Header -> Banner (with Stepper) -> Gauges -> ScoreChart -> RecentIncidents -> StatusStrip. Removed Task 6 placeholder line. Added loading skeletons for chart and table.
+  - Polyfilled `ResizeObserver` in `frontend/tests/setup.ts` for headless JSDOM Recharts execution.
+  - Built comprehensive test suites: `tests/stepper.test.ts`, `tests/overview-task7.test.tsx`, and updated integration tests in `tests/overview-page.test.tsx` verifying all banner and stepper scenario flows (S1, S2, S4, S5, S6).
+  - All verification gates passing: `make frontend-check` (208 Vitest tests in 22 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues).
+
 
 

@@ -56,6 +56,7 @@ describe('Overview Page', () => {
       const hangingSource: Partial<DataSource> = {
         getOverview: () => new Promise(() => {}),
         getSettings: () => new Promise(() => {}),
+        listIncidents: () => new Promise(() => {}),
         getIncident: () => new Promise(() => {}),
       };
 
@@ -76,6 +77,7 @@ describe('Overview Page', () => {
       const errorSource: Partial<DataSource> = {
         getOverview: vi.fn().mockRejectedValue(new Error('Fatal raw network failure 500')),
         getSettings: vi.fn().mockResolvedValue(MOCK_SETTINGS),
+        listIncidents: vi.fn().mockResolvedValue([]),
         getIncident: vi.fn().mockResolvedValue(null),
       };
 
@@ -106,6 +108,7 @@ describe('Overview Page', () => {
           return initialOverview;
         }),
         getSettings: vi.fn().mockResolvedValue(MOCK_SETTINGS),
+        listIncidents: vi.fn().mockResolvedValue([]),
         getIncident: vi.fn().mockResolvedValue(null),
       };
 
@@ -141,7 +144,7 @@ describe('Overview Page', () => {
   });
 
   describe('Normal State Page Layout', () => {
-    it('renders PageHeader with machine name, banner, 3 gauges, strip, and muted line', async () => {
+    it('renders PageHeader, banner, gauges, chart, recent incidents, and status strip', async () => {
       renderWithSource(mockSource);
 
       // PageHeader with machine name
@@ -158,69 +161,118 @@ describe('Overview Page', () => {
       expect(screen.getByRole('meter', { name: 'Memory use' })).toBeInTheDocument();
       expect(screen.getByRole('meter', { name: 'Disk use' })).toBeInTheDocument();
 
+      // ScoreChart
+      expect(screen.getByText('Anomaly score')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /view as table/i })).toBeInTheDocument();
+
+      // RecentIncidents
+      expect(screen.getByText('Recent incidents')).toBeInTheDocument();
+
       // StatusStrip
       expect(screen.getByText('Online')).toBeInTheDocument();
       expect(screen.getByText('No alerts waiting')).toBeInTheDocument();
       expect(screen.getByText('Policy v1')).toBeInTheDocument();
 
-      // Muted line
+      // Placeholder line from Task 6 is removed
       expect(
-        screen.getByText('The score chart, progress tracker and recent incidents arrive in the next task.')
-      ).toBeInTheDocument();
+        screen.queryByText('The score chart, progress tracker and recent incidents arrive in the next task.')
+      ).not.toBeInTheDocument();
     });
   });
 
   describe('Integration with MockSource and Scenarios', () => {
-    it('S1: banner goes from healthy to incident and back to healthy upon resolution', async () => {
+    it('S1: stepper advances Planned -> Checked -> Fixed -> Explained, then returns to healthy', async () => {
       renderWithSource(mockSource);
 
       expect(await screen.findByText(HEALTHY_HEADLINE)).toBeInTheDocument();
 
-      // Inject S1
+      // Inject S1 (starts open)
       await act(async () => {
         await mockSource.injectScenario('S1');
-        await testMutate('overview');
+        await testMutate(() => true);
       });
 
       // Banner reflects incident
       expect(await screen.findByText(INCIDENT_HEADLINE)).toBeInTheDocument();
 
-      // Advance through planning, verifying, executing
+      // Step 2 (offset 5s) -> planning: Planned current
+      act(() => {
+        driver.advance(5000);
+      });
+      await act(async () => {
+        await testMutate(() => true);
+      });
+      expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Planned');
+
+      // Step 3 (offset 10s) -> verifying: Checked current
+      act(() => {
+        driver.advance(5000);
+      });
+      await act(async () => {
+        await testMutate(() => true);
+      });
+      expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Checked');
+
+      // Step 4 (offset 20s) -> executing: Fixed current
+      act(() => {
+        driver.advance(10000);
+      });
+      await act(async () => {
+        await testMutate(() => true);
+      });
+      expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Fixed');
+
+      // Step 5 (offset 35s) -> resolved: all done through Explained
       act(() => {
         driver.advance(15000);
       });
       await act(async () => {
-        await testMutate('overview');
+        await testMutate(() => true);
       });
 
-      // Still incident in progress
-      expect(screen.getByText(INCIDENT_HEADLINE)).toBeInTheDocument();
-
-      // Advance to end of scenario S1 (duration 35s)
-      act(() => {
-        driver.advance(25000);
-      });
-      await act(async () => {
-        await testMutate('overview');
-      });
-
-      // Resolved -> returns to healthy
+      // Explained step is present and resolved
       await waitFor(() => {
+        expect(screen.getByText('Explained')).toBeInTheDocument();
         expect(screen.getByText(HEALTHY_HEADLINE)).toBeInTheDocument();
       });
     });
 
-    it('S4: ends on attention with deferred sentence and contact technician CTA', async () => {
+    it('S2: shows Planned current again with "Second attempt"', async () => {
+      renderWithSource(mockSource);
+
+      await screen.findByText(HEALTHY_HEADLINE);
+
+      await act(async () => {
+        await mockSource.injectScenario('S2');
+        await testMutate(() => true);
+      });
+
+      // Advance to 20s in S2 (step 4: planning attempt 2)
+      act(() => {
+        driver.advance(20000);
+      });
+      await act(async () => {
+        await testMutate(() => true);
+      });
+
+      // Stepper shows Planned current again with "Second attempt"
+      expect(await screen.findByText('Second attempt')).toBeInTheDocument();
+      const currentItem = screen.getByRole('listitem', { current: 'step' });
+      expect(currentItem).toHaveTextContent('Planned');
+      expect(currentItem).toHaveTextContent('Second attempt');
+    });
+
+    it('S4: ends on Held with "Nothing was run."', async () => {
       renderWithSource(mockSource);
 
       await screen.findByText(HEALTHY_HEADLINE);
 
       await act(async () => {
         await mockSource.injectScenario('S4');
-        await testMutate('overview');
+        await testMutate(() => true);
       });
 
-      // Advance through S4 to completion (duration 30s)
+      // Run S4 to end (deferred)
       act(() => {
         driver.runToEnd();
       });
@@ -233,21 +285,24 @@ describe('Overview Page', () => {
         expect(screen.getByText(ATTENTION_HEADLINE)).toBeInTheDocument();
       });
 
+      // Stepper shows Held with "Nothing was run."
+      expect(screen.getByText('Held')).toBeInTheDocument();
+      expect(screen.getByText('Nothing was run.')).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CAUSE_TEXT.deferred)).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CTA)).toBeInTheDocument();
     });
 
-    it('S5: ends on attention with rolled_back sentence and contact technician CTA', async () => {
+    it('S5: ends with Fixed marked Undone', async () => {
       renderWithSource(mockSource);
 
       await screen.findByText(HEALTHY_HEADLINE);
 
       await act(async () => {
         await mockSource.injectScenario('S5');
-        await testMutate('overview');
+        await testMutate(() => true);
       });
 
-      // Advance through S5 to completion (duration 35s)
+      // Run S5 to end (rolled_back)
       act(() => {
         driver.runToEnd();
       });
@@ -260,33 +315,37 @@ describe('Overview Page', () => {
         expect(screen.getByText(ATTENTION_HEADLINE)).toBeInTheDocument();
       });
 
+      // Stepper shows Fixed marked Undone
+      expect(screen.getByText('Undone')).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CAUSE_TEXT.rolled_back)).toBeInTheDocument();
       expect(screen.getByText(ATTENTION_CTA)).toBeInTheDocument();
     });
 
-    it('S6: starts healthy, enters incident, and returns to healthy when cleared', async () => {
+    it('S6: shows no stepper (cleared)', async () => {
       renderWithSource(mockSource);
 
       await screen.findByText(HEALTHY_HEADLINE);
 
       await act(async () => {
         await mockSource.injectScenario('S6');
-        await testMutate('overview');
+        await testMutate(() => true);
       });
 
-      expect(await screen.findByText(INCIDENT_HEADLINE)).toBeInTheDocument();
-
-      // Advance through S6 to cleared (duration 25s)
+      // Advance S6 to cleared
       act(() => {
         driver.runToEnd();
       });
       await act(async () => {
-        await testMutate('overview');
+        await testMutate(() => true);
       });
 
+      // Cleared: banner returns to healthy and NO stepper is shown
       await waitFor(() => {
         expect(screen.getByText(HEALTHY_HEADLINE)).toBeInTheDocument();
       });
+
+      expect(screen.queryByLabelText('Fix progress')).not.toBeInTheDocument();
+      expect(screen.queryByText('Explained')).not.toBeInTheDocument();
     });
   });
 });
