@@ -82,3 +82,31 @@ export function formatScore(score: number): string {
   return (score || 0).toFixed(2);
 }
 
+export function formatCountdown(
+  nextRetryAt: number | null | undefined,
+  now?: number
+): string {
+  if (nextRetryAt === null || nextRetryAt === undefined) {
+    return 'any moment now';
+  }
+
+  const currentSeconds = now !== undefined ? now : Math.floor(Date.now() / 1000);
+  const diff = Math.floor(nextRetryAt - currentSeconds);
+
+  if (diff <= 0) {
+    return 'any moment now';
+  }
+
+  if (diff < 60) {
+    return diff === 1 ? 'in 1 second' : `in ${diff} seconds`;
+  }
+
+  if (diff < 3600) {
+    const mins = Math.round(diff / 60);
+    return mins <= 1 ? 'in 1 minute' : `in ${mins} minutes`;
+  }
+
+  const hours = Math.round(diff / 3600);
+  return hours <= 1 ? 'in 1 hour' : `in ${hours} hours`;
+}
+

@@ -209,8 +209,9 @@ export class MockSource implements DataSource {
 
     if (wasOffline && !offline) {
       // Reconnected: flush queued notifications in creation order 1.5s apart
+      const allIncidents = [...this.liveIncidents, ...this.historyIncidents];
       const queuedNotifs: Notification[] = [];
-      for (const inc of this.liveIncidents) {
+      for (const inc of allIncidents) {
         for (const notif of inc.notifications) {
           if (notif.status === 'queued') {
             queuedNotifs.push(notif);
@@ -225,6 +226,7 @@ export class MockSource implements DataSource {
           notif.status = 'sent';
           notif.sent_at = this.clock.now();
           notif.next_retry_at = null;
+          this.overview.queued_alerts = Math.max(0, this.overview.queued_alerts - 1);
         });
       });
     }

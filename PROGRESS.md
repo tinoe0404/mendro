@@ -720,6 +720,28 @@ To be executed inside the workspace root upon user approval:
   - Added VerifierPanel fixtures (approved, blocked, deferred, partial/checking, not-run) to `/styleguide`.
   - Built comprehensive test suites: `tests/verifier-text.test.ts`, `tests/evidence-names.test.ts`, `tests/check-rows.test.ts`, `tests/attempts.test.ts`, `tests/verifier-panel.test.tsx`, and updated `tests/incident-page.test.tsx` verifying all verdict banners, row bars, pills, default disclosure expansions, evidence label coverage, and full live S2 multi-attempt simulation.
   - All verification gates passing: `make frontend-check` (288 Vitest tests in 33 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues). Tagged `fe-task-10-done` locally.
+- **Frontend Task 11 (Alerts) Completed**:
+  - Implemented `incidentIdFor(notificationId, incidents)` in `frontend/src/lib/alerts.ts` to locate an alert's incident ID via client-side lookup. Recorded note for backend API: add `incident_id` to `Notification` model directly later.
+  - Implemented `formatCountdown(nextRetryAt, now)` in `frontend/src/lib/format.ts` with comprehensive edge coverage ("any moment now" when due/past-due, seconds, minutes, hours).
+  - Implemented `frontend/src/lib/alertText.ts` with calm plain language (zero snake_case, zero UPPER_CASE, zero forbidden jargon: resolve, symlink, evidence, hash):
+    - Sent: "Sent X minutes ago" with relative formatting.
+    - Queued (online): "Waiting to send. Attempt N. Next try in X." / "Waiting to send. Next try in X."
+    - Queued (offline): "Waiting for the internet connection."
+    - Failed: "Could not send after N attempts."
+    - Status pill mapping: sent (`approve` / "Sent"), queued (`defer` / "Waiting"), failed (`block` / "Failed").
+    - Channel metadata: Email (`Mail`) and WhatsApp (`MessageCircle`).
+  - Implemented `parseAlertFilters` and `serializeAlertFilters` in `frontend/src/lib/alertFilters.ts` supporting status (`all|waiting|sent|failed`) and pagination.
+  - Implemented `OfflineBanner` in `frontend/src/components/alerts/OfflineBanner.tsx` (`bg-blue-100 border border-blue-300`, WifiOff icon, role="status" aria-live="polite", singular/plural and empty queue copy).
+  - Implemented `DevControls` in `frontend/src/components/dev/DevControls.tsx` for toggling offline state, rendered strictly in development/test environments and stripped from production builds.
+  - Refined `MockSource.setOffline` to scan all incidents and maintain `overview.queued_alerts` decrements as notifications flush 1.5s apart upon reconnection.
+  - Implemented `/alerts/` route in `frontend/src/app/alerts/page.tsx`:
+    - Responsive 20-per-page desktop table and mobile stacked card feed.
+    - Status filter tabs with dynamic count badges.
+    - Inline message expansion toggle ("Show full message" / "Show less" with `aria-expanded`).
+    - Monospace incident links and "None" fallback.
+    - Loading skeleton, calm error state with Retry, and empty / no-match filter states.
+  - Built comprehensive test suites: `tests/format-countdown.test.ts`, `tests/alerts-lib.test.ts`, `tests/alert-filters.test.ts`, `tests/offline-banner.test.tsx`, and `tests/alerts-page.test.tsx`.
+  - All verification gates passing: `make frontend-check` (319 Vitest tests in 38 suites, ESLint, TypeScript noEmit, check-static, check-design), `make frontend-build` (both views), and backend `make check` (19 pytest tests, 93% coverage, strict mypy 0 issues). Tagged `fe-task-11-done` locally.
 
 
 
