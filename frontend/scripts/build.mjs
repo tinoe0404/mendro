@@ -63,11 +63,11 @@ try {
   // Clear existing out/ and .next/ before next build runs
   const nextOutDir = path.join(rootDir, 'out');
   if (fs.existsSync(nextOutDir)) {
-    fs.rmSync(nextOutDir, { recursive: true, force: true });
+    fs.rmSync(nextOutDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   const nextDotDir = path.join(rootDir, '.next');
   if (fs.existsSync(nextDotDir)) {
-    fs.rmSync(nextDotDir, { recursive: true, force: true });
+    fs.rmSync(nextDotDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
   console.log(`[build:${targetView}] Running Next.js static export...`);
