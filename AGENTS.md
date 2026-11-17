@@ -4,7 +4,8 @@ Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session
 
 ## Rules
 - Work on one phase at a time. Do not start a phase until the developer has signed off the previous one.
-- Write a short plan in PROGRESS.md before coding each phase. For T0, T1 and T2, wait for approval.
+- Objectives are built in order. Objective N+1 does not start until Objective N is done, including its VM validation.
+- Write a short plan in PROGRESS.md before coding each phase. Wait for approval of the plan at T1, T5 and T6. Wait for approval of the thresholds (T2), the mutation list (T5) and the success criteria (before V7).
 - Tests first for the verifier. Write the failing test, then the code.
 - Do not change contracts, policy.yaml, docs/mutations.md or success criteria without written approval.
 - Work only inside this repository. No sudo, no system installs, no mounting, no real services.
@@ -15,4 +16,8 @@ Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session
 - If a spec is unclear or a test cannot pass, stop and ask. Do not weaken the test.
 - Keep it simple. Build only what the current phase needs.
 - Commit after each working change. At the end of a session, update PROGRESS.md with what passed, what failed and what is next.
+- Track F (the dashboard, old T6) is finished and tagged `frontend-v1`. Do not reopen it.
+- Work on short-lived branches named `phase-X-topic`. Merge to main only when the phase's done-when criterion passes. Tag each finished phase.
 
+## Schedule guard
+Objective 3 (Verify) must start by 11 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation.
