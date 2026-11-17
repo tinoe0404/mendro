@@ -58,6 +58,7 @@ function LoginGate({ children }: { children: React.ReactNode }) {
       // While the signed-in flag is being read or during redirect, render a neutral skeleton, not the page
       return (
         <div
+          role="status"
           className="min-h-screen bg-bg text-fg flex items-center justify-center p-8"
           aria-label="Loading"
         >

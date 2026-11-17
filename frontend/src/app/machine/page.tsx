@@ -4,6 +4,7 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMachine } from '@/hooks/useMachine';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useDataSource } from '@/data/provider';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -29,7 +30,8 @@ const PAGE_SIZE = 10;
 
 function MachineDetailSkeleton() {
   return (
-    <div className="space-y-8 py-4" aria-label="Loading machine details">
+    <div className="space-y-8 py-4">
+      <h1 className="sr-only">Loading machine detail</h1>
       <div className="pb-6 border-b border-border flex justify-between items-center">
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-6 w-24 rounded-full" />
@@ -82,12 +84,26 @@ function MachineDetailContent() {
   const { data, isLoading, error } = useMachine(id);
   const [currentPage, setCurrentPage] = useState(1);
 
+  const machineName = data?.machine?.name;
+  const pageTitle = machineName ? `${machineName} · Mendro` : 'Machine detail · Mendro';
+  useDocumentTitle(pageTitle);
+
   if (isLoading && !data && !error) {
-    return <MachineDetailSkeleton />;
+    return (
+      <>
+        <title>{pageTitle}</title>
+        <MachineDetailSkeleton />
+      </>
+    );
   }
 
   if (!id || error || !data || !data.machine) {
-    return <MachineNotFound />;
+    return (
+      <>
+        <title>{pageTitle}</title>
+        <MachineNotFound />
+      </>
+    );
   }
 
   const { machine, recent } = data;
@@ -103,6 +119,7 @@ function MachineDetailContent() {
 
   return (
     <div className="space-y-8 py-4">
+      <title>{pageTitle}</title>
       {/* Navigation back link */}
       <div>
         <Link

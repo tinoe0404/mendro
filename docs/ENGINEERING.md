@@ -190,6 +190,8 @@ Pure logic and fakes. No real services, no disk filling, no root. Full detail in
 | T6 Dashboard | Next.js static export on mock data | `make dashboard-build` produces `frontend/out/` | Look at it in a browser |
 | T7 LLM recorder | Ollama client, constrained output, runbooks, recorded plans | Plans saved with prompts | Review a sample |
 
+*Note*: Phase T6 (the dashboard) was delivered early as Track F and is complete, tagged `frontend-v1`.
+
 ### Track B: VM, real faults
 
 Starts after Track A is done and the VM exists (section 8).

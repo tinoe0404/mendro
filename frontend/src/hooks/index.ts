@@ -8,4 +8,5 @@ export { useMachine } from './useMachine';
 export { useIncidentCounts } from './useIncidentCounts';
 export { useDevScenario } from './useDevScenario';
 export { useDemoTones } from './useDemoTones';
+export { useDocumentTitle } from './useDocumentTitle';
 

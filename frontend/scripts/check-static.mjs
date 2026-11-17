@@ -121,18 +121,24 @@ export function checkExternalReferencesInContent(content, filename) {
 }
 
 /**
- * Checks for view leakage between out/local and out/remote.
+ * Checks for view leakage between out/local and out/remote, and ensures dev-only routes are excluded.
  */
 export function checkViewLeakage(localFiles, remoteFiles) {
   const errors = [];
   const remoteExclusive = ['machine', 'counts', 'admin'];
   const localExclusive = ['incidents', 'incident', 'alerts', 'settings', 'demo'];
+  const devOnly = ['styleguide'];
 
   for (const file of localFiles) {
     const normalized = file.replace(/\\/g, '/');
     for (const route of remoteExclusive) {
       if (normalized === `${route}/index.html` || normalized === `${route}.html` || normalized.startsWith(`${route}/`)) {
         errors.push(`View leakage: out/local contains remote-only route "${route}"`);
+      }
+    }
+    for (const route of devOnly) {
+      if (normalized === `${route}/index.html` || normalized === `${route}.html` || normalized.startsWith(`${route}/`)) {
+        errors.push(`Production build error: out/local contains dev-only route "${route}"`);
       }
     }
   }
@@ -142,6 +148,11 @@ export function checkViewLeakage(localFiles, remoteFiles) {
     for (const route of localExclusive) {
       if (normalized === `${route}/index.html` || normalized === `${route}.html` || normalized.startsWith(`${route}/`)) {
         errors.push(`View leakage: out/remote contains local-only route "${route}"`);
+      }
+    }
+    for (const route of devOnly) {
+      if (normalized === `${route}/index.html` || normalized === `${route}.html` || normalized.startsWith(`${route}/`)) {
+        errors.push(`Production build error: out/remote contains dev-only route "${route}"`);
       }
     }
   }

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { notFound } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { StatusPill, type StatusPillState } from '@/components/ui/StatusPill';
@@ -200,19 +201,24 @@ const STATUS_STATES: StatusPillState[] = [
 ];
 
 export default function StyleguidePage() {
+  if (process.env.NODE_ENV === 'production') {
+    notFound();
+  }
+
   const [switchChecked, setSwitchChecked] = React.useState(true);
   return (
     <div className="space-y-12">
+      <title>Styleguide · Mendro</title>
       <PageHeader
         title="Design System & Styleguide"
         description="Comprehensive reference for tokens, typography, and UI components."
       />
 
-      {/* Task 15 Removal Note */}
+      {/* Development-only Note */}
       <div className="p-4 rounded-card border border-border bg-blue-100 text-fg text-body">
-        <p className="font-medium">Note: This page is removed in Task 15.</p>
+        <p className="font-medium">Development build only</p>
         <p className="text-caption text-muted mt-0.5">
-          It serves as an internal living styleguide to verify token compliance and component visual states.
+          This living styleguide is excluded from production builds. It serves to verify token compliance and component visual states during development.
         </p>
       </div>
 

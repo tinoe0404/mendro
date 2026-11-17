@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getViewMode } from '@/lib/viewMode';
-import { useIncidents, useOverview, useDevScenario } from '@/hooks';
+import { useIncidents, useOverview, useDevScenario, useDocumentTitle } from '@/hooks';
 import { useDataSource } from '@/data/provider';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -58,7 +58,8 @@ const FAULT_OPTIONS: { value: FaultFilter; label: string }[] = [
 
 function IncidentsPageSkeleton() {
   return (
-    <div className="space-y-8" aria-label="Loading incidents">
+    <div className="space-y-8">
+      <h1 className="sr-only">Loading incidents</h1>
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-9 w-40 mb-2" />
         <Skeleton className="h-5 w-80" />
@@ -82,6 +83,7 @@ function IncidentsPageSkeleton() {
 }
 
 function IncidentsContent() {
+  useDocumentTitle('Incidents · Mendro');
   const router = useRouter();
   const searchParams = useSearchParams();
   const source = useDataSource();
@@ -296,6 +298,7 @@ function IncidentsContent() {
 
   return (
     <div className="space-y-8">
+      <title>Incidents · Mendro</title>
       {/* Page Header */}
       <PageHeader
         title="Incidents"
@@ -535,45 +538,46 @@ function IncidentsContent() {
                     inc.opened_at <= nowSec && nowSec - inc.opened_at <= 30;
 
                   return (
-                    <Link
-                      key={inc.id}
-                      href={`/incident/?id=${inc.id}`}
-                      className="block p-4 rounded-card border border-border bg-surface hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 transition-colors duration-150 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          title={formatExact(inc.opened_at)}
-                          className="text-caption text-muted"
-                        >
-                          {formatRelative(inc.opened_at, nowSec)}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {isNew && (
-                            <span className="px-1.5 py-0.5 rounded text-caption font-medium bg-blue-300 text-black">
-                              New
-                            </span>
-                          )}
-                          <StatusPill
-                            state={outcome.pill}
-                            label={outcome.label}
-                          />
+                    <article key={inc.id}>
+                      <Link
+                        href={`/incident/?id=${inc.id}`}
+                        className="block p-4 rounded-card border border-border bg-surface hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 transition-colors duration-150 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            title={formatExact(inc.opened_at)}
+                            className="text-caption text-muted"
+                          >
+                            {formatRelative(inc.opened_at, nowSec)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {isNew && (
+                              <span className="px-1.5 py-0.5 rounded text-caption font-medium bg-blue-300 text-black">
+                                New
+                              </span>
+                            )}
+                            <StatusPill
+                              state={outcome.pill}
+                              label={outcome.label}
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      <div>
-                        <div className="font-medium text-fg text-body">
-                          {faultName}
+                        <div>
+                          <div className="font-medium text-fg text-body">
+                            {faultName}
+                          </div>
+                          <div className="font-mono text-caption text-muted">
+                            {inc.id}
+                          </div>
                         </div>
-                        <div className="font-mono text-caption text-muted">
-                          {inc.id}
-                        </div>
-                      </div>
 
-                      <div className="text-caption text-muted flex items-center justify-between pt-1 border-t border-border">
-                        <span>Action: {action}</span>
-                        {outcome.note && <span>{outcome.note}</span>}
-                      </div>
-                    </Link>
+                        <div className="text-caption text-muted flex items-center justify-between pt-1 border-t border-border">
+                          <span>Action: {action}</span>
+                          {outcome.note && <span>{outcome.note}</span>}
+                        </div>
+                      </Link>
+                    </article>
                   );
                 })}
               </div>
@@ -615,10 +619,10 @@ export default function IncidentsPage() {
 
   if (view === 'remote') {
     return (
-      <main className="py-8">
-        <h1 className="text-2xl font-bold mb-2">Fleet Incidents</h1>
-        <p className="text-sm">This page is built in Task 14.</p>
-      </main>
+      <div className="py-8">
+        <h1 className="text-section font-semibold text-fg mb-2">Incidents</h1>
+        <p className="text-body text-muted">This page is only available in local view.</p>
+      </div>
     );
   }
 

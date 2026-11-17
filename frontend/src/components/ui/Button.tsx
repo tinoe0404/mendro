@@ -20,8 +20,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-caption',
-  md: 'h-10 min-h-[40px] pointer-coarse:min-h-[44px] px-4 text-body',
+  sm: 'h-8 min-h-[32px] sm:min-h-[32px] min-h-[44px] sm:h-8 px-3 text-caption',
+  md: 'h-10 min-h-[44px] px-4 text-body',
   lg: 'h-12 min-h-[48px] px-6 text-base',
 };
 

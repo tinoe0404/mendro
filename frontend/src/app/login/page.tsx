@@ -8,10 +8,12 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/auth';
 import { useIsMock } from '@/data/provider';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { getViewMode } from '@/lib/viewMode';
 import { formatCountdown } from '@/lib/format';
 
 export default function LoginPage() {
+  useDocumentTitle('Sign in · Mendro');
   const view = getViewMode();
   const isRemote = view === 'remote';
   const router = useRouter();
@@ -106,6 +108,7 @@ export default function LoginPage() {
 
   return (
     <div className="w-full flex justify-center items-center py-12 px-4">
+      <title>Sign in · Mendro</title>
       <Card className="max-w-[400px] w-full p-8 space-y-6 border-border shadow-none">
         <div className="space-y-1">
           <span className="text-section font-semibold tracking-[-0.01em] text-fg block select-none">

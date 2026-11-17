@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useMachines } from '@/hooks/useMachines';
 import { useIncidentCounts } from '@/hooks/useIncidentCounts';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useDataSource } from '@/data/provider';
 import { RoleGuard } from '@/components/remote/RoleGuard';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -45,7 +46,8 @@ const STATE_SORT_PRIORITY: Record<ComputedMachineState, number> = {
 
 function AdminOverviewSkeleton() {
   return (
-    <div className="space-y-8 py-4" aria-label="Loading customers">
+    <div className="space-y-8 py-4">
+      <h1 className="sr-only">Loading customers</h1>
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-9 w-44 mb-2" />
         <Skeleton className="h-5 w-80" />
@@ -73,6 +75,7 @@ function AdminOverviewSkeleton() {
 }
 
 function AdminOverviewContent() {
+  useDocumentTitle('Customers · Mendro');
   const source = useDataSource();
   const { data: machinesData, error: machinesError, isLoading: machinesLoading, mutate: mutateMachines } = useMachines();
   const { data: countsData, error: countsError, isLoading: countsLoading, mutate: mutateCounts } = useIncidentCounts();
@@ -150,6 +153,7 @@ function AdminOverviewContent() {
 
   return (
     <div className="space-y-8 py-4">
+      <title>Customers · Mendro</title>
       <PageHeader
         title="Customers"
         description={CUSTOMERS_HEADER_SENTENCE}

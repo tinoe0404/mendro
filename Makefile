@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test eval-mutations detector-report dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build
+.PHONY: help setup lint typecheck arch test eval-mutations detector-report dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
 
 help:
 	@echo "Available targets:"
@@ -64,6 +64,9 @@ frontend-check:
 	cd frontend && npm run lint && npx tsc --noEmit && npm run test && node scripts/check-static.mjs && node scripts/check-design.mjs
 
 frontend-build:
-	cd frontend && npm run build:local && npm run build:remote && node scripts/check-static.mjs
+	cd frontend && npm run build:local && npm run build:remote && node scripts/check-static.mjs && node scripts/bundle-report.mjs
+
+frontend-smoke:
+	cd frontend && node scripts/smoke.mjs
 
 check: lint typecheck arch test

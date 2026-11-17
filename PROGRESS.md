@@ -1,10 +1,86 @@
 # Mendro Progress & Tracking
 
 ## Current Status
-- **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F5b (Task 14b: Owner and admin roles in the remote view) - COMPLETED
-- **Next Phase**: Task 15 (Verification and cleanup)
-- **Status**: Task 14b complete. All unit, integration, privacy, design, static check, and backend checks passing.
+- **Current Track**: Track F (Frontend Dashboard on Mock Data) — **COMPLETE**
+- **Current Phase**: F6 (Task 15: Polish and Handoff) — **PASSED**
+- **Next Phase**: Resume Track A / Phase T1 (Mutation list) on the Python track.
+- **Status**: All 14 sub-tasks of Task 15 completed and verified. Zero test failures, zero skipped tests. `make frontend-check`, `make frontend-build`, `make frontend-smoke`, and `make check` all pass cleanly. Tagged `fe-task-15-done` and `frontend-v1`.
+
+### Task 15 Summary: Polish and Handoff
+
+#### What Passed
+1. **Error & Not-Found Pages**: Calm, plain-language wording in `frontend/src/app/not-found.tsx` and `frontend/src/app/error.tsx`. Tested in `tests/error-pages.test.tsx` (9 tests passing).
+2. **Document Metadata & Favicon**: Unique document titles in `[Name] · Mendro` format for every route in both local and remote views via `useDocumentTitle` hook. Inline SVG favicon in `frontend/public/favicon.svg` (wordmark M in rounded square, black, white, and light blue only). Tested in `tests/metadata.test.ts` (3 tests passing).
+3. **Development-only `/styleguide`**: Clean build-time route exclusion in `scripts/build.mjs` and verification in `scripts/check-static.mjs`. Verified absent from both `out/local` and `out/remote`. Tested in `tests/check-static.test.ts` (15 tests passing).
+4. **Accessibility Tests with `axe-core`**: Pinned exact dependency `axe-core@4.10.2`. Comprehensive testing in `tests/axe.test.tsx` across all pages, light/dark themes, and states (loading, error, empty, populated, S1, S2, S4, S5). Asserted 0 critical, 0 serious, and 0 moderate violations!
+5. **Structure & Keyboard Tests**: Exactly one `<h1>` per page, no skipped heading levels, landmarks present, skip-link first tab stop, logical tab order, accessible element names, visible focus rings, reduced-motion pulse/transition suppression, aria-live regions announcing only on change. Tested in `tests/structure-keyboard.test.tsx` (25 tests passing).
+6. **Responsive Code Pass**: All tables wrapped in `overflow-x-auto` or reflowed to mobile cards, `overflow-wrap: anywhere` on monospace identifiers and hashes, touch targets >= 44px on coarse pointers. Tested in `tests/responsive.test.tsx` (6 tests passing).
+7. **Smoke Test (`scripts/smoke.mjs`)**: Node-only static server testing `out/local` and `out/remote` on random ports. Verified HTTP 200 on all routes + `/404.html`, single `<h1>` in static shells, non-empty `<title>`, `lang="en"`, zero disallowed external URLs, all referenced static assets exist on disk, zero files > 1MB. Tested in `tests/smoke.test.ts` (8 tests passing). Target `make frontend-smoke` passing.
+8. **Bundle Report (`scripts/bundle-report.mjs`)**: Generated `frontend/BUNDLE.md` with route × first load JS table. Three heaviest routes: `/` (local view: 233 kB), `/` (remote view: 233 kB), `/admin/customer` (remote view: 226 kB).
+9. **Clean-up Sweep**: Cleaned up leftover phrases, dead code, and stubs. Zero `console.log` in `frontend/src/`. Zero skipped tests across all test suites.
+10. **Design Audit**: `node scripts/check-design.mjs` passing cleanly (zero color literal violations, zero non-token classes, self-hosted fonts verified).
+11. **Backend Handoff Documentation (`docs/FRONTEND_HANDOFF.md`)**: Full architectural specification covering pages, 12 `DataSource` methods, `Auth` interface, environment variables, dual API tables (local agent & relay), mirrored Python type contracts, collected backend notes (Tasks 3–14), and roadmap for live integration.
+12. **Frontend QA Checklist (`docs/frontend-qa.md`)**: Unticked browser QA checklist covering themes, 320px viewport, 200% zoom, keyboard, screen readers, reduced motion, scenarios S1–S7, and 14 exact screenshot specifications.
+13. **Updated README (`frontend/README.md`)**: Commands, environment variables, directory tree, scenario catalog, and handoff links.
+14. **Final Verification**:
+    - `make frontend-check`: PASSED (70 test files, 591 tests, 0 skipped, 0 failed).
+    - `make frontend-build`: PASSED (both views assembled).
+    - `make frontend-smoke`: PASSED (all static shell criteria met).
+    - `make check`: PASSED (Ruff clean, Mypy strict clean, 3 arch contracts kept, 19/19 pytest tests passed).
+    - Updated `docs/ENGINEERING.md` with Track F delivery note under Track A.
+
+#### What Failed
+- Nothing. All gates, checks, and criteria passed with zero errors and zero warnings.
+
+#### What is Next
+- Track F (Frontend Dashboard) is completely delivered and handed off.
+- The next phase is **Track A: Phase T1 (Mutation list)** in Python.
+
+#### Allowed New Dependency
+- `axe-core`: Pinned exact version `4.10.2` as a dev dependency for automated accessibility regression testing in Task 15.
+
+#### Planned Steps (Sub-tasks 1 - 14)
+1. **Error & Not-Found Pages**:
+   - Write tests first (`tests/error-pages.test.tsx`) for plain calm text, links, keyboard focus on heading on mount, and zero stack trace / error message leakage.
+   - Implement `frontend/src/app/not-found.tsx` (plain copy: "We could not find that page.", "It may have moved, or the address may be wrong.", button "Go to the overview" in local / "Go to your machines" in remote).
+   - Implement `frontend/src/app/error.tsx` (global error boundary, copy: "Something went wrong on this page.", button "Try again" calling `reset()`, button "Go to the overview" / "Go to your machines"). Both pages wrapped in `AppShell`.
+2. **Document Metadata & Favicon**:
+   - Write tests in `tests/metadata.test.ts` asserting unique title for every route in both views ("Overview · Mendro", "Incidents · Mendro", etc.).
+   - Set `<title>` dynamically / per-page. Ensure `lang="en"` on `<html>`, viewport meta, light/dark theme-color metas (`#FFFFFF` and `#09090B`).
+   - Create inline SVG favicon `frontend/public/favicon.svg` (wordmark letter M in rounded square, only black, white, and light blue).
+3. **Development-only `/styleguide`**:
+   - Exclude `/styleguide` from production builds in `frontend/scripts/build.mjs` (both local and remote) and guard route in dev.
+   - Extend `frontend/scripts/check-static.mjs` to fail if `/styleguide` appears in `out/local` or `out/remote`.
+   - Update tests in `frontend/tests/check-static.test.ts`. Update on-page note in `styleguide/page.tsx`.
+4. **Accessibility Tests with `axe-core`**:
+   - Create helper `frontend/src/test/axe.ts` wrapping `axe.run` with `color-contrast` disabled (jsdom cannot compute computed styles; document in helper and QA doc).
+   - Write comprehensive tests in `frontend/tests/axe.test.tsx` covering all pages, both views, light/dark, and states (loading, error, empty, populated, S1, S2, S4, S5).
+   - Assert zero serious/critical violations. Report moderate violations. Fix any real issues in components.
+5. **Structure & Keyboard Tests**:
+   - Write tests in `frontend/tests/structure-keyboard.test.tsx`: exactly one `<h1>` per page, no skipped heading levels, landmarks (banner/nav, single main), skip-to-content first tab stop, logical tab order, accessible names, no positive tabindex, visible focus ring classes, focus moves to h1 on route change, reduced-motion disables pulse/transitions, aria-live announces only on change.
+6. **Responsive Code Pass**:
+   - Audit all components across 320px, 375px, 640px, 1024px, 1280px.
+   - Ensure table horizontal overflow wrapping or mobile cards, `overflow-wrap: anywhere` on monospace paths/ids, touch targets >= 44px on coarse pointers, no fixed overflow-causing widths, 200% zoom reflow.
+   - Add responsive regression tests in `frontend/tests/responsive.test.tsx`.
+7. **Smoke Test Script (`scripts/smoke.mjs`)**:
+   - Implement node-only smoke test using `node:http`, `node:fs`, `node:path`.
+   - Serve `out/local` and `out/remote` on random ports, fetch all routes + `/404.html`, assert 200, one h1 in static shell, title, lang="en", no disallowed external URLs, all referenced assets exist, no file > 1MB.
+   - Add `make frontend-smoke` target in `Makefile` and wire into `frontend-build` verification. Add unit tests for smoke helpers in `frontend/tests/smoke.test.ts`.
+8. **Bundle Report (`scripts/bundle-report.mjs`)**:
+   - Parse Next.js build output, generate `frontend/BUNDLE.md` with route × first-load JS size table. Report 3 heaviest routes.
+9. **Clean-up Sweep**:
+   - Search for placeholder wording, TODO/FIXME, console.log. Resolve and clean up. Check for unused exports, CSS, packages. Ensure 0 skipped tests.
+10. **Design Audit**:
+    - Run `node scripts/check-design.mjs`. Verify tokens, typography, shadows, no non-token colors, gradients, or emoji. Test both themes across all pages.
+11. **Backend Handoff Documentation (`docs/FRONTEND_HANDOFF.md`)**:
+    - Write complete handoff spec covering architecture, pages, 12 DataSource methods, Auth interface, environment variables, API tables, contract tests, all collected backend notes from Tasks 3-14, known gaps, and live source integration.
+12. **Frontend QA Checklist (`docs/frontend-qa.md`)**:
+    - Create unticked manual QA checklist covering themes, viewports, zoom, keyboard navigation, screen reader pass, reduced motion, offline demo, S2 5-second test, color blindness, and 14 required screenshot specifications.
+13. **Update `frontend/README.md`**:
+    - Document installation, dev, test, build, smoke test, serve commands, env vars, project structure tree, mock scenarios, and links to handoff/QA docs.
+14. **Final Verification**:
+    - Run `make frontend-check`, `make frontend-build`, `make frontend-smoke`, `make check`. Update `docs/ENGINEERING.md` Track A T6 note. Create tags `fe-task-15-done` and `frontend-v1`. Prepare report.
+
 
 ### Task 14b Completion Summary: Owner and Admin Roles in Remote View
 

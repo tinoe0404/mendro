@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { useIncidentCounts } from '@/hooks/useIncidentCounts';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -30,7 +31,8 @@ import type { IncidentCount } from '@/lib/types';
 
 function CountsSkeleton() {
   return (
-    <div className="space-y-8 py-4" aria-label="Loading incident counts">
+    <div className="space-y-8 py-4">
+      <h1 className="sr-only">Loading incident counts</h1>
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-9 w-48 mb-2" />
         <Skeleton className="h-5 w-80" />
@@ -82,6 +84,7 @@ function CountsTooltip({ active, payload, label }: CustomTooltipProps) {
 }
 
 function CountsContent() {
+  useDocumentTitle('Incident counts · Mendro');
   const { data, isLoading, error, mutate } = useIncidentCounts();
 
   if (isLoading && !data && !error) {
@@ -143,6 +146,7 @@ function CountsContent() {
 
   return (
     <div className="space-y-8 py-4">
+      <title>Incident counts · Mendro</title>
       <PageHeader
         title="Incident counts"
         description="Aggregated counts from the fleet. Used to spot repeated problems."

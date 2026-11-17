@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { getViewMode } from '@/lib/viewMode';
-import { useOverview, useSettings, useIncidents, useDevScenario } from '@/hooks';
+import { useOverview, useSettings, useIncidents, useDevScenario, useDocumentTitle } from '@/hooks';
 import { useDataSource } from '@/data/provider';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -22,7 +22,8 @@ import { RoleGuard } from '@/components/remote/RoleGuard';
 
 function OverviewSkeleton() {
   return (
-    <div className="space-y-8" aria-label="Loading overview">
+    <div className="space-y-8">
+      <h1 className="sr-only">Loading overview</h1>
       {/* PageHeader Skeleton */}
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-9 w-40 mb-2" />
@@ -90,6 +91,9 @@ export default function RootPage() {
   const view = getViewMode();
   const source = useDataSource();
 
+  const pageTitle = view === 'remote' ? 'Your machines · Mendro' : 'Overview · Mendro';
+  useDocumentTitle(pageTitle);
+
   useDevScenario(source);
 
   const {
@@ -112,6 +116,7 @@ export default function RootPage() {
   if (view === 'remote') {
     return (
       <RoleGuard>
+        <title>{pageTitle}</title>
         <RemoteFleetView />
       </RoleGuard>
     );
@@ -187,6 +192,7 @@ export default function RootPage() {
 
   return (
     <div className="space-y-8">
+      <title>{pageTitle}</title>
       {/* Page Header */}
       <PageHeader
         title="Overview"

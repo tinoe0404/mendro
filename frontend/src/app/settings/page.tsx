@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Lock, AlertCircle } from 'lucide-react';
 import { getViewMode } from '@/lib/viewMode';
 import { useSettings } from '@/hooks/useSettings';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useDataSource } from '@/data/provider';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -29,7 +30,8 @@ import type { Settings } from '@/lib/types';
 
 function SettingsSkeleton() {
   return (
-    <div className="space-y-8 max-w-[1040px] mx-auto py-8" aria-label="Loading settings">
+    <div className="space-y-8 max-w-[1040px] mx-auto py-8">
+      <h1 className="sr-only">Loading settings</h1>
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-9 w-40 mb-2" />
         <Skeleton className="h-5 w-96" />
@@ -67,6 +69,7 @@ function SettingsSkeleton() {
 }
 
 export default function SettingsPage() {
+  useDocumentTitle('Settings · Mendro');
   const view = getViewMode();
   const source = useDataSource();
 
@@ -353,6 +356,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-10 max-w-[1040px] mx-auto py-8">
+      <title>Settings · Mendro</title>
       {/* Page Header */}
       <PageHeader
         title="Settings"

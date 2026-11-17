@@ -14,7 +14,8 @@ import { AlertTriangle } from 'lucide-react';
 
 function FleetSkeleton() {
   return (
-    <div className="space-y-8 py-4" aria-label="Loading fleet">
+    <div className="space-y-8 py-4">
+      <h1 className="sr-only">Loading machines</h1>
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-9 w-40 mb-2" />
         <Skeleton className="h-5 w-72" />

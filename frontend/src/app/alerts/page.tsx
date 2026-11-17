@@ -4,7 +4,7 @@ import React, { useState, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
-import { useAlerts, useOverview, useIncidents, useDevScenario } from '@/hooks';
+import { useAlerts, useOverview, useIncidents, useDevScenario, useDocumentTitle } from '@/hooks';
 import { useDataSource } from '@/data/provider';
 import { incidentIdFor } from '@/lib/alerts';
 import {
@@ -47,8 +47,8 @@ function AlertsPageSkeleton() {
   return (
     <div
       className="space-y-8 max-w-[1040px] mx-auto py-8 px-4 sm:px-8"
-      aria-label="Loading alerts"
     >
+      <h1 className="sr-only">Loading alerts</h1>
       <div className="space-y-2">
         <Skeleton className="h-8 w-40" />
         <Skeleton className="h-4 w-72" />
@@ -75,6 +75,7 @@ function AlertsPageSkeleton() {
 }
 
 function AlertsContent() {
+  useDocumentTitle('Alerts · Mendro');
   const router = useRouter();
   const searchParams = useSearchParams();
   const source = useDataSource();
@@ -220,7 +221,8 @@ function AlertsContent() {
   const pageItems = sortedAlerts.slice(startIndex, startIndex + PAGE_SIZE);
 
   return (
-    <main className="max-w-[1040px] mx-auto py-8 px-4 sm:px-8 space-y-8">
+    <div className="space-y-8">
+      <title>Alerts · Mendro</title>
       {/* Page Header */}
       <PageHeader
         title="Alerts"
@@ -402,7 +404,7 @@ function AlertsContent() {
                   const isExpanded = expandedIds.has(alert.id);
 
                   return (
-                    <Card key={alert.id} className="p-4 space-y-3">
+                    <Card key={alert.id} role="article" className="p-4 space-y-3">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 font-medium text-fg text-body">
                           <ChannelIcon
@@ -483,7 +485,7 @@ function AlertsContent() {
           )}
         </div>
       )}
-    </main>
+    </div>
   );
 }
 

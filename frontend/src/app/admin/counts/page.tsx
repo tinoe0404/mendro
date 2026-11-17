@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { useMachines } from '@/hooks/useMachines';
 import { useIncidentCounts } from '@/hooks/useIncidentCounts';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { RoleGuard } from '@/components/remote/RoleGuard';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -48,7 +49,8 @@ import type { FaultType, IncidentCount } from '@/lib/types';
 
 function AdminCountsSkeleton() {
   return (
-    <div className="space-y-8 py-4" aria-label="Loading incident counts">
+    <div className="space-y-8 py-4">
+      <h1 className="sr-only">Loading incident counts</h1>
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-9 w-48 mb-2" />
         <Skeleton className="h-5 w-80" />
@@ -96,6 +98,7 @@ function CountsTooltip({ active, payload, label }: CustomTooltipProps) {
 }
 
 function AdminCountsContent() {
+  useDocumentTitle('Incident counts · Mendro');
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedCustomerId = searchParams.get('customer') || '';
@@ -206,6 +209,7 @@ function AdminCountsContent() {
 
   return (
     <div className="space-y-8 py-4">
+      <title>Incident counts · Mendro</title>
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b border-border">
         <PageHeader
           title="Incident counts"

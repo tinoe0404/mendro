@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { useSettings } from '@/hooks/useSettings';
 import { useOverview } from '@/hooks/useOverview';
 import { useIncident } from '@/hooks/useIncident';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useDataSource, useIsMock } from '@/data/provider';
 import { getViewMode } from '@/lib/viewMode';
 import {
@@ -42,6 +43,7 @@ function getStageSentence(status?: IncidentStatus): string {
 }
 
 export default function DemoPage() {
+  useDocumentTitle('Demonstration · Mendro');
   const view = getViewMode();
   const source = useDataSource();
   const isMock = useIsMock();
@@ -125,17 +127,20 @@ export default function DemoPage() {
 
   if (view === 'remote') {
     return (
-      <main className="py-8">
+      <div className="py-8">
+        <title>Demonstration · Mendro</title>
         <h1 className="text-2xl font-bold mb-2">Demo</h1>
         <p className="text-sm">Demo control is only available in local view.</p>
-      </main>
+      </div>
     );
   }
 
   // 1. Loading Skeleton
   if (settingsLoading && !settings) {
     return (
-      <div className="space-y-8 max-w-[1040px] mx-auto py-8" aria-label="Loading demo">
+      <div className="space-y-8 max-w-[1040px] mx-auto py-8">
+        <h1 className="sr-only">Loading demo</h1>
+        <title>Demonstration · Mendro</title>
         <div className="pb-6 border-b border-border">
           <Skeleton className="h-9 w-32 mb-2" />
           <Skeleton className="h-5 w-96" />
@@ -151,6 +156,7 @@ export default function DemoPage() {
   if (!settings?.demo_mode) {
     return (
       <div className="space-y-8 max-w-[1040px] mx-auto py-8">
+        <title>Demonstration · Mendro</title>
         <PageHeader
           title="Demo"
           description="Interactive fault injection and verifier demo."
@@ -224,6 +230,7 @@ export default function DemoPage() {
 
   return (
     <div className="space-y-8 max-w-[1040px] mx-auto py-8">
+      <title>Demonstration · Mendro</title>
       {/* Header */}
       <PageHeader title="Demo" description={headerDescription} />
 

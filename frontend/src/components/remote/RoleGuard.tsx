@@ -62,7 +62,8 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children }) => {
   // Neutral skeleton while mounting or reading account or redirecting
   if (!mounted || notSignedIn || isAdminOnOwner || !account) {
     return (
-      <div className="w-full space-y-6 py-6" aria-label="Loading">
+      <div role="status" className="w-full space-y-6 py-6" aria-label="Loading">
+        <h1 className="sr-only">Loading</h1>
         <Skeleton className="h-10 w-48" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -74,9 +75,9 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ children }) => {
     return (
       <div className="flex flex-col items-center justify-center py-16">
         <Card className="w-full max-w-md p-6 text-center space-y-4">
-          <h2 className="text-section font-semibold text-fg">
+          <h1 className="text-section font-semibold text-fg">
             {ACCESS_DENIED_TITLE}
-          </h2>
+          </h1>
           <div>
             <Link href="/">
               <Button variant="primary">{ACCESS_DENIED_BUTTON}</Button>

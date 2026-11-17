@@ -18,7 +18,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       <div className="relative w-full">
         <select
           ref={ref}
-          className={`h-10 min-h-[40px] w-full appearance-none rounded-input border border-border bg-surface pl-3 pr-9 py-2 text-body text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-50 disabled:pointer-events-none transition-colors duration-150 cursor-pointer ${className}`}
+          className={`h-11 min-h-[44px] w-full appearance-none rounded-input border border-border bg-surface pl-3 pr-9 py-2 text-body text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-50 disabled:pointer-events-none transition-colors duration-150 cursor-pointer ${className}`}
           {...props}
         >
           {options

@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { useMachines } from '@/hooks/useMachines';
 import { useIncidentCounts } from '@/hooks/useIncidentCounts';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useDataSource } from '@/data/provider';
 import { RoleGuard } from '@/components/remote/RoleGuard';
 import { Card } from '@/components/ui/Card';
@@ -48,7 +49,8 @@ import type { MachineStatus, IncidentCount } from '@/lib/types';
 
 function CustomerDetailSkeleton() {
   return (
-    <div className="space-y-8 py-4" aria-label="Loading customer">
+    <div className="space-y-8 py-4">
+      <h1 className="sr-only">Loading customer</h1>
       <div className="pb-6 border-b border-border">
         <Skeleton className="h-5 w-40 mb-2" />
         <Skeleton className="h-9 w-64 mb-2" />
@@ -102,6 +104,12 @@ function AdminCustomerContent() {
 
   const now = (source as any).clock ? (source as any).clock.now() : Math.floor(Date.now() / 1000);
 
+  const customerGroups = groupByCustomer(machinesData || []);
+  const currentGroup = customerGroups.find((g) => g.customer_id === customerId);
+  const customerName = currentGroup?.customer_name;
+  const pageTitle = customerName ? `${customerName} · Mendro` : 'Customer detail · Mendro';
+  useDocumentTitle(pageTitle);
+
   if ((machinesLoading || countsLoading) && !machinesData && !machinesError) {
     return <CustomerDetailSkeleton />;
   }
@@ -145,12 +153,10 @@ function AdminCustomerContent() {
   const machines = machinesData || [];
   const allCounts = countsData || [];
 
-  const customerGroups = groupByCustomer(machines);
-  const currentGroup = customerGroups.find((g) => g.customer_id === customerId);
-
   if (!currentGroup) {
     return (
       <div className="space-y-8 py-4">
+        <title>{pageTitle}</title>
         <div className="flex items-center gap-2 text-caption text-muted">
           <Link href="/admin/" className="hover:text-fg hover:underline">
             Customers
@@ -200,6 +206,7 @@ function AdminCustomerContent() {
 
   return (
     <div className="space-y-8 py-4">
+      <title>{pageTitle}</title>
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-caption text-muted">
         <Link href="/admin/" className="hover:text-fg hover:underline">

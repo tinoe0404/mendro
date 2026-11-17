@@ -94,7 +94,7 @@ export const Tabs: React.FC<TabsProps> = ({
               disabled={item.disabled}
               onClick={() => handleSelect(item.id)}
               onKeyDown={(e) => handleKeyDown(e, index)}
-              className={`px-4 py-2 text-body font-medium transition-colors duration-150 ease-out border-b-2 -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-50 disabled:pointer-events-none ${
+              className={`px-4 py-2 min-h-[44px] inline-flex items-center text-body font-medium transition-colors duration-150 ease-out border-b-2 -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-50 disabled:pointer-events-none ${
                 isActive
                   ? 'border-fg text-fg'
                   : 'border-transparent text-muted hover:text-fg hover:border-border'

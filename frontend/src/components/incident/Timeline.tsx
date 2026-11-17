@@ -34,7 +34,7 @@ export const Timeline: React.FC<TimelineProps> = ({
   const events = buildTimeline(incident);
 
   return (
-    <div className={className} aria-label="Incident timeline">
+    <section className={className} aria-label="Incident timeline">
       <h3 className="text-section font-semibold text-fg tracking-[-0.01em] mb-4">
         Timeline
       </h3>
@@ -87,6 +87,6 @@ export const Timeline: React.FC<TimelineProps> = ({
           );
         })}
       </ol>
-    </div>
+    </section>
   );
 };

@@ -20,8 +20,11 @@ if (targetView !== 'local' && targetView !== 'remote') {
 // Routes that belong exclusively to the other view:
 const REMOTE_EXCLUSIVE = ['machine', 'counts', 'admin'];
 const LOCAL_EXCLUSIVE = ['incidents', 'incident', 'alerts', 'settings', 'demo'];
+const DEV_ONLY = ['styleguide'];
 
-const excludeRoutes = targetView === 'local' ? REMOTE_EXCLUSIVE : LOCAL_EXCLUSIVE;
+const excludeRoutes = targetView === 'local'
+  ? [...REMOTE_EXCLUSIVE, ...DEV_ONLY]
+  : [...LOCAL_EXCLUSIVE, ...DEV_ONLY];
 
 function restoreStash() {
   if (!fs.existsSync(stashDir)) return;
@@ -71,14 +74,20 @@ try {
   }
 
   console.log(`[build:${targetView}] Running Next.js static export...`);
-  execSync('npx next build', {
+  const buildOutput = execSync('npx next build', {
     cwd: rootDir,
-    stdio: 'inherit',
+    encoding: 'utf8',
     env: {
       ...process.env,
       NEXT_PUBLIC_MENDRO_VIEW: targetView,
     },
   });
+  process.stdout.write(buildOutput);
+
+  if (!fs.existsSync(storageDir)) {
+    fs.mkdirSync(storageDir, { recursive: true });
+  }
+  fs.writeFileSync(path.join(storageDir, `${targetView}-build.log`), buildOutput, 'utf8');
 
   if (!fs.existsSync(nextOutDir)) {
     throw new Error(`Expected output directory ${nextOutDir} was not created by next build.`);

@@ -46,7 +46,7 @@ export const Disclosure: React.FC<DisclosureProps> = ({
         aria-expanded={isOpen}
         aria-controls={contentId}
         onClick={toggle}
-        className={`flex items-center justify-between w-full py-2.5 px-3 -mx-3 rounded-button text-body font-medium text-fg hover:bg-hover transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 focus-visible:ring-offset-bg ${buttonClassName}`}
+        className={`flex items-center justify-between w-full min-h-[44px] py-2.5 px-3 -mx-3 rounded-button text-body font-medium text-fg hover:bg-hover transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 focus-visible:ring-offset-bg ${buttonClassName}`}
       >
         <span>{title}</span>
         <ChevronDown

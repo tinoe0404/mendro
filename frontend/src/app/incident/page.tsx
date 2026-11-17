@@ -20,7 +20,8 @@ import { AuditCard } from '@/components/incident/AuditCard';
 
 function IncidentDetailSkeleton() {
   return (
-    <div className="animate-pulse space-y-8 max-w-[1040px] mx-auto py-8 px-4 sm:px-8" aria-label="Loading incident details">
+    <div className="animate-pulse space-y-8 max-w-[1040px] mx-auto py-8 px-4 sm:px-8">
+      <h1 className="sr-only">Loading incident</h1>
       <div className="space-y-2">
         <div className="h-4 w-32 bg-hover rounded" />
         <div className="h-8 w-64 bg-hover rounded" />
@@ -40,7 +41,7 @@ function IncidentDetailSkeleton() {
 
 function IncidentNotFound() {
   return (
-    <main className="max-w-[1040px] mx-auto py-12 px-4 sm:px-8">
+    <div className="max-w-[1040px] mx-auto py-12 px-4 sm:px-8">
       <Card className="text-center py-12">
         <h2 className="text-section font-semibold text-fg tracking-[-0.01em] mb-2">
           We could not find that incident.
@@ -55,7 +56,7 @@ function IncidentNotFound() {
           Back to all incidents
         </Link>
       </Card>
-    </main>
+    </div>
   );
 }
 
@@ -72,14 +73,19 @@ function IncidentContent() {
   const [selectedAttempt, setSelectedAttempt] = useState<number | null>(null);
   const userSelectedRef = useRef(false);
 
+  const pageTitle = isValidId && id ? `${id} · Mendro` : 'Incident detail · Mendro';
+
   useEffect(() => {
-    if (isValidId && id) {
-      document.title = `${id} · Mendro`;
-    }
-  }, [isValidId, id]);
+    document.title = pageTitle;
+  }, [pageTitle]);
 
   if (!isValidId) {
-    return <IncidentNotFound />;
+    return (
+      <>
+        <title>{pageTitle}</title>
+        <IncidentNotFound />
+      </>
+    );
   }
 
   if (isLoading) {
@@ -88,7 +94,8 @@ function IncidentContent() {
 
   if (error) {
     return (
-      <main className="max-w-[1040px] mx-auto py-12 px-4 sm:px-8">
+      <div className="max-w-[1040px] mx-auto py-12 px-4 sm:px-8">
+        <title>{pageTitle}</title>
         <Card className="text-center py-12">
           <h2 className="text-section font-semibold text-fg tracking-[-0.01em] mb-2">
             Mendro could not load the latest readings.
@@ -98,7 +105,7 @@ function IncidentContent() {
           </p>
           <Button onClick={() => mutate()}>Retry</Button>
         </Card>
-      </main>
+      </div>
     );
   }
 
@@ -126,7 +133,8 @@ function IncidentContent() {
     incident.decisions?.[incident.decisions.length - 1]?.policy_version ?? '1';
 
   return (
-    <main className="max-w-[1040px] mx-auto py-8 px-4 sm:px-8">
+    <div className="max-w-[1040px] mx-auto py-8 px-4 sm:px-8">
+      <title>{pageTitle}</title>
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="mb-3">
         <ol className="flex items-center gap-2 text-caption">
@@ -228,7 +236,7 @@ function IncidentContent() {
 
         <AuditCard audit={incident.audit} />
       </div>
-    </main>
+    </div>
   );
 }
 

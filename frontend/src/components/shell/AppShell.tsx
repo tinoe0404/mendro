@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
@@ -43,6 +43,20 @@ export const AppShell: React.FC<AppShellProps> = ({
   const requireLogin = process.env.NEXT_PUBLIC_REQUIRE_LOGIN === 'true';
   const { signedIn, signOut, account } = useAuth();
   const showSignOut = requireLogin && signedIn;
+
+  useEffect(() => {
+    // Focus moves sensibly on route change (to the h1)
+    const timer = setTimeout(() => {
+      const h1 = document.querySelector('h1');
+      if (h1 && document.activeElement !== h1) {
+        if (!h1.hasAttribute('tabindex')) {
+          h1.setAttribute('tabindex', '-1');
+        }
+        h1.focus();
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [pathname]);
 
   if (isLoginPage) {
     return (

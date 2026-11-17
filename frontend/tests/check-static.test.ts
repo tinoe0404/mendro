@@ -110,6 +110,18 @@ describe('check-static static analysis', () => {
       expect(errors).toContain('View leakage: out/remote contains local-only route "alerts"');
     });
 
+    it('fails when out/local or out/remote contains dev-only styleguide', () => {
+      const localWithStyleguide = ['index.html', 'styleguide/index.html'];
+      const remoteClean = ['index.html', 'machine/index.html'];
+      const errorsLocal = checkViewLeakage(localWithStyleguide, remoteClean);
+      expect(errorsLocal).toContain('Production build error: out/local contains dev-only route "styleguide"');
+
+      const localClean = ['index.html'];
+      const remoteWithStyleguide = ['index.html', 'styleguide/index.html'];
+      const errorsRemote = checkViewLeakage(localClean, remoteWithStyleguide);
+      expect(errorsRemote).toContain('Production build error: out/remote contains dev-only route "styleguide"');
+    });
+
     it('passes when local and remote outputs strictly match their view routes with shared login and admin routes in remote', () => {
       const localFiles = [
         'index.html',
