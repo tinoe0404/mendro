@@ -1,10 +1,24 @@
 # Mendro Progress & Tracking
 
 ## Current Status
-- **Current Track**: Track F (Frontend Dashboard on Mock Data) — **COMPLETE**
-- **Current Phase**: F6 (Task 15: Polish and Handoff) — **PASSED**
-- **Next Phase**: Resume Track A / Phase T1 (Mutation list) on the Python track.
-- **Status**: All 14 sub-tasks of Task 15 completed and verified. Zero test failures, zero skipped tests. `make frontend-check`, `make frontend-build`, `make frontend-smoke`, and `make check` all pass cleanly. Tagged `fe-task-15-done` and `frontend-v1`.
+- **T0 Foundation**: **DONE** — tagged `T0-done`.
+- **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
+- **Next Phase**: **T1 Collector** (Objective 1: Collect and detect). Plan to be written in a separate session.
+- **Docs reorder**: Build order updated to objective-based structure. Tagged `docs-reorder-done`.
+
+## Build Order (Objectives)
+
+| Objective | T-phases (Mac) | V-phases (VM) | Status |
+|---|---|---|---|
+| — | T0 Foundation | — | **DONE** |
+| — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Not started |
+| 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
+| 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
+| 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
+| Closing | — | V7 Evaluation, V8 Hardening | Not started |
+
+**Schedule guard:** Objective 3 must start by 11 January 2027.
 
 ### Task 15 Summary: Polish and Handoff
 
@@ -977,18 +991,12 @@ cd dashboard && npm ci
 
 ---
 
-## Phase Overview
+## Phase Overview (old numbering, replaced by Build Order above)
 
-| Phase | Description | Acceptance Criteria | Status | Sign-off Date |
-|---|---|---|---|---|
-| **T0** | **Foundation: Repo basics, tooling, models, policy loader, FakeEvidence** | `make check` passes | **DONE** | 2026-11-13 |
-| T1 | Mutation list: `docs/mutations.md` with scenarios and expected verdicts | File complete, parsed by test | Not started | - |
-| T2 | Verifier: 6 checks, approval record, DEFER wrapper | `make eval-mutations` passes; coverage >= 90%; `mypy --strict` passes | Not started | - |
-| T3 | Baselines & evaluation: 3 baselines, `evaluation/results_fake.csv` | Baseline comparison table generated | Not started | - |
-| T4 | Detector & planners: Isolation Forest, thresholds, matcher, rule table | `make detector-report` passes | Not started | - |
-| T5 | Explain & notify: Reason-code wording, outbox, email/whatsapp fakes, relay | All fake integration tests pass | Not started | - |
-| T6 | Dashboard: Next.js static export on mock data | `make dashboard-build` creates `frontend/out/` | Not started | - |
-| T7 | LLM recorder: Ollama client, constrained JSON output, recorded plans | Plans saved with prompts/evidence | Not started | - |
+| Phase | Description | Status |
+|---|---|---|
+| **T0** | **Foundation: Repo basics, tooling, models, policy loader, FakeEvidence** | **DONE** |
+| **Track F** | **Dashboard: Next.js static export on mock data (15 tasks)** | **DONE** (`frontend-v1`) |
 
 ---
 
