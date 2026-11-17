@@ -76,6 +76,9 @@ export interface Auth {
 | `NEXT_PUBLIC_REQUIRE_LOGIN` | `true` \| `false` | `false` | Enables authentication gate (sign-in required) |
 | `NEXT_PUBLIC_MOCK_ROLE` | `owner` \| `admin` | `owner` | Default signed-in role during development when login is off |
 
+> [!IMPORTANT]
+> **Live builds (V6):** When `NEXT_PUBLIC_DATA_SOURCE=live`, the build script must default `NEXT_PUBLIC_REQUIRE_LOGIN` to `true` so the login gate is on by default in production. This is to be implemented in V6 (Owner-facing).
+
 ---
 
 ## 3. How to Build & Serve
