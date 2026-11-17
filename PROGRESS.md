@@ -2,9 +2,165 @@
 
 ## Current Status
 - **Current Track**: Track F (Frontend Dashboard on Mock Data)
-- **Current Phase**: F5 (Task 14: Remote fleet view) - COMPLETE
+- **Current Phase**: F5b (Task 14b: Owner and admin roles in the remote view) - COMPLETED
 - **Next Phase**: Task 15 (Verification and cleanup)
-- **Status**: Task 14 committed and tagged `fe-task-14-done`.
+- **Status**: Task 14b complete. All unit, integration, privacy, design, static check, and backend checks passing.
+
+### Task 14b Completion Summary: Owner and Admin Roles in Remote View
+
+#### Verification Results
+- **`make frontend-check`**: PASSED — ESLint clean (0 errors, 0 warnings), TypeScript `tsc --noEmit` clean, Vitest 64 files / 521 tests passed, `check-static.mjs` passed (no external calls, no forbidden structures, no view leakage), `check-design.mjs` passed (all tokens, palette constraints, self-hosted fonts verified).
+- **`make frontend-build`**: PASSED — `out/local` (10 pages, no admin routes), `out/remote` (10 pages including `/admin/`, `/admin/customer/`, `/admin/counts/`), `check-static.mjs` passed with zero errors.
+- **`make check`**: PASSED — Ruff check clean, Ruff format clean, Mypy strict + full clean (0 issues across 29 backend files), import-linter 3 architecture contracts kept, Pytest 19 passed, 93% coverage.
+
+#### Build Outputs
+- **`out/local`**: `index.html`, `alerts/`, `demo/`, `incident/`, `incidents/`, `login/`, `settings/`, `styleguide/`, `404.html`, `404/` (remote-only routes `machine/`, `counts/`, `admin/` successfully excluded)
+- **`out/remote`**: `index.html`, `admin/` (`index.html`, `customer/`, `counts/`), `counts/`, `login/`, `machine/`, `styleguide/`, `404.html`, `404/` (local-only routes `alerts/`, `demo/`, `incident/`, `incidents/`, `settings/` successfully excluded)
+
+#### Muted Security Architecture Note
+Screen rules only: `RoleGuard` and UI scoping in `MockSource` / components are strictly client-side presentation conveniences. The cloud relay must authenticate every session and enforce multi-tenant authorization scoping on every API endpoint.
+
+#### Backend & Handoff Notes
+1. **Relay session & scoping**: The relay must return `{ role, account }` with the session and enforce tenant isolation / scoping on every endpoint. Client-side rules are only a user experience convenience.
+2. **Required relay endpoints**:
+   - `POST /auth/login` returning `{ account: Account }`
+   - `GET /customers` endpoint for admin (currently derived via `groupByCustomer(listMachines())` on frontend because `DataSource` has no `customers` method)
+   - Scoped `GET /machines`, `GET /machines/{id}` (with `recent: []` for admin, 404 for out-of-scope owner), and `GET /incidents/counts`
+   - Data models: `MachineStatus` must carry `customer_id: string` and `customer_name: string`; `IncidentCount` must carry `customer_id: string` and `machine_id: string`.
+3. **Billing definition**: Admin figures are incident counts only. "Billable incidents" are still undefined. The word "billing" appears nowhere in the UI.
+4. **Roles specification**: The owner and admin roles are a design proposal and are not specified in the original documents beyond the HIT400 Chapter 3 use case diagram.
+
+#### Files Created (10)
+- `frontend/src/app/admin/page.tsx` — Customers overview: 4 summary cards, customer table sorted by worst state first then name, responsive cards below 640px, derived via `groupByCustomer(listMachines())`.
+- `frontend/src/app/admin/customer/page.tsx` — Customer detail: breadcrumb, customer header with worst-state pill, grid of machine cards (not links, no incident summaries), scoped weekly incident counts chart & breakdown table, calm not-found card.
+- `frontend/src/app/admin/counts/page.tsx` — Admin incident counts: customer filter dropdown kept in URL as `?customer=`, 3 summary cards, weekly bar chart, customer breakdown table, responsive stacked cards, CSV download `mendro-incident-counts-by-customer.csv`.
+- `frontend/src/components/remote/RoleGuard.tsx` — Screen-level guard: neutral skeleton while checking, redirect to `/login` if not signed in when gate active, calm access-denied card for owner on `/admin`, `router.replace('/admin/')` for admin on owner routes.
+- `frontend/src/lib/admin.ts` — Pure functions: `groupByCustomer`, `customerState`, `customerSummary`, `windowTotalFor`, `mostCommonFor`, `adminCountsToCsv`.
+- `frontend/src/lib/adminText.ts` — Plain-language strings, role labels, access-denied and not-found messages, privacy line.
+- `frontend/src/lib/roles.ts` — Role helpers: `homeFor`, `canAccess`, `routesFor`.
+- `frontend/tests/admin-lib.test.ts` — 10 unit tests for admin pure functions.
+- `frontend/tests/admin-pages.test.tsx` — 5 integration tests for admin overview, customer detail, and counts pages.
+- `frontend/tests/admin-text.test.ts` — 5 unit tests for plain-language rules on admin strings.
+- `frontend/tests/auth-roles.test.ts` — 6 tests for role-based mock authentication, session storage, and dev role fallbacks.
+- `frontend/tests/role-guard.test.tsx` — 4 tests for RoleGuard behavior across routes and roles.
+- `frontend/tests/roles.test.ts` — 7 tests for role navigation, access rules, and home routes.
+- `frontend/tests/scoping.test.ts` — 10 tests verifying mock scoping (owner tenant isolation, admin visibility, no incident summary leakage).
+
+#### Files Modified (22)
+- `Makefile` — added `frontend-dev-remote-admin` target (`NEXT_PUBLIC_MOCK_ROLE=admin`).
+- `docs/FRONTEND_SPEC.md` — minimal additions: `Role`, `Account`, fields on `MachineStatus` and `IncidentCount` in 6.1; admin pages subsection in 7.2.
+- `frontend/scripts/build.mjs` — added `'admin'` to `REMOTE_EXCLUSIVE` routes stashed during local build.
+- `frontend/scripts/check-static.mjs` — added `'admin'` to `remoteExclusive` routes forbidden in local build.
+- `frontend/src/app/counts/page.tsx` — wrapped in `RoleGuard`.
+- `frontend/src/app/login/page.tsx` — role-aware navigation: owner -> `/`, admin -> `/admin/`; updated copy to "Sign in to your Mendro account." and mock helper text.
+- `frontend/src/app/machine/page.tsx` — wrapped in `RoleGuard`.
+- `frontend/src/app/page.tsx` — wrapped remote fleet view in `RoleGuard`.
+- `frontend/src/auth/LiveAuth.ts` — added `getAccount(): Account | null` stub.
+- `frontend/src/auth/MockAuth.ts` — full account management in `sessionStorage` under `mendro.account`, email prefix admin detection, dev role fallback.
+- `frontend/src/auth/index.tsx` — `account` state in `AuthContextValue` and `AuthProvider`, safe fallback handling for stubs in dev mode.
+- `frontend/src/auth/types.ts` — `signIn` returns `{ ok: true, account: Account }`, `getAccount` added, re-exports `Account` and `Role`.
+- `frontend/src/components/shell/AppShell.tsx` — displays account name and role badge ("Owner" / "Admin") in remote view sidebar footer and mobile menu; hidden in local view.
+- `frontend/src/components/shell/Navigation.tsx` — role-aware navigation via `routesFor(view, role)`.
+- `frontend/src/components/ui/PrivacyFooter.tsx` — accepts optional `text` prop for admin privacy line.
+- `frontend/src/data/mock/MockSource.ts` — tenant scoping via `sessionProvider`: owner sees own customer data, admin sees all (with `recent: []`), cross-customer access blocked.
+- `frontend/src/data/mock/remote.ts` — expanded to 3 customers and 7 machines, deterministic 12-week incident count generation with `customer_id` and `machine_id`.
+- `frontend/src/lib/routes.ts` — role-aware `routesFor(view, role)` returning `REMOTE_ADMIN_ROUTES` or `REMOTE_OWNER_ROUTES`.
+- `frontend/src/lib/types.ts` — added `Role`, `Account`, updated `MachineStatus` and `IncidentCount`.
+- `frontend/tests/auth.test.ts` — updated for `{ ok: true, account }` return and LiveAuth `getAccount`.
+- `frontend/tests/check-static.test.ts` — tests for `/admin` routes permitted in remote, forbidden in local.
+- `frontend/tests/counts.test.ts` — updated fixtures with `customer_id` and `machine_id`.
+- `frontend/tests/fleet-page.test.tsx` — updated fixtures with customer fields.
+- `frontend/tests/fleet.test.ts` — updated fixtures with customer fields.
+- `frontend/tests/hooks.test.tsx` — updated fixtures with customer fields.
+- `frontend/tests/machine-page.test.tsx` — updated fixtures with customer fields.
+- `frontend/tests/mock-history.test.ts` — consistency and seed determinism tests for 3 customers / 7 machines.
+- `frontend/tests/mock-source.test.ts` — updated assertions for tenant scoping and fixture fields.
+- `frontend/tests/privacy.test.tsx` — expanded with assertions for admin pages and mock scoping.
+- `frontend/tests/remote-login.test.tsx` — updated for role-aware redirect and new helper copy.
+- `frontend/tests/routes.test.ts` — updated for `routesFor(view, role)`.
+
+#### Decisions Not Explicitly Covered by Spec
+1. Customer list is derived on the frontend via `groupByCustomer(listMachines())` because `DataSource` has no `customers()` method; handoff notes request `GET /customers` from the relay.
+2. Machine cards on the admin customer page reuse styling from `MachineCard` but strip links and action buttons, ensuring admins cannot navigate to machine detail or send commands.
+3. Recharts BarChart in `/admin/customer` and `/admin/counts` uses CSS custom properties (`var(--border)`, `var(--fg-muted)`, `var(--hover)`, `var(--blue-300)`) to strictly comply with `check-design.mjs` design tokens.
+4. When `NEXT_PUBLIC_REQUIRE_LOGIN !== 'true'`, `AuthProvider` and `useAuth()` catch `LiveAuth` stub errors and supply the dev role fallback from `NEXT_PUBLIC_MOCK_ROLE`, allowing live mode development without crashing before live auth is implemented.
+
+### Task 14b Plan: Owner and Admin Roles in Remote View
+
+#### Muted Security Architecture Note
+Screen rules only: `RoleGuard` and UI scoping in `MockSource` / components are strictly client-side presentation conveniences. The cloud relay must authenticate every session and enforce multi-tenant authorization scoping on every API endpoint.
+
+#### Backend & Handoff Notes
+1. **Relay session & scoping**: The relay must return `{ role, account }` with the session and enforce tenant isolation / scoping on every endpoint. Client-side rules are only a user experience convenience.
+2. **Required relay endpoints**:
+   - `POST /auth/login` returning `{ account: Account }`
+   - `GET /customers` endpoint for admin (currently derived via `groupByCustomer(listMachines())` on frontend)
+   - Scoped `GET /machines`, `GET /machines/{id}` (with `recent: []` for admin, 404 for out-of-scope owner), and `GET /incidents/counts`
+   - Data models: `MachineStatus` must carry `customer_id` and `customer_name`; `IncidentCount` must carry `customer_id` and `machine_id`.
+3. **Billing definition**: Admin figures are incident counts only. "Billable incidents" are still undefined.
+4. **Roles specification**: The owner and admin roles are a design proposal and are not specified in the original documents beyond the HIT400 Chapter 3 use case diagram.
+
+#### 1. Architecture & Design Decisions
+- **Contract Updates**:
+  - `types.ts`: Approved contract additions only:
+    - `Role = 'owner' | 'admin'`
+    - `Account = { id: string; name: string; role: Role; customer_id: string | null }`
+    - `MachineStatus` gains `customer_id: string` and `customer_name: string`
+    - `IncidentCount` gains `customer_id: string` and `machine_id: string`
+  - `auth/types.ts`:
+    - `signIn` returns `{ ok: true, account: Account }` on success
+    - `getAccount(): Account | null`
+  - `lib/routes.ts`: `routesFor(view: ViewMode, role?: Role): RouteItem[]`
+- **Auth Implementation (`src/auth/`)**:
+  - `MockAuth`:
+    - Store account in `sessionStorage` under `mendro.account` (JSON; try/catch; memory fallback).
+    - Remote mock rule:
+      - Email local part starting with `"admin"` -> `{ id: 'a-1', name: 'Provider admin', role: 'admin', customer_id: null }`.
+      - Any other valid email -> `{ id: 'o-1', name: 'Ndlovu Pharmacy', role: 'owner', customer_id: 'c-ndlovu' }`.
+    - Local view signs in as `{ id: 'local', name: 'This computer', role: 'owner', customer_id: null }` and never shows roles.
+    - When `NEXT_PUBLIC_REQUIRE_LOGIN` is `false`, account comes from `NEXT_PUBLIC_MOCK_ROLE` (admin or owner, default owner).
+    - `signOut`: removes `mendro.account` and `mendro.signedIn`.
+  - `LiveAuth`: stub throwing `not_implemented` for `getAccount`.
+  - Makefile: add `frontend-dev-remote-admin` target.
+- **Remote Login Page**:
+  - Sentence: "Sign in to your Mendro account."
+  - Mock helper: "Demonstration build: any email and password work. Emails starting with admin sign in as the provider admin."
+  - After success: navigate owner to `/`, admin to `/admin/`.
+- **Mock Data & Scoping (`src/data/mock/remote.ts`, `MockSource.ts`)**:
+  - 3 customers, 7 machines:
+    - `c-ndlovu` ("Ndlovu Pharmacy"): `m-01` (healthy), `m-02` (attention), `m-03` (unreachable, last seen 4h ago). Unchanged data.
+    - `c-chikwanha` ("Chikwanha Hardware"): `m-04` ("Till 1", healthy), `m-05` ("Back office", unreachable, last seen 5h ago).
+    - `c-moyo` ("Moyo Clinic"): `m-06` ("Reception PC", healthy), `m-07` ("Records PC", incident).
+  - Deterministic 12 weeks of `IncidentCount` for all 7 machines across 6 fault types.
+  - Recent incident summaries for all machines.
+  - MockSource scoping:
+    - `listMachines()`: owner gets own customer machines; admin gets all; unauthenticated gets `[]`.
+    - `getMachine(id)`: owner gets machine + recent if in customer, null if other customer; admin gets machine with `recent: []`; unauthenticated gets `null`.
+    - `getIncidentCounts()`: owner gets own customer rows; admin gets all; unauthenticated gets `[]`.
+- **Role Logic (`src/lib/roles.ts`)**:
+  - `homeFor(role)`: `'/'` for owner, `'/admin/'` for admin.
+  - `canAccess(role, pathname)`: checks allowed routes.
+  - `routesFor(view, role)`: role-aware for remote view.
+- **Role Guard (`src/components/remote/RoleGuard.tsx`)**:
+  - Reading account -> skeleton.
+  - Unauthenticated with login gate on -> redirect `/login`.
+  - Owner accessing `/admin` -> calm Card "You do not have access to this page." with link button "Go to your machines".
+  - Admin accessing owner route (`/`, `/machine`, `/counts`) -> `router.replace('/admin/')` (no flash of owner content).
+  - Muted note in code and progress: screen rules only.
+- **Shell (`AppShell.tsx`, `Navigation.tsx`)**:
+  - Remote view shows account name and role label ("Owner" or "Admin") in sidebar footer and mobile menu, plus Sign out when gate is on.
+  - Local view never shows roles.
+- **Admin Pages**:
+  - `/admin/` (Customers overview): 4 summary cards, customer table sorted by worst state first then name, responsive cards below 640px. Derived from `listMachines()`.
+  - `/admin/customer/?id=` (Customer detail): Suspense ID reading, Breadcrumb "Customers / Name", header with state pill, machine cards (not links, no incident summaries), scoped incident counts chart & table.
+  - `/admin/counts/` (Incident counts): URL filter `customer`, summary cards, bar chart, customer table, CSV download `mendro-incident-counts-by-customer.csv`.
+  - Privacy footer: "This view shows counts and status only. Readings, safety checks and incident details stay on each machine."
+- **Build & Static Checks**:
+  - Update `build.mjs` and `check-static.mjs` to stash/check `/admin` routes as remote-exclusive.
+- **Tests First**:
+  - Add tests for auth roles and accounts, scoping in MockSource, admin functions, admin wording, RoleGuard, admin pages, privacy checks, routesFor/canAccess, and static checks.
+  - Observe test failures, then implement.
+
 
 ### Task 14 Completion Summary: Remote Fleet View
 

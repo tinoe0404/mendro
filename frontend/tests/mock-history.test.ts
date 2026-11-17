@@ -6,6 +6,8 @@ import {
   MOCK_OVERVIEW,
   MOCK_SETTINGS,
   MOCK_MACHINES,
+  getMockMachines,
+  getMachineDetail,
   generateIncidentCounts,
 } from '@/data/mock';
 import type { Incident } from '@/lib/types';
@@ -175,5 +177,52 @@ describe('Mock History Generation & Consistency', () => {
     // At least one notification had a failed first attempt before delivery
     const retried = allNotifs.filter((n) => n.attempts > 1);
     expect(retried.length).toBeGreaterThan(0);
+  });
+
+  describe('Remote mock generator consistency', () => {
+    it('generates 7 machines across 3 customers with unique IDs', () => {
+      const machines = getMockMachines(FIXED_NOW);
+      expect(machines).toHaveLength(7);
+
+      const ids = machines.map((m) => m.id);
+      expect(new Set(ids).size).toBe(7);
+
+      const customerIds = new Set(machines.map((m) => m.customer_id));
+      expect(customerIds).toEqual(new Set(['c-ndlovu', 'c-chikwanha', 'c-moyo']));
+    });
+
+    it('generates recent incident summaries for every machine', () => {
+      const history = generateMockHistory({ seed: 42, clock });
+      const machines = getMockMachines(FIXED_NOW);
+
+      for (const machine of machines) {
+        const detail = getMachineDetail(machine.id, history, FIXED_NOW);
+        expect(detail).not.toBeNull();
+        expect(detail?.recent.length).toBeGreaterThan(0);
+        for (const summary of detail!.recent) {
+          expect(summary.machine_id).toBe(machine.id);
+        }
+      }
+    });
+
+    it('generates deterministic IncidentCount rows referencing existing machines and customers', () => {
+      const history = generateMockHistory({ seed: 42, clock });
+      const machines = getMockMachines(FIXED_NOW);
+      const machineMap = new Map(machines.map((m) => [m.id, m]));
+
+      const counts1 = generateIncidentCounts(history, FIXED_NOW, 42);
+      const counts2 = generateIncidentCounts(history, FIXED_NOW, 42);
+      expect(counts1).toEqual(counts2);
+
+      // 7 machines * 12 weeks * 6 faults = 504 entries
+      expect(counts1).toHaveLength(504);
+
+      for (const row of counts1) {
+        const machine = machineMap.get(row.machine_id);
+        expect(machine).toBeDefined();
+        expect(row.customer_id).toBe(machine!.customer_id);
+        expect(row.count).toBeGreaterThanOrEqual(0);
+      }
+    });
   });
 });

@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { PrivacyFooter } from '@/components/ui/PrivacyFooter';
+import { RoleGuard } from '@/components/remote/RoleGuard';
 import {
   totalsByWeek,
   windowTotal,
@@ -80,7 +81,7 @@ function CountsTooltip({ active, payload, label }: CustomTooltipProps) {
   );
 }
 
-export default function CountsPage() {
+function CountsContent() {
   const { data, isLoading, error, mutate } = useIncidentCounts();
 
   if (isLoading && !data && !error) {
@@ -314,5 +315,13 @@ export default function CountsPage() {
 
       <PrivacyFooter />
     </div>
+  );
+}
+
+export default function CountsPage() {
+  return (
+    <RoleGuard>
+      <CountsContent />
+    </RoleGuard>
   );
 }

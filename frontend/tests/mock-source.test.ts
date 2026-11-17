@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MockSource } from '@/data/mock/MockSource';
 import { FakeClock } from '@/lib/clock';
 import { DataError } from '@/data/source';
@@ -102,6 +102,10 @@ describe('MockSource implementation', () => {
   });
 
   describe('Remote data methods', () => {
+    beforeEach(() => {
+      vi.stubEnv('NEXT_PUBLIC_MENDRO_VIEW', 'remote');
+    });
+
     it('listMachines returns 3 machines with specified health states', async () => {
       const machines = await source.listMachines();
       expect(machines.length).toBe(3);
@@ -126,8 +130,8 @@ describe('MockSource implementation', () => {
 
     it('getIncidentCounts returns 12 weeks of counts by fault type', async () => {
       const counts = await source.getIncidentCounts();
-      // 12 weeks * 6 fault types = 72 entries
-      expect(counts.length).toBe(72);
+      // 3 machines * 12 weeks * 6 fault types = 216 entries for Ndlovu Pharmacy
+      expect(counts.length).toBe(216);
     });
   });
 

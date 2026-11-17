@@ -14,10 +14,12 @@ import {
   Globe,
   Monitor,
   BarChart3,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { routesFor, type ViewMode } from '@/lib/routes';
 import { useSettings } from '@/hooks/useSettings';
+import { useAuth } from '@/auth';
 
 interface NavigationProps {
   view: ViewMode;
@@ -39,6 +41,11 @@ function getRouteIcon(path: string, view: ViewMode): LucideIcon {
     '/login': LogIn,
     '/machine': Monitor,
     '/counts': BarChart3,
+    '/admin/': Users,
+    '/admin': Users,
+    '/admin/customer': Users,
+    '/admin/counts/': BarChart3,
+    '/admin/counts': BarChart3,
   };
   return iconMap[path] || LayoutDashboard;
 }
@@ -64,8 +71,9 @@ export const Navigation: React.FC<NavigationProps> = ({
 
   const isLocal = view === 'local';
   const { data: settings } = useSettings(isLocal);
+  const { account } = useAuth();
 
-  const rawRoutes = routesFor(view);
+  const rawRoutes = routesFor(view, account?.role);
   const routes = rawRoutes
     .filter((r) => r.nav)
     .filter((r) => {

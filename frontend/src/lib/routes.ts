@@ -1,3 +1,5 @@
+import type { Role } from './types';
+
 export type ViewMode = 'local' | 'remote';
 
 export interface RouteItem {
@@ -17,19 +19,31 @@ export const LOCAL_ROUTES: RouteItem[] = [
   { path: '/login', label: 'Login', description: 'Authentication and session management', nav: false },
 ];
 
-export const REMOTE_ROUTES: RouteItem[] = [
+export const REMOTE_OWNER_ROUTES: RouteItem[] = [
   { path: '/', label: 'Machines', description: 'Multi-machine overview and fleet health', nav: true },
   { path: '/machine', label: 'Machine', description: 'Individual machine status and history', nav: false },
   { path: '/counts', label: 'Incident counts', description: 'Aggregated incident metrics and analytics', nav: true },
   { path: '/login', label: 'Login', description: 'Authentication and session management', nav: false },
 ];
 
-export function routesFor(view: ViewMode): RouteItem[] {
+export const REMOTE_ADMIN_ROUTES: RouteItem[] = [
+  { path: '/admin/', label: 'Customers', description: 'All customers and machine health status', nav: true },
+  { path: '/admin/customer', label: 'Customer', description: 'Customer machines and incident counts', nav: false },
+  { path: '/admin/counts/', label: 'Incident counts', description: 'Incident counts by customer and week', nav: true },
+  { path: '/login', label: 'Login', description: 'Authentication and session management', nav: false },
+];
+
+export const REMOTE_ROUTES = REMOTE_OWNER_ROUTES;
+
+export function routesFor(view: ViewMode, role?: Role): RouteItem[] {
   if (view === 'local') {
     return LOCAL_ROUTES;
   }
   if (view === 'remote') {
-    return REMOTE_ROUTES;
+    if (role === 'admin') {
+      return REMOTE_ADMIN_ROUTES;
+    }
+    return REMOTE_OWNER_ROUTES;
   }
   throw new Error(`Unknown view mode: ${String(view)}`);
 }

@@ -4,10 +4,16 @@ import { render, screen } from '@testing-library/react';
 import HomePage from '@/app/page';
 import MachinePage from '@/app/machine/page';
 import CountsPage from '@/app/counts/page';
+import AdminOverviewPage from '@/app/admin/page';
+import AdminCustomerPage from '@/app/admin/customer/page';
+import AdminCountsPage from '@/app/admin/counts/page';
 import { DataProvider } from '@/data/provider';
 import { MockSource } from '@/data/mock/MockSource';
 import { FakeClock } from '@/lib/clock';
 import { SWRConfig } from 'swr';
+
+let currentPathname = '/';
+let currentSearchParams = new URLSearchParams('id=m-01');
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -15,10 +21,8 @@ vi.mock('next/navigation', () => ({
     replace: vi.fn(),
     prefetch: vi.fn(),
   }),
-  usePathname: () => '/',
-  useSearchParams: () => ({
-    get: (key: string) => (key === 'id' ? 'm-01' : null),
-  }),
+  usePathname: () => currentPathname,
+  useSearchParams: () => currentSearchParams,
 }));
 
 describe('Privacy enforcement on remote pages', () => {
@@ -28,6 +32,8 @@ describe('Privacy enforcement on remote pages', () => {
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_MENDRO_VIEW', 'remote');
     vi.stubEnv('NEXT_PUBLIC_DATA_SOURCE', 'mock');
+    currentPathname = '/';
+    currentSearchParams = new URLSearchParams('id=m-01');
     clock = new FakeClock(1700000000);
     source = new MockSource({ clock, seed: 42 });
   });
@@ -92,5 +98,53 @@ describe('Privacy enforcement on remote pages', () => {
     const { container } = renderWithProviders(<CountsPage />);
     await screen.findByRole('heading', { level: 1, name: 'Incident counts' });
     assertPrivacyConstraints(container);
+  });
+
+  it('enforces privacy constraints on Admin Overview page (/admin/)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MOCK_ROLE', 'admin');
+    currentPathname = '/admin';
+    currentSearchParams = new URLSearchParams();
+    const { container } = renderWithProviders(<AdminOverviewPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Customers' });
+    assertPrivacyConstraints(container);
+  });
+
+  it('enforces privacy constraints on Admin Customer page (/admin/customer/?id=c-ndlovu)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MOCK_ROLE', 'admin');
+    currentPathname = '/admin/customer';
+    currentSearchParams = new URLSearchParams('id=c-ndlovu');
+    const { container } = renderWithProviders(<AdminCustomerPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Ndlovu Pharmacy' });
+    assertPrivacyConstraints(container);
+    // Specifically ensure NO incident summaries, check details, or command buttons
+    expect(screen.queryByText(/recent incidents/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/safety-check/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/verified/i)).not.toBeInTheDocument();
+  });
+
+  it('enforces privacy constraints on Admin Counts page (/admin/counts/)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MOCK_ROLE', 'admin');
+    currentPathname = '/admin/counts';
+    currentSearchParams = new URLSearchParams();
+    const { container } = renderWithProviders(<AdminCountsPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Incident counts' });
+    assertPrivacyConstraints(container);
+    // Ensure word billing appears nowhere
+    expect(document.body.textContent).not.toMatch(/billing/i);
+  });
+
+  it('admin never receives a non-empty recent list from the mock', async () => {
+    const adminSource = new MockSource({
+      clock,
+      seed: 42,
+      sessionProvider: () => ({ id: 'a-1', name: 'Admin', role: 'admin', customer_id: null }),
+    });
+    const machines = await adminSource.listMachines();
+    expect(machines.length).toBeGreaterThan(0);
+    for (const m of machines) {
+      const detail = await adminSource.getMachine(m.id);
+      expect(detail).not.toBeNull();
+      expect(detail?.recent).toEqual([]);
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
 } from '@/data/source';
 import { maskRecipient } from '@/lib/settingsValidation';
 import type {
+  Account,
   FaultType,
   Incident,
   IncidentCount,
@@ -37,6 +38,7 @@ export interface MockSourceOptions {
   driver?: Driver;
   speedMultiplier?: number;
   stopAtFirstFail?: boolean;
+  sessionProvider?: () => Account | null;
 }
 
 export class MockSource implements DataSource {
@@ -45,6 +47,7 @@ export class MockSource implements DataSource {
   private readonly driver: Driver;
   private readonly player: ScenarioPlayer;
   private readonly historyIncidents: Incident[];
+  private readonly sessionProvider?: () => Account | null;
   private liveIncidents: Incident[] = [];
   private liveIncidentCounter: number = 31;
   private overview: Overview;
@@ -59,6 +62,7 @@ export class MockSource implements DataSource {
     this.seed = options.seed ?? 42;
     this.clock = options.clock ?? new SystemClock();
     this.driver = options.driver ?? new IntervalDriver(500, this.clock);
+    this.sessionProvider = options.sessionProvider;
     this.settings = JSON.parse(JSON.stringify(MOCK_SETTINGS));
     this.overview = generateMockOverview(this.clock.now(), this.seed);
 
@@ -315,19 +319,86 @@ export class MockSource implements DataSource {
     this.overview = generateMockOverview(this.clock.now(), this.seed);
   }
 
+  private getAccount(): Account | null {
+    if (this.sessionProvider) {
+      return this.sessionProvider();
+    }
+
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const stored = window.sessionStorage.getItem('mendro.account');
+        if (stored) {
+          return JSON.parse(stored) as Account;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const requireLogin = process.env.NEXT_PUBLIC_REQUIRE_LOGIN === 'true';
+    if (!requireLogin) {
+      const view = process.env.NEXT_PUBLIC_MENDRO_VIEW || 'local';
+      const mockRole = process.env.NEXT_PUBLIC_MOCK_ROLE || 'owner';
+      if (view === 'remote') {
+        if (mockRole === 'admin') {
+          return { id: 'a-1', name: 'Provider admin', role: 'admin', customer_id: null };
+        }
+        return { id: 'o-1', name: 'Ndlovu Pharmacy', role: 'owner', customer_id: 'c-ndlovu' };
+      }
+      return { id: 'local', name: 'This computer', role: 'owner', customer_id: null };
+    }
+
+    return null;
+  }
+
   async listMachines(): Promise<MachineStatus[]> {
-    return getMockMachines(this.clock.now());
+    const account = this.getAccount();
+    if (!account) return [];
+
+    const allMachines = getMockMachines(this.clock.now());
+    if (account.role === 'admin') {
+      return allMachines;
+    }
+
+    // Owner: return only owner's customer machines
+    return allMachines.filter((m) => m.customer_id === account.customer_id);
   }
 
   async getMachine(
     id: string
   ): Promise<{ machine: MachineStatus; recent: RemoteIncidentSummary[] } | null> {
+    const account = this.getAccount();
+    if (!account) return null;
+
     const allIncidents = [...this.liveIncidents, ...this.historyIncidents];
-    return getMachineDetail(id, allIncidents, this.clock.now());
+    const detail = getMachineDetail(id, allIncidents, this.clock.now());
+    if (!detail) return null;
+
+    if (account.role === 'admin') {
+      // Admins never receive incident summaries
+      return { machine: detail.machine, recent: [] };
+    }
+
+    // Owner: return null if asking about another customer's machine (identical to not found)
+    if (detail.machine.customer_id !== account.customer_id) {
+      return null;
+    }
+
+    return detail;
   }
 
   async getIncidentCounts(): Promise<IncidentCount[]> {
+    const account = this.getAccount();
+    if (!account) return [];
+
     const allIncidents = [...this.liveIncidents, ...this.historyIncidents];
-    return generateIncidentCounts(allIncidents, this.clock.now());
+    const allCounts = generateIncidentCounts(allIncidents, this.clock.now(), this.seed);
+
+    if (account.role === 'admin') {
+      return allCounts;
+    }
+
+    // Owner: return only owner's customer rows
+    return allCounts.filter((c) => c.customer_id === account.customer_id);
   }
 }

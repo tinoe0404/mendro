@@ -11,11 +11,11 @@ import type { IncidentCount } from '@/lib/types';
 
 describe('counts logic', () => {
   const sampleData: IncidentCount[] = [
-    { week_start: '2023-11-06', fault_type: 'disk_temp_files', count: 3 },
-    { week_start: '2023-11-06', fault_type: 'memory_leak', count: 2 },
-    { week_start: '2023-10-30', fault_type: 'disk_temp_files', count: 1 },
-    { week_start: '2023-10-30', fault_type: 'service_down', count: 4 },
-    { week_start: '2023-11-13', fault_type: 'config_error', count: 5 },
+    { week_start: '2023-11-06', fault_type: 'disk_temp_files', count: 3, customer_id: 'c-1', machine_id: 'm-1' },
+    { week_start: '2023-11-06', fault_type: 'memory_leak', count: 2, customer_id: 'c-1', machine_id: 'm-1' },
+    { week_start: '2023-10-30', fault_type: 'disk_temp_files', count: 1, customer_id: 'c-1', machine_id: 'm-1' },
+    { week_start: '2023-10-30', fault_type: 'service_down', count: 4, customer_id: 'c-1', machine_id: 'm-1' },
+    { week_start: '2023-11-13', fault_type: 'config_error', count: 5, customer_id: 'c-1', machine_id: 'm-1' },
   ];
 
   describe('totalsByWeek', () => {
@@ -76,8 +76,8 @@ describe('counts logic', () => {
 
     it('returns null when all counts in the window are zero', () => {
       const zeroData: IncidentCount[] = [
-        { week_start: '2023-11-06', fault_type: 'disk_temp_files', count: 0 },
-        { week_start: '2023-11-06', fault_type: 'memory_leak', count: 0 },
+        { week_start: '2023-11-06', fault_type: 'disk_temp_files', count: 0, customer_id: 'c-1', machine_id: 'm-1' },
+        { week_start: '2023-11-06', fault_type: 'memory_leak', count: 0, customer_id: 'c-1', machine_id: 'm-1' },
       ];
       expect(mostCommon(zeroData, 2)).toBeNull();
     });
@@ -119,8 +119,8 @@ describe('counts logic', () => {
 
     it('escapes fault names containing commas or quotes', () => {
       const dataWithSpecial: IncidentCount[] = [
-        { week_start: '2023-11-01', fault_type: 'custom,fault' as any, count: 2 },
-        { week_start: '2023-11-01', fault_type: 'quoted"fault' as any, count: 3 },
+        { week_start: '2023-11-01', fault_type: 'custom,fault' as any, count: 2, customer_id: 'c-1', machine_id: 'm-1' },
+        { week_start: '2023-11-01', fault_type: 'quoted"fault' as any, count: 3, customer_id: 'c-1', machine_id: 'm-1' },
       ];
       const csv = toCsv(dataWithSpecial);
       expect(csv).toContain('"custom,fault"');

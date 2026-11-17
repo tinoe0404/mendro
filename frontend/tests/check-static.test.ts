@@ -95,11 +95,12 @@ describe('check-static static analysis', () => {
   });
 
   describe('checkViewLeakage', () => {
-    it('fails when out/local contains remote-only pages', () => {
-      const localFiles = ['index.html', 'incidents/index.html', 'machine/index.html'];
+    it('fails when out/local contains remote-only pages including admin routes', () => {
+      const localFiles = ['index.html', 'incidents/index.html', 'machine/index.html', 'admin/index.html'];
       const remoteFiles = ['index.html', 'machine/index.html', 'counts/index.html'];
       const errors = checkViewLeakage(localFiles, remoteFiles);
       expect(errors).toContain('View leakage: out/local contains remote-only route "machine"');
+      expect(errors).toContain('View leakage: out/local contains remote-only route "admin"');
     });
 
     it('fails when out/remote contains local-only pages', () => {
@@ -109,7 +110,7 @@ describe('check-static static analysis', () => {
       expect(errors).toContain('View leakage: out/remote contains local-only route "alerts"');
     });
 
-    it('passes when local and remote outputs strictly match their view routes with shared login', () => {
+    it('passes when local and remote outputs strictly match their view routes with shared login and admin routes in remote', () => {
       const localFiles = [
         'index.html',
         'incidents/index.html',
@@ -123,6 +124,9 @@ describe('check-static static analysis', () => {
         'index.html',
         'machine/index.html',
         'counts/index.html',
+        'admin/index.html',
+        'admin/customer/index.html',
+        'admin/counts/index.html',
         'login/index.html',
       ];
       const errors = checkViewLeakage(localFiles, remoteFiles);

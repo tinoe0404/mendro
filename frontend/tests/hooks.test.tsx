@@ -96,12 +96,16 @@ const MOCK_MACHINE: MachineStatus = {
   health: 'healthy',
   last_seen: 1700000000,
   open_incidents: 0,
+  customer_id: 'c-ndlovu',
+  customer_name: 'Ndlovu Pharmacy',
 };
 
 const MOCK_COUNT: IncidentCount = {
   week_start: '2026-11-01',
   fault_type: 'disk_temp_files',
   count: 3,
+  customer_id: 'c-ndlovu',
+  machine_id: 'm-01',
 };
 
 class StubSource implements DataSource {

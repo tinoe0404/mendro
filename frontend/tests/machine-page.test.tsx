@@ -112,6 +112,8 @@ describe('Remote Machine Detail page (/machine/?id=)', () => {
         health: 'healthy',
         last_seen: clock.now() - 60,
         open_incidents: 0,
+        customer_id: 'c-ndlovu',
+        customer_name: 'Ndlovu Pharmacy',
       },
       recent: [],
     });
@@ -141,6 +143,8 @@ describe('Remote Machine Detail page (/machine/?id=)', () => {
         health: 'healthy',
         last_seen: clock.now() - 10,
         open_incidents: 0,
+        customer_id: 'c-ndlovu',
+        customer_name: 'Ndlovu Pharmacy',
       },
       recent: twelveIncidents,
     });

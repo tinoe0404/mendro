@@ -31,6 +31,24 @@ describe('routesFor', () => {
     ]);
   });
 
+  it('returns role-aware routes for remote view', () => {
+    const ownerRoutes = routesFor('remote', 'owner');
+    expect(ownerRoutes.map((r) => ({ path: r.path, nav: r.nav }))).toEqual([
+      { path: '/', nav: true },
+      { path: '/machine', nav: false },
+      { path: '/counts', nav: true },
+      { path: '/login', nav: false },
+    ]);
+
+    const adminRoutes = routesFor('remote', 'admin');
+    expect(adminRoutes.map((r) => ({ path: r.path, label: r.label, nav: r.nav }))).toEqual([
+      { path: '/admin/', label: 'Customers', nav: true },
+      { path: '/admin/customer', label: 'Customer', nav: false },
+      { path: '/admin/counts/', label: 'Incident counts', nav: true },
+      { path: '/login', label: 'Login', nav: false },
+    ]);
+  });
+
   it('provides label and destination for every route', () => {
     for (const view of ['local', 'remote'] as ViewMode[]) {
       const routes = routesFor(view);

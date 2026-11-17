@@ -19,7 +19,7 @@ describe('MockAuth', () => {
     expect(auth.isSignedIn()).toBe(false);
 
     const result = await auth.signIn({ password: 'technician-secret' });
-    expect(result).toEqual({ ok: true });
+    expect(result.ok).toBe(true);
     expect(auth.isSignedIn()).toBe(true);
 
     // Stored in sessionStorage under mendro.signedIn
@@ -53,7 +53,7 @@ describe('MockAuth', () => {
 
     // Valid email identifier
     const valid = await auth.signIn({ identifier: 'owner@example.com', password: 'secret' });
-    expect(valid).toEqual({ ok: true });
+    expect(valid.ok).toBe(true);
     expect(auth.isSignedIn()).toBe(true);
   });
 
@@ -75,7 +75,7 @@ describe('MockAuth', () => {
     // After 30 seconds elapse, lock ends and sign-in succeeds
     clock.advance(20);
     const successRes = await auth.signIn({ password: 'valid-password' });
-    expect(successRes).toEqual({ ok: true });
+    expect(successRes.ok).toBe(true);
     expect(auth.isSignedIn()).toBe(true);
   });
 
@@ -86,7 +86,7 @@ describe('MockAuth', () => {
 
     // 1 successful attempt resets the counter
     const successRes = await auth.signIn({ password: 'correct' });
-    expect(successRes).toEqual({ ok: true });
+    expect(successRes.ok).toBe(true);
 
     auth.signOut();
 
@@ -110,7 +110,7 @@ describe('MockAuth', () => {
     expect(memAuth.isSignedIn()).toBe(false);
 
     const res = await memAuth.signIn({ password: 'secret' });
-    expect(res).toEqual({ ok: true });
+    expect(res.ok).toBe(true);
     expect(memAuth.isSignedIn()).toBe(true);
 
     memAuth.signOut();
@@ -122,6 +122,7 @@ describe('LiveAuth', () => {
   it('throws DataError("not_implemented") on all methods', async () => {
     const liveAuth = new LiveAuth();
     expect(() => liveAuth.isSignedIn()).toThrow(DataError);
+    expect(() => liveAuth.getAccount()).toThrow(DataError);
     await expect(liveAuth.signIn('password')).rejects.toThrow(DataError);
     expect(() => liveAuth.signOut()).toThrow(DataError);
   });

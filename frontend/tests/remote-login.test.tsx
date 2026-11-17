@@ -52,7 +52,7 @@ describe('Remote Login page (/login/)', () => {
     expect(screen.getByText('Mendro')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Remote sign in' })).toBeInTheDocument();
     expect(
-      screen.getByText("Sign in to view your fleet's status.")
+      screen.getByText('Sign in to your Mendro account.')
     ).toBeInTheDocument();
 
     const emailInput = screen.getByLabelText(/email/i);
@@ -68,32 +68,54 @@ describe('Remote Login page (/login/)', () => {
   it('renders mock-only helper line in mock mode but not in live mode', () => {
     const { unmount } = renderWithProviders(true);
     expect(
-      screen.getByText('Demonstration build: any email and password work.')
+      screen.getByText(
+        'Demonstration build: any email and password work. Emails starting with admin sign in as the provider admin.'
+      )
     ).toBeInTheDocument();
     unmount();
 
     vi.stubEnv('NEXT_PUBLIC_DATA_SOURCE', 'live');
     renderWithProviders(false);
     expect(
-      screen.queryByText('Demonstration build: any email and password work.')
+      screen.queryByText(/demonstration build/i)
     ).not.toBeInTheDocument();
   });
 
-  it('signs in successfully with valid email and password, calling router.replace("/")', async () => {
-    renderWithProviders();
+  it('signs in successfully navigating by role: owner to / and admin to /admin/', async () => {
+    const { unmount } = renderWithProviders();
 
     const emailInput = screen.getByLabelText(/email/i);
     const passwordInput = screen.getByLabelText(/^password$/i);
 
-    fireEvent.change(emailInput, { target: { value: 'admin@example.com' } });
+    // 1. Admin login navigates to /admin/
+    fireEvent.change(emailInput, { target: { value: 'admin@provider.com' } });
     fireEvent.change(passwordInput, { target: { value: 'any-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/admin/');
+    });
+    expect(auth.isSignedIn()).toBe(true);
+    expect(auth.getAccount()?.role).toBe('admin');
+    unmount();
+
+    // 2. Owner login navigates to /
+    auth.signOut();
+    mockReplace.mockClear();
+    renderWithProviders();
+
+    const emailInputOwner = screen.getByLabelText(/email/i);
+    const passwordInputOwner = screen.getByLabelText(/^password$/i);
+
+    fireEvent.change(emailInputOwner, { target: { value: 'ndlovu@pharmacy.com' } });
+    fireEvent.change(passwordInputOwner, { target: { value: 'any-password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
       expect(mockReplace).toHaveBeenCalledWith('/');
     });
     expect(auth.isSignedIn()).toBe(true);
+    expect(auth.getAccount()?.role).toBe('owner');
   });
 
   it('shows calm error message when email is invalid or password is "wrong"', async () => {

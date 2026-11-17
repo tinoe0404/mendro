@@ -15,7 +15,7 @@ export default function LoginPage() {
   const view = getViewMode();
   const isRemote = view === 'remote';
   const router = useRouter();
-  const { auth, signIn, signedIn } = useAuth();
+  const { auth, signIn, signedIn, account } = useAuth();
   const isMock = useIsMock();
 
   const getNow = useCallback(() => {
@@ -32,12 +32,14 @@ export default function LoginPage() {
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // If already signed in, redirect to /
+  // If already signed in, redirect by role
   useEffect(() => {
     if (signedIn) {
-      router.replace('/');
+      const currentRole = account?.role ?? auth.getAccount()?.role;
+      const target = isRemote && currentRole === 'admin' ? '/admin/' : '/';
+      router.replace(target);
     }
-  }, [signedIn, router]);
+  }, [signedIn, account, auth, isRemote, router]);
 
   // Live timer for lock-out countdown
   useEffect(() => {
@@ -70,7 +72,8 @@ export default function LoginPage() {
     setSubmitting(false);
 
     if (res.ok) {
-      router.replace('/');
+      const target = isRemote && res.account.role === 'admin' ? '/admin/' : '/';
+      router.replace(target);
     } else {
       if (res.reason === 'locked') {
         const retrySec = res.retryInSeconds ?? 30;
@@ -90,7 +93,7 @@ export default function LoginPage() {
 
   const headingText = isRemote ? 'Remote sign in' : 'Sign in';
   const descriptionText = isRemote
-    ? "Sign in to view your fleet's status."
+    ? 'Sign in to your Mendro account.'
     : "This computer's dashboard is protected with a password set by your technician.";
 
   const wrongErrorText = isRemote
@@ -98,7 +101,7 @@ export default function LoginPage() {
     : 'That password did not work.';
 
   const mockHelperText = isRemote
-    ? 'Demonstration build: any email and password work.'
+    ? 'Demonstration build: any email and password work. Emails starting with admin sign in as the provider admin.'
     : 'Demonstration build: any password works.';
 
   return (

@@ -125,7 +125,7 @@ export function checkExternalReferencesInContent(content, filename) {
  */
 export function checkViewLeakage(localFiles, remoteFiles) {
   const errors = [];
-  const remoteExclusive = ['machine', 'counts'];
+  const remoteExclusive = ['machine', 'counts', 'admin'];
   const localExclusive = ['incidents', 'incident', 'alerts', 'settings', 'demo'];
 
   for (const file of localFiles) {

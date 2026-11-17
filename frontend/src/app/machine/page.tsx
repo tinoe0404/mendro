@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { PrivacyFooter } from '@/components/ui/PrivacyFooter';
+import { RoleGuard } from '@/components/remote/RoleGuard';
 import { machineState } from '@/lib/fleet';
 import {
   machineStatePill,
@@ -281,8 +282,10 @@ function MachineDetailContent() {
 
 export default function MachineDetailPage() {
   return (
-    <Suspense fallback={<MachineDetailSkeleton />}>
-      <MachineDetailContent />
-    </Suspense>
+    <RoleGuard>
+      <Suspense fallback={<MachineDetailSkeleton />}>
+        <MachineDetailContent />
+      </Suspense>
+    </RoleGuard>
   );
 }

@@ -138,16 +138,20 @@ export interface Settings {
   policy: { version: string; actions: ActionSpecView[]; protected_targets: string[] };
 }
 // Remote view only
+export type Role = 'owner' | 'admin';
+export interface Account { id: string; name: string; role: Role; customer_id: string | null; }
 export interface MachineStatus {
   id: string; name: string; health: 'healthy' | 'incident' | 'attention' | 'unreachable';
-  last_seen: number; open_incidents: number;
+  last_seen: number; open_incidents: number; customer_id: string; customer_name: string;
 }
 export interface RemoteIncidentSummary {
   id: string; machine_id: string; fault_type: FaultType; operation: Operation | null;
   verdict: Verdict | null; outcome: 'fixed' | 'rolled_back' | 'blocked' | 'deferred' | 'cleared';
   opened_at: number; closed_at: number | null;
 }
-export interface IncidentCount { week_start: string; fault_type: FaultType; count: number }
+export interface IncidentCount {
+  week_start: string; fault_type: FaultType; count: number; customer_id: string; machine_id: string;
+}
 ```
 
 ### 6.2 The `DataSource` interface
@@ -250,6 +254,12 @@ The remote view never shows raw telemetry, evidence detail or any control that s
 - **`/` Fleet:** cards for each machine with name, health, last seen and open incidents. A machine not seen for a while shows "Not heard from for 3 hours. The machine may be offline or off", and does not claim it is healthy.
 - **`/machine/?id=`:** machine status and a read-only list of recent incident summaries (fault, action, verdict, outcome, time).
 - **`/counts/`:** incident counts by week and fault type as a chart and a table, which is the billing view.
+
+#### 7.2.1 Admin pages
+
+- **`/admin/` (Customers):** Overview of all customers, machine counts, attention/unreachable status, and recent incident totals.
+- **`/admin/customer/?id=` (Customer detail):** Scoped customer machine status cards without incident summaries, and weekly incident counts.
+- **`/admin/counts/` (Incident counts):** Cross-customer incident counts with customer filter, summary cards, chart, breakdown table, and CSV download.
 
 ## 8. Plain-language layer
 

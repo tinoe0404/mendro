@@ -200,12 +200,23 @@ export interface Settings {
 }
 
 // Remote view only
+export type Role = 'owner' | 'admin';
+
+export interface Account {
+  id: string;
+  name: string;
+  role: Role;
+  customer_id: string | null;
+}
+
 export interface MachineStatus {
   id: string;
   name: string;
   health: 'healthy' | 'incident' | 'attention' | 'unreachable';
   last_seen: number;
   open_incidents: number;
+  customer_id: string;
+  customer_name: string;
 }
 
 export interface RemoteIncidentSummary {
@@ -223,5 +234,7 @@ export interface IncidentCount {
   week_start: string;
   fault_type: FaultType;
   count: number;
+  customer_id: string;
+  machine_id: string;
 }
 

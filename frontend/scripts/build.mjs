@@ -18,7 +18,7 @@ if (targetView !== 'local' && targetView !== 'remote') {
 }
 
 // Routes that belong exclusively to the other view:
-const REMOTE_EXCLUSIVE = ['machine', 'counts'];
+const REMOTE_EXCLUSIVE = ['machine', 'counts', 'admin'];
 const LOCAL_EXCLUSIVE = ['incidents', 'incident', 'alerts', 'settings', 'demo'];
 
 const excludeRoutes = targetView === 'local' ? REMOTE_EXCLUSIVE : LOCAL_EXCLUSIVE;

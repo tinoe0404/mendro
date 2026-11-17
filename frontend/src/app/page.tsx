@@ -18,6 +18,7 @@ import { formatRelative } from '@/lib/format';
 import { AlertTriangle } from 'lucide-react';
 import type { Incident } from '@/lib/types';
 import { RemoteFleetView } from '@/components/remote/RemoteFleetView';
+import { RoleGuard } from '@/components/remote/RoleGuard';
 
 function OverviewSkeleton() {
   return (
@@ -109,7 +110,11 @@ export default function RootPage() {
   } = useIncidents();
 
   if (view === 'remote') {
-    return <RemoteFleetView />;
+    return (
+      <RoleGuard>
+        <RemoteFleetView />
+      </RoleGuard>
+    );
   }
 
   const handleRetry = () => {

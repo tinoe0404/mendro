@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth';
 import { getViewMode } from '@/lib/viewMode';
 import { type ViewMode } from '@/lib/routes';
+import { roleLabel } from '@/lib/adminText';
 
 export interface AppShellProps {
   children: React.ReactNode;
@@ -40,7 +41,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const isLoginPage = pathname === '/login' || pathname === '/login/';
   const requireLogin = process.env.NEXT_PUBLIC_REQUIRE_LOGIN === 'true';
-  const { signedIn, signOut } = useAuth();
+  const { signedIn, signOut, account } = useAuth();
   const showSignOut = requireLogin && signedIn;
 
   if (isLoginPage) {
@@ -102,6 +103,12 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {activeView === 'remote' && account && (
+            <div className="hidden sm:flex flex-col text-right mr-1">
+              <span className="text-caption font-medium text-fg truncate max-w-[120px]">{account.name}</span>
+              <span className="text-[11px] text-muted">{roleLabel(account.role)}</span>
+            </div>
+          )}
           {showSignOut && (
             <Button
               variant="ghost"
@@ -145,8 +152,14 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onNavigate={() => setMobileMenuOpen(false)}
               />
             </div>
-            {showSignOut && (
-              <div className="pt-4 border-t border-border mt-auto">
+            <div className="pt-4 border-t border-border mt-auto space-y-2">
+              {activeView === 'remote' && account && (
+                <div className="px-1">
+                  <p className="text-body font-medium text-fg truncate">{account.name}</p>
+                  <p className="text-caption text-muted">{roleLabel(account.role)}</p>
+                </div>
+              )}
+              {showSignOut && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -158,8 +171,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 >
                   Sign out
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -184,8 +197,14 @@ export const AppShell: React.FC<AppShellProps> = ({
           <Navigation view={activeView} currentPath={currentPath} />
         </div>
 
-        {showSignOut && (
-          <div className="pt-4 border-t border-border mt-auto">
+        <div className="pt-4 border-t border-border mt-auto space-y-2">
+          {activeView === 'remote' && account && (
+            <div className="px-1">
+              <p className="text-body font-medium text-fg truncate">{account.name}</p>
+              <p className="text-caption text-muted">{roleLabel(account.role)}</p>
+            </div>
+          )}
+          {showSignOut && (
             <Button
               variant="ghost"
               size="sm"
@@ -194,8 +213,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             >
               Sign out
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </aside>
 
       {/* Main Content Area */}

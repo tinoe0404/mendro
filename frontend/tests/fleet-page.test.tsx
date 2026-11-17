@@ -109,6 +109,8 @@ describe('Remote Fleet page (/)', () => {
         health: 'healthy',
         last_seen: clock.now() - 16 * 60, // 16 minutes ago (> 15m limit)
         open_incidents: 0,
+        customer_id: 'c-ndlovu',
+        customer_name: 'Ndlovu Pharmacy',
       },
     ];
     vi.spyOn(source, 'listMachines').mockResolvedValue(customMachines);
