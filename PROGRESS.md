@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 4b (audit and clean) in progress. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 4b refactoring, then Prompt 5 (PsutilReader).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 4b (audit and clean) complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 5 (PsutilReader).
 
 ## Build Order (Objectives)
 
@@ -146,6 +146,33 @@ Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorS
 | 8 | Design patterns | Patterns (Fakes, Protocols, Sliding Window) solve real coupling without gratuitous complexity. | **No findings** | Compliant. |
 | 9 | Tests | Tests verify behavior not implementation; Hypothesis properties check invariants; no tests weakened. | **No findings** | Compliant. |
 | 10 | Refactoring | Refactor in small behavior-preserving steps with green checks between each. | **Action Plan** | Execute 4 atomic refactorings with `make check` verified between each. |
+
+#### Refactorings Executed
+1. **Commit `d2aabbd`**: `refactor(collector): DRY up fail-on-demand logic in test fakes`
+   - Extracted `_FailOnDemand` mixin in `backend/src/mendro/collector/fakes.py`, eliminating duplicate decrement logic in `InMemorySampleStore` and `RecordingExporter`.
+   - Corrected error message in `RecordingExporter` to `"exporter down"` (fixing copy-paste `"store down"` message) and updated `test_fakes.py`.
+2. **Commit `a120e5a`**: `refactor(collector): consolidate model field bounds and remove duplicate validators`
+   - Replaced custom `@field_validator` methods in `RawReading` (`ports.py`) and `OwnUsage` (`own_processes.py`) with declarative Pydantic `Field(ge=..., le=..., allow_inf_nan=False)` bounds.
+   - Removed unused/deferred `import math` statements in validators, keeping models concise and declarative.
+3. **Commit `b87f0e2`**: `refactor(collector): decompose process measurement from cache management in OwnProcessSet`
+   - Extracted cohesive private helper `_read_process_usage` in `own_processes.py` to handle individual process CPU/RSS reading and baseline establishment.
+   - Simplified `_refresh_and_measure` loop from 80 lines of nested exception handlers down to 35 clean lines.
+4. **Commit `8d3bff8`**: `refactor(test): DRY up test process set setup in test_own_processes`
+   - Introduced `make_test_process_set` builder helper in `backend/tests/collector/test_own_processes.py`.
+   - Replaced repeated boilerplate across 18 tests, cutting 174 lines of duplicate setup code while preserving 100% test coverage.
+
+#### Post-Audit Gate Status
+- `ruff check` + `ruff format --check`: clean (40 files).
+- `mypy --strict` on collector + models + verifier: 0 issues (12 files).
+- `mypy` on full backend: 0 issues (40 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- `pytest`: 146 passed, 2 deselected in 1.21s.
+- `test-live`: 2 passed in 0.74s.
+- Line coverage on collector modules:
+  - `own_processes.py`: **100%** (96 stmts)
+  - `ports.py`: **100%** (29 stmts)
+  - `rates.py`: **100%** (72 stmts)
+  - `fakes.py`: **100%** (53 stmts)
 
 ### T1 Starting State
 
