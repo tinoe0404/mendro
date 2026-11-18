@@ -27,6 +27,39 @@ from .fake_psutil import (
     ZombieProcess,
 )
 
+
+def make_test_process_set(
+    root: FakeProcess | None = None,
+    children: list[FakeProcess] | None = None,
+    all_processes: list[FakeProcess] | None = None,
+    own_process_names: tuple[str, ...] = (),
+    root_pid: int = 1,
+) -> tuple[OwnProcessSet, FakePsutil, FakeProcess]:
+    """Helper to build an OwnProcessSet wired to a scriptable FakePsutil.
+
+    Returns:
+        tuple[OwnProcessSet, FakePsutil, FakeProcess]: (ops, fake_psutil, root_process)
+    """
+    if root is None:
+        root = FakeProcess(
+            pid=root_pid,
+            _create_time=1000.0,
+            _cpu_values=[0.0, 10.0],
+            _rss=4096,
+            _children=list(children or []),
+        )
+    elif children:
+        root._children.extend(children)
+
+    fake = FakePsutil(root=root, all_processes=all_processes)
+    ops = OwnProcessSet(
+        own_process_names=own_process_names,
+        psutil_module=fake,
+        root_pid=root_pid,
+    )
+    return ops, fake, root
+
+
 # ---------------------------------------------------------------------------
 # OwnUsage validation
 # ---------------------------------------------------------------------------
@@ -143,8 +176,7 @@ class TestOwnProcessSetConstructor:
 class TestRootOnly:
     def test_root_only_totals(self) -> None:
         root = FakeProcess(pid=1, _cpu_values=[0.0, 10.0, 20.0], _rss=4096)
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(root=root)
 
         ops.prime()
         usage = ops.measure()
@@ -155,9 +187,9 @@ class TestRootOnly:
 
     def test_root_only_no_process_iter(self) -> None:
         """With no own_process_names, process_iter is never called."""
-        root = FakeProcess(pid=1, _cpu_values=[0.0, 5.0], _rss=1024)
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, fake, _ = make_test_process_set(
+            root=FakeProcess(pid=1, _cpu_values=[0.0, 5.0], _rss=1024)
+        )
 
         ops.prime()
         ops.measure()
@@ -184,15 +216,7 @@ class TestChildren:
             _rss=2048,
             _children=[grandchild],
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(children=[child])
 
         ops.prime()
         usage = ops.measure()
@@ -201,14 +225,14 @@ class TestChildren:
         assert usage.rss_bytes == 4096 + 2048 + 512
 
     def test_new_child_included_on_next_measure(self) -> None:
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0, 10.0],
-            _rss=4096,
+        ops, _, root = make_test_process_set(
+            root=FakeProcess(
+                pid=1,
+                _create_time=1000.0,
+                _cpu_values=[0.0, 10.0, 10.0],
+                _rss=4096,
+            )
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
 
         ops.prime()
         u1 = ops.measure()
@@ -236,15 +260,15 @@ class TestChildren:
             _cpu_values=[0.0, 5.0],
             _rss=1024,
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0, 10.0],
-            _rss=4096,
-            _children=[child],
+        ops, _, root = make_test_process_set(
+            root=FakeProcess(
+                pid=1,
+                _create_time=1000.0,
+                _cpu_values=[0.0, 10.0, 10.0],
+                _rss=4096,
+            ),
+            children=[child],
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
 
         ops.prime()
         u1 = ops.measure()
@@ -266,12 +290,6 @@ class TestChildren:
 
 class TestNameMatching:
     def test_case_insensitive_match(self) -> None:
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-        )
         ollama = FakeProcess(
             pid=99,
             _name="Ollama",
@@ -279,11 +297,9 @@ class TestNameMatching:
             _cpu_values=[0.0, 25.0],
             _rss=8192,
         )
-        fake = FakePsutil(root=root, all_processes=[ollama])
-        ops = OwnProcessSet(
+        ops, fake, _ = make_test_process_set(
+            all_processes=[ollama],
             own_process_names=("ollama",),
-            psutil_module=fake,
-            root_pid=1,
         )
 
         ops.prime()
@@ -294,12 +310,6 @@ class TestNameMatching:
         assert fake.process_iter_called
 
     def test_non_matching_process_excluded(self) -> None:
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-        )
         other = FakeProcess(
             pid=99,
             _name="nginx",
@@ -307,11 +317,9 @@ class TestNameMatching:
             _cpu_values=[0.0, 50.0],
             _rss=16384,
         )
-        fake = FakePsutil(root=root, all_processes=[other])
-        ops = OwnProcessSet(
+        ops, _, _ = make_test_process_set(
+            all_processes=[other],
             own_process_names=("ollama",),
-            psutil_module=fake,
-            root_pid=1,
         )
 
         ops.prime()
@@ -320,12 +328,9 @@ class TestNameMatching:
         assert usage.rss_bytes == 4096
 
     def test_empty_names_skips_process_iter(self) -> None:
-        root = FakeProcess(pid=1, _cpu_values=[0.0, 5.0], _rss=1024)
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(
+        ops, fake, _ = make_test_process_set(
+            root=FakeProcess(pid=1, _cpu_values=[0.0, 5.0], _rss=1024),
             own_process_names=(),
-            psutil_module=fake,
-            root_pid=1,
         )
 
         ops.prime()
@@ -341,18 +346,10 @@ class TestNameMatching:
             _cpu_values=[0.0, 7.0],
             _rss=2048,
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root, all_processes=[child])
-        ops = OwnProcessSet(
+        ops, _, _ = make_test_process_set(
+            children=[child],
+            all_processes=[child],
             own_process_names=("myworker",),
-            psutil_module=fake,
-            root_pid=1,
         )
 
         ops.prime()
@@ -376,8 +373,7 @@ class TestPriming:
             _cpu_values=[0.0, 15.0],
             _rss=4096,
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(root=root)
 
         ops.prime()  # consumes the 0.0 (baseline call)
         usage = ops.measure()  # consumes the 15.0
@@ -391,8 +387,7 @@ class TestPriming:
             _cpu_values=[0.0, 15.0],
             _rss=4096,
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(root=root)
 
         u1 = ops.measure()
         assert u1.cpu_core_pct == 0.0  # priming call
@@ -415,15 +410,15 @@ class TestPidReuse:
             _cpu_values=[0.0, 5.0],
             _rss=1024,
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0, 10.0, 10.0],
-            _rss=4096,
-            _children=[child_v1],
+        ops, _, root = make_test_process_set(
+            root=FakeProcess(
+                pid=1,
+                _create_time=1000.0,
+                _cpu_values=[0.0, 10.0, 10.0, 10.0],
+                _rss=4096,
+            ),
+            children=[child_v1],
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
 
         ops.prime()
         u1 = ops.measure()
@@ -459,15 +454,7 @@ class TestErrorHandling:
             _rss=2048,
             _raise_on={"cpu_percent": AccessDenied(pid=2)},
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(children=[child])
 
         ops.prime()
         usage = ops.measure()
@@ -484,15 +471,7 @@ class TestErrorHandling:
             _rss=2048,
             _raise_on={"memory_info": AccessDenied(pid=2)},
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(children=[child])
 
         ops.prime()
         usage = ops.measure()
@@ -507,15 +486,7 @@ class TestErrorHandling:
             _rss=1024,
             _raise_on={"cpu_percent": NoSuchProcess(pid=2)},
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, root = make_test_process_set(children=[child])
 
         ops.prime()
         root._children.clear()  # child gone from tree
@@ -531,15 +502,7 @@ class TestErrorHandling:
             _rss=1024,
             _raise_on={"cpu_percent": ZombieProcess(pid=2)},
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, root = make_test_process_set(children=[child])
 
         ops.prime()
         root._children.clear()
@@ -555,15 +518,7 @@ class TestErrorHandling:
             _rss=1024,
             _raise_on={"create_time": AccessDenied(pid=2)},
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(children=[child])
 
         ops.prime()
         usage = ops.measure()
@@ -578,8 +533,7 @@ class TestErrorHandling:
             _rss=4096,
             _raise_on={"cpu_percent": AccessDenied(pid=1)},
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(root=root)
 
         ops.prime()
         usage = ops.measure()
@@ -595,8 +549,7 @@ class TestErrorHandling:
                 "create_time": NoSuchProcess(pid=1),
             },
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(root=root)
 
         usage = ops.measure()
         assert usage.cpu_core_pct == 0.0
@@ -611,15 +564,7 @@ class TestErrorHandling:
             _rss=1024,
             _raise_on={"memory_info": NoSuchProcess(pid=2)},
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-            _children=[child],
-        )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(children=[child])
 
         # Don't prime — both are first seen in measure(), triggers priming path
         usage = ops.measure()
@@ -637,15 +582,15 @@ class TestErrorHandling:
             _cpu_values=[0.0, 5.0],
             _rss=1024,
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0, 10.0],
-            _rss=4096,
-            _children=[child],
+        ops, _, _ = make_test_process_set(
+            root=FakeProcess(
+                pid=1,
+                _create_time=1000.0,
+                _cpu_values=[0.0, 10.0, 10.0],
+                _rss=4096,
+            ),
+            children=[child],
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
 
         ops.prime()
         # Now make child raise NoSuchProcess on cpu_percent
@@ -664,15 +609,15 @@ class TestErrorHandling:
             _cpu_values=[0.0, 5.0, 5.0],
             _rss=1024,
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0, 10.0],
-            _rss=4096,
-            _children=[child],
+        ops, _, _ = make_test_process_set(
+            root=FakeProcess(
+                pid=1,
+                _create_time=1000.0,
+                _cpu_values=[0.0, 10.0, 10.0],
+                _rss=4096,
+            ),
+            children=[child],
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
 
         ops.prime()
         # Now make child raise NoSuchProcess on memory_info
@@ -691,8 +636,7 @@ class TestErrorHandling:
             _rss=4096,
             _raise_on={"children": AccessDenied(pid=1)},
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
+        ops, _, _ = make_test_process_set(root=root)
 
         ops.prime()
         usage = ops.measure()
@@ -702,9 +646,7 @@ class TestErrorHandling:
     def test_root_process_not_accessible(self) -> None:
         """If the root process itself cannot be found, return zeros."""
         root = FakeProcess(pid=1, _create_time=1000.0)
-        fake = FakePsutil(root=root)
-        # Use a different root_pid that doesn't exist
-        ops = OwnProcessSet(psutil_module=fake, root_pid=999)
+        ops, _, _ = make_test_process_set(root=root, root_pid=999)
 
         usage = ops.measure()
         assert usage.cpu_core_pct == 0.0
@@ -713,22 +655,14 @@ class TestErrorHandling:
 
     def test_name_method_error_skips_process(self) -> None:
         """If name() raises during process_iter scan, skip that process."""
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0],
-            _rss=4096,
-        )
         broken = FakeProcess(
             pid=99,
             _create_time=1000.0,
             _raise_on={"name": AccessDenied(pid=99)},
         )
-        fake = FakePsutil(root=root, all_processes=[broken])
-        ops = OwnProcessSet(
+        ops, _, _ = make_test_process_set(
+            all_processes=[broken],
             own_process_names=("ollama",),
-            psutil_module=fake,
-            root_pid=1,
         )
 
         ops.prime()
@@ -775,15 +709,15 @@ class TestCacheHygiene:
             _cpu_values=[0.0, 5.0, 5.0],
             _rss=1024,
         )
-        root = FakeProcess(
-            pid=1,
-            _create_time=1000.0,
-            _cpu_values=[0.0, 10.0, 10.0, 10.0, 10.0],
-            _rss=4096,
-            _children=[child],
+        ops, _, root = make_test_process_set(
+            root=FakeProcess(
+                pid=1,
+                _create_time=1000.0,
+                _cpu_values=[0.0, 10.0, 10.0, 10.0, 10.0],
+                _rss=4096,
+            ),
+            children=[child],
         )
-        fake = FakePsutil(root=root)
-        ops = OwnProcessSet(psutil_module=fake, root_pid=1)
 
         ops.prime()
         ops.measure()
