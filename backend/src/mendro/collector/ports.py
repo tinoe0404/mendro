@@ -1,9 +1,8 @@
 """Protocols, data models, and exceptions for the system metric collector."""
 
-import math
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from mendro.models import Sample
 
@@ -25,17 +24,6 @@ class RawReading(BaseModel):
     ram_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     disk_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     net_bytes_total: int = Field(ge=0)
-
-    @field_validator("cpu_pct", "ram_pct", "disk_pct", mode="before")
-    @classmethod
-    def validate_finite_and_bounded(cls, v: float) -> float:
-        """Validate that percentage values are finite and within [0.0, 100.0]."""
-        v_float = float(v)
-        if not math.isfinite(v_float):
-            raise ValueError("metric must be a finite float (NaN and inf rejected)")
-        if not 0.0 <= v_float <= 100.0:
-            raise ValueError(f"percentage value {v_float} must be between 0.0 and 100.0")
-        return v_float
 
 
 @runtime_checkable

@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import psutil as _psutil_default
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class OwnUsage(BaseModel):
@@ -35,28 +35,10 @@ class OwnUsage(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    cpu_core_pct: float
-    rss_bytes: int
-    process_count: int
-    failed_count: int
-
-    @field_validator("cpu_core_pct")
-    @classmethod
-    def _cpu_finite_non_negative(cls, v: float) -> float:
-        import math
-
-        if not math.isfinite(v) or v < 0.0:
-            msg = "cpu_core_pct must be finite and >= 0"
-            raise ValueError(msg)
-        return v
-
-    @field_validator("rss_bytes", "process_count", "failed_count")
-    @classmethod
-    def _int_non_negative(cls, v: int) -> int:
-        if v < 0:
-            msg = "value must be >= 0"
-            raise ValueError(msg)
-        return v
+    cpu_core_pct: float = Field(ge=0.0, allow_inf_nan=False)
+    rss_bytes: int = Field(ge=0)
+    process_count: int = Field(ge=0)
+    failed_count: int = Field(ge=0)
 
 
 _ProcessKey = tuple[int, float]
