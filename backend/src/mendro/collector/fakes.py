@@ -1,5 +1,6 @@
 """Test doubles and fakes for collector interfaces."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from mendro.collector.ports import (
@@ -54,7 +55,7 @@ def make_reading(**overrides: Any) -> RawReading:
 class FakeReader:
     """Fake hardware reader replaying a scripted sequence of readings or errors."""
 
-    def __init__(self, sequence: list[RawReading | ReadError] | None = None) -> None:
+    def __init__(self, sequence: Sequence[RawReading | ReadError] | None = None) -> None:
         """Initialize with an optional sequence of RawReading or ReadError items.
 
         Args:

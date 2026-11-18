@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 5 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 6 (Collector assembly).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 6 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 7 (SQLite schema and SqliteSampleRepository).
 
 ## Build Order (Objectives)
 
@@ -216,6 +216,51 @@ Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorS
 
 #### What is Next
 - Prompt 6: `Collector` assembly.
+
+### Prompt 6 Summary: Collector Assembly
+
+#### What Was Built
+1. **`backend/src/mendro/collector/collector.py`** — Collector assembly coordinating components:
+   - `Collector(reader, clock, flags, growth, rates)`: Fully injected, zero psutil/sqlite3/opentelemetry/storage imports.
+   - `Collector.from_settings(settings, reader, clock, flags=None)`: Convenience constructor using `settings.growth_window_s` and `NullFlags` default.
+   - `warm_up() -> None`: Primes reader via `reader.prime()`, executes one read discarded for data but used to seed `rates.update(ts, net_bytes_total)` and `growth.update(ts, disk_pct)` baselines. Resets calculators on repeated calls. Leaves `warmed_up = False` on `ReadError`.
+   - `collect() -> Sample`: Enforces `warmed_up` precondition (raising `RuntimeError` if not warmed up). Reads fresh metrics first (ensuring `ReadError` leaves calculator state intact), records timestamp from injected `Clock`, updates calculators, queries flags, and returns frozen `Sample`.
+2. **`backend/src/mendro/collector/fakes.py`** and **`tests/collector/test_fakes.py`**:
+   - Added shared `make_sample(**overrides)` builder to `fakes.py` and replaced local `_sample` fixture in `test_fakes.py`.
+   - Updated `FakeReader.__init__` to accept `Sequence[RawReading | ReadError] | None` for covariant compatibility.
+3. **`docs/COLLECTOR_DESIGN.md`**:
+   - Updated sections 3 and 7 to clarify that `Collector` owns warm-up via `warm_up()`, removing the obsolete note about the service discarding ticks.
+4. **`backend/tests/collector/test_collector.py`** — 19 comprehensive tests (18 automated + 1 opt-in live):
+   - Lifecycle: `warmed_up` flag, `warm_up()` priming and baseline seeding, reset on repeated `warm_up()`, `ReadError` handling.
+   - Enforcement: `collect()` raises `RuntimeError` before `warm_up()`.
+   - Exact values: network throughput in kbps (1,250,000 bytes over 10s = 1000.0 kbps), rising disk growth slope (1.2 %/min after 3 points).
+   - Flag toggling: independent `during_incident` and `llm_running` flag propagation.
+   - Failure atomicity: `ReadError` during collection leaves calculators uncorrupted for subsequent reads.
+   - Clock anomalies: backwards timestamps reset calculators and recover gracefully.
+   - Exception handling: flag provider exceptions propagate cleanly.
+   - Settings constructor: `from_settings` builds default/custom configurations properly.
+   - Property tests: Hypothesis property test verifying arbitrary valid readings and monotonic timestamps always yield valid bounded `Sample` instances.
+   - Integration test: Multi-tick integration with `PsutilReader`, `OwnProcessSet`, and `FakePsutil`.
+   - Live test: Opt-in macOS live test (`@pytest.mark.live`) running real sampling with `SystemClock` and `PsutilReader`.
+
+#### Coverage
+- `collector.py`: **100% line coverage** (41 statements, 0 missed).
+- All collector modules maintain **100% line coverage** (`collector.py`, `own_processes.py`, `ports.py`, `rates.py`, `reader.py`, `fakes.py`).
+- Total backend coverage: **97%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (44 files).
+- `mypy --strict` on collector + models + verifier: 0 issues (14 files).
+- `mypy` on full backend (src + tests): 0 issues (44 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- Standard test run: 201 passed, 5 deselected in 1.59s.
+- Live test run (`make test-live` recipe): 5 passed in 4.92s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 7: SQLite schema and `SqliteSampleRepository`.
 
 ### T1 Starting State
 
