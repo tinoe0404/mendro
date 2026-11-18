@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test eval-mutations detector-report dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
+.PHONY: help setup lint typecheck arch test test-live eval-mutations detector-report dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
 
 help:
 	@echo "Available targets:"
@@ -38,6 +38,9 @@ arch:
 
 test:
 	cd backend && ../$(PYTEST) --cov=src/mendro --cov-report=term-missing tests/
+
+test-live:
+	cd backend && ../$(PYTEST) -m live -v tests/
 
 eval-mutations:
 	@echo "eval-mutations: not implemented until T3"

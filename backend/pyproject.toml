@@ -56,9 +56,12 @@ strict = true
 
 [tool.pytest.ini_options]
 minversion = "8.0"
-addopts = "-ra -q --strict-markers"
+addopts = "-ra -q --strict-markers -m 'not live'"
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "live: opt-in tests that use real psutil or real processes (deselected by default)",
+]
 
 [tool.importlinter]
 root_package = "mendro"
