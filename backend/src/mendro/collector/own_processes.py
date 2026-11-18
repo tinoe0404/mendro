@@ -139,56 +139,20 @@ class OwnProcessSet:
                 continue
             seen_keys.add(key)
 
-            # Use cached process object or cache the new one
-            if key not in self._cache:
+            is_cached = key in self._cache
+            target_proc = self._cache[key] if is_cached else proc
+            if not is_cached:
                 self._cache[key] = proc
-                # Prime: first cpu_percent call establishes baseline
-                try:
-                    proc.cpu_percent(interval=None)
-                except self._psutil.NoSuchProcess:
-                    self._cache.pop(key, None)
-                    continue
-                except self._psutil.Error:
-                    failed += 1
-                    continue
 
-                # Still count RSS on priming tick
-                try:
-                    total_rss += proc.memory_info().rss
-                    measured += 1
-                except self._psutil.NoSuchProcess:
-                    self._cache.pop(key, None)
-                    continue
-                except self._psutil.Error:
-                    failed += 1
-                    continue
-                continue
-
-            cached_proc = self._cache[key]
-
-            # Measure CPU
             try:
-                cpu = cached_proc.cpu_percent(interval=None)
+                cpu, rss = self._read_process_usage(target_proc, is_cached=is_cached)
+                total_cpu += cpu
+                total_rss += rss
+                measured += 1
             except self._psutil.NoSuchProcess:
                 self._cache.pop(key, None)
-                continue
             except self._psutil.Error:
                 failed += 1
-                continue
-
-            # Measure RSS
-            try:
-                rss = cached_proc.memory_info().rss
-            except self._psutil.NoSuchProcess:
-                self._cache.pop(key, None)
-                continue
-            except self._psutil.Error:
-                failed += 1
-                continue
-
-            total_cpu += cpu
-            total_rss += rss
-            measured += 1
 
         # Prune cache: remove entries for processes no longer in candidates
         self._cache = {k: v for k, v in self._cache.items() if k in seen_keys}
@@ -199,6 +163,26 @@ class OwnProcessSet:
             process_count=measured,
             failed_count=failed,
         )
+
+    def _read_process_usage(self, proc: Any, is_cached: bool) -> tuple[float, int]:
+        """Read CPU and RSS for a single process.
+
+        Args:
+            proc: Process object to measure.
+            is_cached: True if the process already had a baseline established in cache.
+
+        Returns:
+            tuple[float, int]: (cpu_core_pct, rss_bytes). Newly discovered processes
+                contribute 0.0 CPU this tick while establishing their baseline.
+
+        Raises:
+            NoSuchProcess: If the process vanished during measurement.
+            Error: If reading metrics was denied or failed.
+        """
+        raw_cpu = proc.cpu_percent(interval=None)
+        cpu = raw_cpu if is_cached else 0.0
+        rss = proc.memory_info().rss
+        return cpu, rss
 
     def _discover_candidates(self) -> list[Any]:
         """Build the list of candidate process objects for this tick."""
