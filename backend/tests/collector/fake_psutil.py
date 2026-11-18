@@ -43,6 +43,37 @@ class AccessDenied(Error):
 
 
 # ---------------------------------------------------------------------------
+# Fake system metrics return structures
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FakeVirtualMemory:
+    """Mimics psutil.virtual_memory() return value."""
+
+    total: int = 16 * 1024 * 1024 * 1024  # 16 GiB
+    available: int = 8 * 1024 * 1024 * 1024  # 8 GiB
+
+
+@dataclass(frozen=True)
+class FakeDiskUsage:
+    """Mimics psutil.disk_usage(path) return value."""
+
+    total: int = 100 * 1024 * 1024 * 1024
+    used: int = 30 * 1024 * 1024 * 1024
+    free: int = 70 * 1024 * 1024 * 1024
+    percent: float = 30.0
+
+
+@dataclass(frozen=True)
+class FakeNetIOCounters:
+    """Mimics psutil.net_io_counters(pernic=True) entry value."""
+
+    bytes_sent: int = 1000
+    bytes_recv: int = 2000
+
+
+# ---------------------------------------------------------------------------
 # Fake memory_info named tuple
 # ---------------------------------------------------------------------------
 
@@ -140,17 +171,92 @@ class FakePsutil:
 
     def __init__(
         self,
-        root: FakeProcess,
+        root: FakeProcess | None = None,
         all_processes: Sequence[FakeProcess] | None = None,
+        system_cpu_values: Sequence[float] | None = None,
+        cpu_count: int | None = 4,
+        virtual_memory: FakeVirtualMemory | None = None,
+        disk_usage: FakeDiskUsage | None = None,
+        net_io_counters: dict[str, FakeNetIOCounters] | None = None,
     ) -> None:
-        self._root = root
+        self._root: FakeProcess = root if root is not None else FakeProcess(pid=1)
         self._all_processes: list[FakeProcess] = list(all_processes or [])
         self._process_iter_called = False
+
+        # System metric scriptable values
+        self._system_cpu_values: list[float] = list(
+            system_cpu_values if system_cpu_values is not None else [0.0, 50.0]
+        )
+        self._system_cpu_index: int = 0
+        self._cpu_count: int | None = cpu_count
+        self._virtual_memory: FakeVirtualMemory = (
+            virtual_memory if virtual_memory is not None else FakeVirtualMemory()
+        )
+        self._disk_usage: FakeDiskUsage = disk_usage if disk_usage is not None else FakeDiskUsage()
+        self._net_io_counters: dict[str, FakeNetIOCounters] = (
+            dict(net_io_counters)
+            if net_io_counters is not None
+            else {
+                "en0": FakeNetIOCounters(bytes_sent=1000, bytes_recv=2000),
+                "lo0": FakeNetIOCounters(bytes_sent=5000, bytes_recv=5000),
+            }
+        )
+
+        # Fault injection
+        self._raise_on: dict[str, Exception] = {}
+
+        # Call counters
+        self.cpu_percent_calls: int = 0
+        self.cpu_count_calls: int = 0
+        self.virtual_memory_calls: int = 0
+        self.disk_usage_calls: int = 0
+        self.net_io_counters_calls: int = 0
+        self.disk_usage_paths: list[str] = []
 
     @property
     def process_iter_called(self) -> bool:
         """Whether process_iter was ever called."""
         return self._process_iter_called
+
+    def cpu_percent(self, interval: float | None = None) -> float:
+        """System CPU percent measurement."""
+        self.cpu_percent_calls += 1
+        if "cpu_percent" in self._raise_on:
+            raise self._raise_on["cpu_percent"]
+        if self._system_cpu_index < len(self._system_cpu_values):
+            val = self._system_cpu_values[self._system_cpu_index]
+            self._system_cpu_index += 1
+            return val
+        return self._system_cpu_values[-1] if self._system_cpu_values else 0.0
+
+    def cpu_count(self, logical: bool = True) -> int | None:
+        """System CPU core count."""
+        self.cpu_count_calls += 1
+        if "cpu_count" in self._raise_on:
+            raise self._raise_on["cpu_count"]
+        return self._cpu_count
+
+    def virtual_memory(self) -> FakeVirtualMemory:
+        """System virtual memory counters."""
+        self.virtual_memory_calls += 1
+        if "virtual_memory" in self._raise_on:
+            raise self._raise_on["virtual_memory"]
+        return self._virtual_memory
+
+    def disk_usage(self, path: str) -> FakeDiskUsage:
+        """System disk usage counters for path."""
+        self.disk_usage_calls += 1
+        self.disk_usage_paths.append(path)
+        if "disk_usage" in self._raise_on:
+            raise self._raise_on["disk_usage"]
+        return self._disk_usage
+
+    def net_io_counters(self, pernic: bool = True) -> dict[str, FakeNetIOCounters]:
+        """System network interface I/O counters."""
+        self.net_io_counters_calls += 1
+        if "net_io_counters" in self._raise_on:
+            raise self._raise_on["net_io_counters"]
+        return dict(self._net_io_counters)
 
     def Process(self, pid: int) -> FakeProcess:  # noqa: N802
         """Look up a process by pid, mimicking psutil.Process(pid)."""

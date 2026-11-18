@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 4b (audit and clean) complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 5 (PsutilReader).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 5 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 6 (Collector assembly).
 
 ## Build Order (Objectives)
 
@@ -173,6 +173,49 @@ Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorS
   - `ports.py`: **100%** (29 stmts)
   - `rates.py`: **100%** (72 stmts)
   - `fakes.py`: **100%** (53 stmts)
+
+### Prompt 5 Summary: PsutilReader
+
+#### What Was Built
+1. **`backend/src/mendro/collector/reader.py`** — Hardware metric reader adapter implementing `RawReader`:
+   - `OwnUsageSource`: `@runtime_checkable` protocol with `prime() -> None` and `measure() -> OwnUsage`.
+   - `LOOPBACK_INTERFACES`: `frozenset({"lo", "lo0"})`.
+   - `PsutilReader`:
+     - Reads CPU, RAM, disk, and network I/O, subtracting own load.
+     - Single private percentage conversion/clamping helper `_to_pct()` ensuring all percentages are finite and bounded to [0.0, 100.0]. Clamping at 0.0 is the deliberate answer for own-load overshoots.
+     - Never fabricates numbers: invalid CPU core counts, zero or negative memory totals, invalid disk capacities, and `psutil.Error`/`OSError` immediately raise `ReadError` retaining `__cause__`.
+     - Tracks `last_own_usage` property updated on every `read()` without leaking `OwnProcessSet` internals.
+     - Full documentation on process baseline tracking, loopback exclusion, and APFS shared space.
+2. **`backend/tests/collector/fake_psutil.py`** — Extended fake double:
+   - Added scriptable return values and fault injection for `cpu_percent`, `cpu_count`, `virtual_memory`, `disk_usage`, and `net_io_counters`.
+3. **`backend/tests/collector/test_reader.py`** — 38 tests total (36 automated unit/property + 2 opt-in live tests):
+   - Exact arithmetic (CPU, RAM, disk, network summation).
+   - Clamping behavior (own load exceeding system load).
+   - Network loopback exclusion and monotonic counter return.
+   - Comprehensive error handling (parametrized across all psutil calls + non-finite values).
+   - Zero-I/O in `__init__`, blank path rejection.
+   - Protocol satisfaction (`RawReader`, `OwnUsageSource`).
+   - Hypothesis property tests (`derandomize=True, deadline=None`).
+   - Opt-in live tests on macOS (`@pytest.mark.live`): real reading smoke + own busy-loop detection.
+
+#### Coverage
+- `reader.py`: **100% line coverage** (84 statements, 0 missed).
+- All other collector modules remain at **100% line coverage** (`own_processes.py`, `ports.py`, `rates.py`, `fakes.py`).
+- Total backend coverage: **97%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (42 files).
+- `mypy --strict` on collector + models + verifier: 0 issues (13 files).
+- `mypy` on full backend: 0 issues (42 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- Standard test run: 183 passed, 4 deselected in 1.34s.
+- Live test run (`make test-live` recipe): 4 passed in 1.79s on macOS. Zero lingering child processes.
+
+#### What Failed
+- Nothing. All requirements, formulas, and gates passed cleanly.
+
+#### What is Next
+- Prompt 6: `Collector` assembly.
 
 ### T1 Starting State
 
