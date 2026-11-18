@@ -50,6 +50,7 @@ strict_equality = true
 module = [
     "mendro.models.*",
     "mendro.verifier.*",
+    "mendro.collector.*",
 ]
 strict = true
 
@@ -97,5 +98,21 @@ forbidden_modules = [
     "mendro.notify",
     "mendro.storage",
     "mendro.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Collector independence"
+type = "forbidden"
+source_modules = ["mendro.collector"]
+forbidden_modules = [
+    "mendro.verifier",
+    "mendro.planners",
+    "mendro.matcher",
+    "mendro.explain",
+    "mendro.api",
+    "mendro.notify",
+    "mendro.executor",
+    "mendro.storage",
+    "mendro.evidence",
 ]
 

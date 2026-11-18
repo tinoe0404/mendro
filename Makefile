@@ -30,7 +30,7 @@ lint:
 	$(RUFF) format --check backend
 
 typecheck:
-	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier
+	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier backend/src/mendro/collector
 	$(MYPY) --config-file backend/pyproject.toml backend/src backend/tests
 
 arch:
