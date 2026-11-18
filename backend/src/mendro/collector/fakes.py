@@ -9,6 +9,29 @@ from mendro.collector.ports import (
 from mendro.models.core import Sample
 
 
+def make_sample(**overrides: Any) -> Sample:
+    """Create a valid Sample with sensible test defaults.
+
+    Args:
+        **overrides: Any keyword arguments to override defaults.
+
+    Returns:
+        Sample: Frozen metric sample instance.
+    """
+    defaults: dict[str, Any] = {
+        "timestamp": 100.0,
+        "cpu_pct": 10.0,
+        "ram_pct": 20.0,
+        "disk_pct": 30.0,
+        "disk_growth_pct_per_min": 0.0,
+        "net_kbps": 100.0,
+        "during_incident": False,
+        "llm_running": False,
+    }
+    defaults.update(overrides)
+    return Sample(**defaults)
+
+
 def make_reading(**overrides: Any) -> RawReading:
     """Create a valid RawReading with sensible test defaults.
 

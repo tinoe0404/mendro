@@ -8,6 +8,7 @@ from mendro.collector.fakes import (
     InMemorySampleStore,
     RecordingExporter,
     make_reading,
+    make_sample,
 )
 from mendro.collector.ports import (
     FlagProvider,
@@ -17,20 +18,6 @@ from mendro.collector.ports import (
     SampleExporter,
     SampleStore,
 )
-from mendro.models.core import Sample
-
-
-def _sample(ts: float = 100.0) -> Sample:
-    return Sample(
-        timestamp=ts,
-        cpu_pct=10.0,
-        ram_pct=20.0,
-        disk_pct=30.0,
-        disk_growth_pct_per_min=0.0,
-        net_kbps=100.0,
-        during_incident=False,
-        llm_running=False,
-    )
 
 
 class TestMakeReading:
@@ -113,16 +100,16 @@ class TestInMemorySampleStore:
 
     def test_records_in_order(self) -> None:
         store = InMemorySampleStore()
-        s1 = _sample(100.0)
-        s2 = _sample(105.0)
+        s1 = make_sample(timestamp=100.0)
+        s2 = make_sample(timestamp=105.0)
         store.add(s1)
         store.add(s2)
         assert store.samples == [s1, s2]
 
     def test_fails_on_demand_and_recovers(self) -> None:
         store = InMemorySampleStore()
-        s1 = _sample(100.0)
-        s2 = _sample(105.0)
+        s1 = make_sample(timestamp=100.0)
+        s2 = make_sample(timestamp=105.0)
 
         store.fail_next = 2
         with pytest.raises(RuntimeError, match="store down"):
@@ -136,7 +123,7 @@ class TestInMemorySampleStore:
 
     def test_fail_next_bool_flag(self) -> None:
         store = InMemorySampleStore()
-        s1 = _sample(100.0)
+        s1 = make_sample(timestamp=100.0)
         store.fail_next = True
         with pytest.raises(RuntimeError, match="store down"):
             store.add(s1)
@@ -152,16 +139,16 @@ class TestRecordingExporter:
 
     def test_records_in_order(self) -> None:
         exporter = RecordingExporter()
-        s1 = _sample(100.0)
-        s2 = _sample(105.0)
+        s1 = make_sample(timestamp=100.0)
+        s2 = make_sample(timestamp=105.0)
         exporter.export(s1)
         exporter.export(s2)
         assert exporter.samples == [s1, s2]
 
     def test_fails_on_demand_and_recovers(self) -> None:
         exporter = RecordingExporter()
-        s1 = _sample(100.0)
-        s2 = _sample(105.0)
+        s1 = make_sample(timestamp=100.0)
+        s2 = make_sample(timestamp=105.0)
 
         exporter.fail_next = 1
         with pytest.raises(RuntimeError, match="exporter down"):
