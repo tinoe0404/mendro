@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 1 of 10 (Planning & Gate). Branch: `phase-T1-collector`.
-- **Next Step**: Wait for developer approval of T1 plan, 10 decisions, and dependency installs.
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 2 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 3 (DiskGrowthTracker and RateCalculator).
 
 ## Build Order (Objectives)
 
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
-| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 in planning) |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 in progress) |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
@@ -23,6 +23,39 @@
 ---
 
 ## Phase T1: Collector
+
+### Prompt 2 Summary: Ports, Settings, Fakes, and Architecture Contract
+
+#### What Passed
+1. **Collector Ports (`backend/src/mendro/collector/ports.py`)**:
+   - `ReadError(Exception)` defined as the sole reader-side error type.
+   - `RawReading` frozen Pydantic model with fields `cpu_pct`, `ram_pct`, `disk_pct` (floats clamped to [0.0, 100.0], rejecting NaN and inf) and `net_bytes_total` (non-negative int).
+   - `@runtime_checkable` protocols: `RawReader`, `FlagProvider`, `SampleStore`, `SampleExporter`.
+   - `NullFlags` implementation returning `False` for both `during_incident()` and `llm_running()`.
+   - Zero prohibited imports; typed with full docstrings. Tested in `tests/collector/test_ports.py` (22 tests passing).
+2. **Collector Settings (`backend/src/mendro/config/settings.py`)**:
+   - `CollectorSettings` frozen Pydantic model with exact design defaults: `interval_s=5.0`, `growth_window_s=60.0`, `disk_path="/"`, `db_path=".local/mendro.db"`, `retention_days=14`, `own_process_names=()`, `otel_enabled=True`.
+   - Validation rules enforced: `interval_s > 0`, `growth_window_s >= 3 * interval_s`, `retention_days >= 1`.
+   - `config_warnings()` returns warning when `db_path` is located under `disk_path` (resolved absolute paths), empty otherwise. Tested in `tests/config/test_collector_settings.py` (13 tests passing).
+3. **Collector Fakes (`backend/src/mendro/collector/fakes.py`)**:
+   - `FakeReader`: ordered sequence replay of `RawReading` or `ReadError`, raises `ReadError("script exhausted")` when depleted, tracks `prime_calls` and `read_calls`.
+   - `FakeFlags`: settable `incident` and `llm` boolean attributes.
+   - `InMemorySampleStore`: records samples in order, supports `fail_next` switch/counter raising `RuntimeError("store down")` for error isolation testing.
+   - `RecordingExporter`: records exports in order, supports `fail_next` switch/counter.
+   - `make_reading(**overrides)`: helper providing valid raw readings with test defaults. Tested in `tests/collector/test_fakes.py` (15 tests passing).
+4. **Architecture Contract & Tooling (`backend/pyproject.toml`, `Makefile`)**:
+   - Added `Collector independence` import-linter contract forbidding `mendro.collector` from importing verifier, planners, matcher, explain, api, notify, executor, storage, or evidence.
+   - Demonstrated contract enforcement via deliberate violation test (failed with `Collector independence BROKEN` and then cleanly reverted).
+   - Added `test_collector_has_no_dependencies_on_forbidden_mendro_layers` in `tests/test_arch.py`.
+   - Updated `backend/pyproject.toml` to enforce `strict = true` mypy checks on `mendro.collector.*`.
+   - Updated `Makefile` typecheck target to strictly verify `backend/src/mendro/collector/`.
+   - Total test suite: 70 passed in 0.30s. Total backend coverage 95%, with `src/mendro/collector/` at 100% line coverage.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit tests passed cleanly.
+
+#### What is Next
+- Prompt 3: `DiskGrowthTracker` and `RateCalculator` (pure logic, property tests with Hypothesis).
 
 ### T1 Starting State
 
