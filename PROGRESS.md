@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 2 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 3 (DiskGrowthTracker and RateCalculator).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 3 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 4 (OwnProcessSet).
 
 ## Build Order (Objectives)
 
@@ -56,6 +56,34 @@
 
 #### What is Next
 - Prompt 3: `DiskGrowthTracker` and `RateCalculator` (pure logic, property tests with Hypothesis).
+
+### Prompt 3 Summary: DiskGrowthTracker and RateCalculator
+
+#### What Was Built
+1. **`backend/src/mendro/collector/rates.py`** — two pure calculators, standard library only:
+   - `DiskGrowthTracker(window_s, min_points=3)`: sliding-window least-squares slope of disk usage over time, returned as %/min (signed). Evicts aged-out points, resets on clock discontinuity, guards against zero variance, non-finite inputs, and overflow.
+   - `RateCalculator()`: cumulative byte-counter → kbps throughput. Re-baselines on first call, counter reset, or time anomaly. Long gaps are honestly averaged (no artificial spike). Guards against overflow and negative rates.
+   - Named constants: `BITS_PER_BYTE`, `BITS_PER_KILOBIT`, `SECONDS_PER_MINUTE`.
+2. **`backend/tests/collector/test_rates.py`** — 36 tests (unit + Hypothesis property-based):
+   - Example-based: rising/flat/falling slope, window eviction, clock discontinuity, non-finite input rejection, reset, exact throughput, counter reset, long gap averaging, overflow guards.
+   - Property-based (4 tests, `derandomize=True`): linear ramp matches expected slope, result always finite, rate always finite and non-negative, time-shift invariance.
+
+#### Coverage
+- `rates.py`: **100% line coverage** (72 statements, 0 missed).
+- Three targeted edge-case tests hit the defensive branches (zero variance via subnormal timestamps, slope overflow to infinity, rate overflow to infinity).
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean.
+- `mypy --strict` on models + collector: 0 issues (9 files).
+- `mypy` on full backend: 0 issues (36 files).
+- `lint-imports`: 4 contracts kept, 0 broken (Verifier, Planner, Models, Collector independence).
+- `pytest`: 106 passed. Full backend coverage 96%.
+
+#### What Failed
+- Nothing. All gates passed cleanly.
+
+#### What is Next
+- Prompt 4: `OwnProcessSet`.
 
 ### T1 Starting State
 
