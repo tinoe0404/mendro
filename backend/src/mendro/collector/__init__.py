@@ -1,1 +1,1 @@
-"""Collector module."""
+"""System metric collector package for Mendro."""
