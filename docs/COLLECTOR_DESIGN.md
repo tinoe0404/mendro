@@ -132,7 +132,7 @@ Unchanged from T0: `timestamp`, `cpu_pct`, `ram_pct`, `disk_pct`, `disk_growth_p
 ## 7. Time, priming and gaps
 
 - Timestamps come only from the injected `Clock` (float POSIX seconds, Decision 0001).
-- `Collector.start()` primes the reader and the rate calculators. The first tick after priming stores nothing for rates it cannot compute yet: network and growth are 0.0 on the first stored sample, and the service discards the very first tick so no sample carries a priming artefact.
+- `Collector.warm_up()` primes the reader and seeds the rate calculators with one baseline read (whose data is discarded). After warm-up, the first real `collect()` returns a valid sample with network rate = 0.0 (first delta) and growth = 0.0 (fewer than 3 points). The service does not discard any ticks; warm-up handles all priming artefacts before the tick loop starts.
 - Gaps (failed ticks, a suspended machine) are visible as timestamp jumps. T2 must tolerate gaps when it builds windows. This is recorded as a note for T2.
 
 ## 8. Storage
