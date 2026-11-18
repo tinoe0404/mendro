@@ -84,13 +84,25 @@ class FakeFlags:
         return self.llm
 
 
-class InMemorySampleStore:
+class _FailOnDemand:
+    """Mixin providing configurable fail-on-demand behavior for test doubles."""
+
+    fail_next: int | bool
+
+    def _trigger_fail_if_active(self, error_message: str) -> None:
+        if self.fail_next:
+            if isinstance(self.fail_next, int) and not isinstance(self.fail_next, bool):
+                self.fail_next -= 1
+            raise RuntimeError(error_message)
+
+
+class InMemorySampleStore(_FailOnDemand):
     """In-memory sample store for testing persistence and failure isolation."""
 
     def __init__(self) -> None:
         """Initialize an empty in-memory store."""
         self.samples: list[Sample] = []
-        self.fail_next: int | bool = 0
+        self.fail_next = 0
 
     def add(self, sample: Sample) -> None:
         """Record sample or raise error if fail_next is set.
@@ -101,20 +113,17 @@ class InMemorySampleStore:
         Raises:
             RuntimeError: If fail_next is truthy.
         """
-        if self.fail_next:
-            if isinstance(self.fail_next, int) and not isinstance(self.fail_next, bool):
-                self.fail_next -= 1
-            raise RuntimeError("store down")
+        self._trigger_fail_if_active("store down")
         self.samples.append(sample)
 
 
-class RecordingExporter:
+class RecordingExporter(_FailOnDemand):
     """In-memory sample exporter for testing export and failure isolation."""
 
     def __init__(self) -> None:
         """Initialize an empty exporter."""
         self.samples: list[Sample] = []
-        self.fail_next: int | bool = 0
+        self.fail_next = 0
 
     def export(self, sample: Sample) -> None:
         """Record exported sample or raise error if fail_next is set.
@@ -125,8 +134,5 @@ class RecordingExporter:
         Raises:
             RuntimeError: If fail_next is truthy.
         """
-        if self.fail_next:
-            if isinstance(self.fail_next, int) and not isinstance(self.fail_next, bool):
-                self.fail_next -= 1
-            raise RuntimeError("store down")
+        self._trigger_fail_if_active("exporter down")
         self.samples.append(sample)

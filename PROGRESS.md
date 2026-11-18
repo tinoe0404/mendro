@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 4 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 5 (PsutilReader).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 4b (audit and clean) in progress. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 4b refactoring, then Prompt 5 (PsutilReader).
 
 ## Build Order (Objectives)
 
@@ -122,6 +122,30 @@
 
 #### What is Next
 - Prompt 5: `PsutilReader` (system metrics sampling with own-process subtraction).
+
+### T1 Standards Audit 1-4
+
+Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorSettings, and their tests) against the 10 engineering standards:
+
+| # | Standard | Findings | Classification | Action / Reasoning |
+|---|---|---|---|---|
+| 1 | DRY | `fakes.py` (L104-107, L128-131): duplicated `fail_next` decrement and error raise. `RecordingExporter` even copy-pasted `"store down"`. | **FIX NOW** | Extract reusable `_fail_on_demand` helper. |
+| 1 | DRY | `ports.py` (L24-38): `RawReading` repeats finite and [0, 100] bounds in both `Field` constraints and `@field_validator`. | **FIX NOW** | Consolidate to declarative Pydantic `Field(ge=0.0, le=100.0, allow_inf_nan=False)`. |
+| 1 | DRY | `own_processes.py` (L43-59): `OwnUsage` manually implements `_cpu_finite_non_negative` and `_int_non_negative`; `import math` executed inside method. | **FIX NOW** | Use declarative Pydantic `Field` bounds; move `import math` to module top. |
+| 1 | DRY | `test_own_processes.py`: `FakeProcess(pid=1...)`, `FakePsutil`, and `OwnProcessSet` setup repeated across 18 tests. | **FIX NOW** | Add a `make_test_process_set` helper in test file. |
+| 1 | DRY | `test_fakes.py` (L23): `_sample()` test helper local to file. | **LEAVE** | Local to one test file; cross-module extraction is premature (YAGNI). |
+| 2 | KISS / YAGNI | `rates.py` (L95, L155): extreme float underflow/overflow guards. | **LEAVE** | Protects against IEEE 754 division-by-subnormal anomalies required by spec. |
+| 2 | KISS / YAGNI | `ports.py` (L61-98): protocols defined ahead of prompts 5-8. | **LEAVE** | Explicit architectural contracts defined in Prompt 2. |
+| 3 | SOLID | `own_processes.py` (L135-219): `_refresh_and_measure` handles candidate iteration, deduplication, priming, measurement, and cache pruning in one block. | **FIX NOW** | Extract `_measure_candidate` helper to separate single process measurement from loop coordination (SRP). |
+| 3 | SOLID | Interfaces depend on abstractions (protocols), classes have clear single roles. | **No findings** | Compliant. |
+| 4 | Separation of concerns | Pure calculation separated from I/O; `psutil` confined strictly to `own_processes.py`. | **No findings** | Compliant. |
+| 5 | Clean architecture | Inward dependencies enforced by import-linter (4 contracts kept). | **No findings** | Compliant. |
+| 6 | Low coupling, high cohesion | `fakes.py` (L131): `RecordingExporter` raises error message `"store down"` copied from store. | **FIX NOW** | Change error message to `"exporter down"` and update test. |
+| 6 | Low coupling, high cohesion | `test_own_processes.py` accesses private `_children`, `_raise_on` on `FakeProcess`. | **LEAVE** | Scriptable test doubles intentionally expose setup handles for test control. |
+| 7 | Security by design | Read-only operations, no shell calls, inputs validated, no secrets, no bare except. | **No findings** | Compliant. |
+| 8 | Design patterns | Patterns (Fakes, Protocols, Sliding Window) solve real coupling without gratuitous complexity. | **No findings** | Compliant. |
+| 9 | Tests | Tests verify behavior not implementation; Hypothesis properties check invariants; no tests weakened. | **No findings** | Compliant. |
+| 10 | Refactoring | Refactor in small behavior-preserving steps with green checks between each. | **Action Plan** | Execute 4 atomic refactorings with `make check` verified between each. |
 
 ### T1 Starting State
 

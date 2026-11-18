@@ -164,7 +164,7 @@ class TestRecordingExporter:
         s2 = _sample(105.0)
 
         exporter.fail_next = 1
-        with pytest.raises(RuntimeError, match="store down"):
+        with pytest.raises(RuntimeError, match="exporter down"):
             exporter.export(s1)
 
         exporter.export(s2)
