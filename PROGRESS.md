@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Next Phase**: **T1 Collector** (Objective 1: Collect and detect). Plan to be written in a separate session.
-- **Docs reorder**: Build order updated to objective-based structure. Tagged `docs-reorder-done`.
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 1 of 10 (Planning & Gate). Branch: `phase-T1-collector`.
+- **Next Step**: Wait for developer approval of T1 plan, 10 decisions, and dependency installs.
 
 ## Build Order (Objectives)
 
@@ -12,13 +12,223 @@
 |---|---|---|---|
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
-| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Not started |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 in planning) |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** Objective 3 must start by 11 January 2027.
+
+---
+
+## Phase T1: Collector
+
+### T1 Starting State
+
+1. **T0 Completion Confirmation**:
+   - **Models**: `backend/src/mendro/models/core.py` implements all frozen Pydantic v2 models: `Sample`, `FixPlan`, `CheckResult`, `Decision`, `Approval`, `ActionSpec`, and `Policy`.
+   - **Enums**: `backend/src/mendro/models/enums.py` implements all enums: `Operation`, `FaultType`, `CheckStatus`, `Verdict`, `Risk`, `PlanSource`, `ReasonCode`.
+   - **Clock / FakeClock**: `backend/src/mendro/models/clock.py` implements `Clock` ABC, `SystemClock` (`time.time()`), and `FakeClock` (`now()`, `advance()`, `set()`).
+   - **Interfaces**: `backend/src/mendro/models/interfaces.py` defines `EvidenceSource`, `Planner`, and `Verifier`.
+   - **Policy Loader**: `backend/src/mendro/config/loader.py` reads `policy.yaml` into validated frozen `Policy` and `ActionSpec` instances.
+   - **FakeEvidence**: `backend/src/mendro/evidence/fake.py` provides dict-driven `FakeEvidence` conforming to `EvidenceSource` for deterministic tests.
+   - All T0 tests pass (19 tests, 93% line coverage), `mypy --strict` passes with 0 errors, and 3 architecture contracts are kept.
+
+2. **Sample Model Exact Fields** (`backend/src/mendro/models/core.py`):
+   ```python
+   class Sample(BaseModel):
+       model_config = ConfigDict(frozen=True)
+
+       timestamp: float
+       cpu_pct: float
+       ram_pct: float
+       disk_pct: float
+       disk_growth_pct_per_min: float
+       net_kbps: float
+       during_incident: bool
+       llm_running: bool
+   ```
+
+3. **Settings File Status and Contents** (`backend/src/mendro/config/settings.py`):
+   - The file exists (21 lines).
+   - Contents:
+     ```python
+     import os
+
+
+     class Settings:
+         def __init__(self) -> None:
+             self.env: str = os.getenv("MENDRO_ENV", "development")
+             self.sandbox_root: str | None = os.getenv("MENDRO_SANDBOX_ROOT", None)
+
+         def is_sandbox_configured(self) -> bool:
+             return bool(self.sandbox_root and self.sandbox_root.strip())
+
+         def assert_sandbox_configured(self) -> None:
+             if not self.is_sandbox_configured():
+                 msg = (
+                     "Sandbox root is not configured. "
+                     "Destructive actions refuse to run on un-sandboxed systems."
+                 )
+                 raise RuntimeError(msg)
+
+
+     settings = Settings()
+     ```
+   - Note: Currently lacks `CollectorSettings`, which will be added in Prompt 2.
+
+4. **Tooling & Config State**:
+   - **Makefile**: Defines targets `help`, `setup`, `lint`, `typecheck`, `arch`, `test`, `eval-mutations`, `detector-report`, `dashboard-build`, `check`, plus frontend targets (`frontend-install`, `frontend-dev`, `frontend-check`, `frontend-build`, `frontend-smoke`). Note: `collector-smoke` is not yet present; `typecheck` strictly checks `backend/src/mendro/models` and `backend/src/mendro/verifier`.
+   - **requirements.txt**: 60 pinned dependencies including `pydantic==2.14.3`, `psutil==7.2.2`, `APScheduler==3.11.3`, `hypothesis==6.170.15`, `import-linter==2.16`, `opentelemetry-api==1.45.2`. Missing: `opentelemetry-sdk`.
+   - **import-linter config** (`backend/pyproject.toml`): 3 contracts present: `Verifier independence`, `Planner independence from verifier`, and `Models independence`. Missing: `Collector independence` contract.
+
+5. **`make check` Honest Execution Report**:
+   - Running `make check` directly via the system `/usr/bin/make` fails at the macOS toolchain level with:
+     ```text
+     You have not agreed to the Xcode and Apple SDKs license. You must agree to the license below in order to use Xcode.
+     Press enter to display the license:
+     ```
+     This occurs because macOS routes `/usr/bin/make` through an Apple developer shim requiring license acceptance (`sudo xcodebuild -license accept`).
+   - Running the four underlying commands directly using `.venv` binaries:
+     - **lint** (`.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`): **PASSED** (all checks passed, 29 files already formatted).
+     - **typecheck** (`.venv/bin/mypy ...`): **PASSED** (0 issues in 7 strict source files, 0 issues in 29 total source files).
+     - **arch** (`cd backend && PYTHONPATH=src ../.venv/bin/lint-imports`): **PASSED** (3 contracts kept, 0 broken).
+     - **test** (`cd backend && ../.venv/bin/pytest --cov=src/mendro --cov-report=term-missing tests/`): **PASSED** (19 passed in 0.25s, 93% line coverage).
+   - Conclusion: All Python quality and test gates pass 100%. The Makefile failure is purely a host-level Xcode license prompt on `/usr/bin/make`.
+
+---
+
+### Section 15 Decisions Table
+
+| # | Decision | Recommended | Developer Approval |
+|---|---|---|---|
+| 1 | Sampling interval | 5 s | |
+| 2 | Growth window and method | 60 s, least-squares slope | |
+| 3 | Own processes | Agent tree only. Ollama handled by `llm_running`. | |
+| 4 | Flags | Injected via `FlagProvider`, `NullFlags` by default | |
+| 5 | Disk path | `/` on the Mac, sandbox mount in the VM, DB kept outside it | |
+| 6 | New dependencies | `opentelemetry-api` (already installed), `opentelemetry-sdk==1.45.2`. Nothing else. | |
+| 7 | Failed read | Store nothing, count the failure | |
+| 8 | `anomaly_score` column | Added now in SQLite table, nullable, used by T2 | |
+| 9 | Network own-traffic | Documented limit, not subtracted | |
+| 10 | Record as Decision 0006 | Yes (API reconciliation becomes 0007) | |
+
+---
+
+### T1 Implementation Plan (Prompts 1 – 10)
+
+#### P1: Plan and Gate (This Prompt)
+- **Files Created/Modified**: `PROGRESS.md`, `docs/decisions/0006-collector-design.md`.
+- **Tests**: None (planning only).
+- **Commands**: Branch checkout `git checkout -b phase-T1-collector`, state inspection commands, `make check` diagnostic runs.
+- **Gate**: Stop and wait for developer sign-off on plan, decisions, and required install commands.
+
+#### P2: Collector Ports, CollectorSettings, Fakes, Import-Linter Contract
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/ports.py`: `RawReading` (frozen), protocols `RawReader`, `FlagProvider`, `SampleStore`, `SampleExporter`, exception `ReadError`, and default `NullFlags`.
+  - Create `backend/src/mendro/collector/fakes.py`: `FakeReader`, `FakeFlags`, `InMemorySampleStore`, `RecordingExporter`.
+  - Modify `backend/src/mendro/config/settings.py`: Add `CollectorSettings` (`interval_s=5`, `growth_window_s=60`, `disk_path="/"`, `db_path=".local/mendro.db"`, `retention_days=14`, `own_process_names=[]`, `otel_enabled=True`) with validation.
+  - Modify `backend/pyproject.toml`: Add `Collector independence` import-linter contract (collector must not import verifier, planners, matcher, explain, api, notify, executor, storage); add `mendro.collector.*` to strict mypy overrides.
+- **Tests Written**:
+  - `backend/tests/test_collector_ports.py`: Unit tests for `RawReading` immutability, protocol compliance for fakes, `NullFlags` methods, `CollectorSettings` defaults and validation errors.
+  - `backend/tests/test_arch.py`: Extend to verify `Collector independence` contract.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && PYTHONPATH=src ../.venv/bin/lint-imports`
+  - `cd backend && ../.venv/bin/pytest tests/test_collector_ports.py tests/test_arch.py`
+
+#### P3: DiskGrowthTracker and RateCalculator (Pure Logic, Property Tests)
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/rates.py`: `RateCalculator` (converts cumulative byte counter deltas to kbps, handling resets and dt <= 0), `DiskGrowthTracker` (sliding deque of timestamp/disk_pct over `growth_window_s`, least-squares slope in %/min, returns 0.0 if < 3 points).
+- **Tests Written**:
+  - `backend/tests/test_rates.py`:
+    - Unit tests: `DiskGrowthTracker` flat line (0.0), positive ramp, decline, window eviction, < 3 points returning 0.0; `RateCalculator` normal delta, counter wrap/reset returning 0.0, zero/negative dt returning 0.0.
+    - Property tests (`hypothesis`): `RateCalculator` output is invariant non-negative float $\ge 0.0$; `DiskGrowthTracker` synthetic linear ramp slope matches input slope within numerical tolerance; timestamp jitter stability.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_rates.py`
+
+#### P4: OwnProcessSet
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/own_processes.py`: `OwnProcessSet` tracks current agent process and all recursive child processes plus configured `own_process_names`. Caches `psutil.Process` objects keyed by `(pid, create_time)` for baseline cpu tracking; handles `NoSuchProcess` and `AccessDenied` cleanly.
+- **Tests Written**:
+  - `backend/tests/test_own_processes.py`: Mocked `psutil` tests for process discovery, recursive child hierarchy traversal, named process matching, handling exited/zombie child processes (`NoSuchProcess`), permission errors (`AccessDenied`), and eviction of terminated pids from cache.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_own_processes.py`
+
+#### P5: PsutilReader
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/reader.py`: `PsutilReader` implementing `RawReader`. CPU subtraction: `(system_core_pct * ncpu - own_core_pct) / ncpu`, clamped to [0, 100]. RAM subtraction: `(used_bytes - own_rss_bytes) / total_bytes * 100`, clamped to [0, 100]. Disk percentage: `psutil.disk_usage(disk_path)` clamped [0, 100]. Network bytes: sum of sent+received across non-loopback NICs. Translates psutil exceptions to `ReadError`.
+- **Tests Written**:
+  - `backend/tests/test_reader.py`: Mocked `psutil` tests for CPU and RAM subtraction formulas, clamping when own process usage exceeds system usage, loopback exclusion, byte summation across multiple NICs, error translation to `ReadError`, and `prime()` execution.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_reader.py`
+
+#### P6: Collector Assembly
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/collector.py`: `Collector` assembling `RawReader`, `Clock`, `RateCalculator`, `DiskGrowthTracker`, and `FlagProvider`. Implements `collect() -> Sample`: coordinates reads, rate calculations, flags, clamps percentage bounds to [0.0, 100.0], rejects NaN/inf with `ReadError`, returns frozen `Sample`.
+  - Modify `backend/src/mendro/collector/__init__.py`: Export public collector classes and exceptions.
+- **Tests Written**:
+  - `backend/tests/test_collector.py`: Unit tests using `FakeReader`, `FakeClock`, `FakeFlags`. Verifies correct `Sample` assembly, timestamp alignment, clamping of boundary values, rejection of NaN/inf with `ReadError`, and flag propagation.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_collector.py`
+
+#### P7: SQLite Schema and SqliteSampleRepository
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/storage/schema.py`: Migration runner with `PRAGMA user_version`. Version 1 schema creates `metric_sample` table with nullable `anomaly_score REAL` and `idx_metric_sample_ts`.
+  - Create `backend/src/mendro/storage/sample_repository.py`: `SqliteSampleRepository` implementing `SampleStore` protocol. Methods: `add`, `add_many`, `latest`, `range`, `training_window` (excludes flagged samples), `count`, `prune`. WAL journal mode, `NORMAL` synchronous, thread-safe lock.
+  - Modify `backend/src/mendro/storage/__init__.py`: Export `SqliteSampleRepository`.
+- **Tests Written**:
+  - `backend/tests/test_storage.py`: SQLite tests in `:memory:` and temporary directory. Verifies schema migration, `Sample` round-trip insertion and retrieval, `latest(n)` ordering, `range` filtering, `training_window` exclusion of `during_incident` and `llm_running` samples, `prune` retention cleanup, and multithreaded concurrent write safety.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/storage`
+  - `cd backend && ../.venv/bin/pytest tests/test_storage.py`
+
+#### P8: OpenTelemetry Adapter
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/otel.py`: `OtelSampleExporter` implementing `SampleExporter`. Configures MeterProvider with in-memory reader; records gauge metrics for CPU, RAM, disk, network throughput, and `mendro.disk.growth`. Isolates exceptions; supports `otel_enabled=False` no-op mode.
+- **Tests Written**:
+  - `backend/tests/test_otel.py`: Verifies gauge recording upon `export(sample)`, validates metric values via in-memory SDK reader, confirms zero outbound network calls, tests error isolation when meter fails, and verifies no-op behavior when disabled.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_otel.py`
+
+#### P9: CollectorService (APScheduler)
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/service.py`: `CollectorService` managing recurring background jobs via APScheduler `BackgroundScheduler` (sampling job every `interval_s`, retention pruning job every 24h). Implements testable `tick()` method running collect $\rightarrow$ store $\rightarrow$ export with step isolation. Exposes `stats()` counter; logs single warning on 3 consecutive read failures. Clean `start()` and `stop()`.
+- **Tests Written**:
+  - `backend/tests/test_service.py`: Direct unit tests on `tick()`: reader failure increments counter and continues, storage failure does not halt export, export failure does not halt storage. Warning logging on 3 consecutive failures. Scheduler lifecycle start/stop tests.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_service.py`
+
+#### P10: Smoke CLI, Live Test, Makefile, Coverage, Close-Out
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/__main__.py`: CLI entry point (`python -m mendro.collector`) for standalone read-only sampling loop printing formatted tables to stdout.
+  - Create `backend/tests/test_live_collector.py`: Opt-in live test (`@pytest.mark.live`, skipped by default) running real psutil sampling and demonstrating own-process CPU exclusion with a spawned busy child process.
+  - Create `backend/tests/test_cli.py`: Unit tests for CLI flags (`--samples`, `--interval`, `--no-otel`, `--dry-run`).
+  - Modify `Makefile`: Add `collector-smoke` target; update `typecheck` target to include `backend/src/mendro/collector` and `backend/src/mendro/storage`.
+  - Modify `PROGRESS.md`: Record final test results, line coverage (>90% on collector and sample repository), smoke test output, and phase sign-off.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier backend/src/mendro/collector backend/src/mendro/storage`
+  - `cd backend && PYTHONPATH=src ../.venv/bin/lint-imports`
+  - `cd backend && ../.venv/bin/pytest --cov=src/mendro/collector --cov=src/mendro/storage/sample_repository --cov-report=term-missing tests/`
+  - `.venv/bin/python -m mendro.collector --samples 3 --dry-run`
+
+---
 
 ### Task 15 Summary: Polish and Handoff
 

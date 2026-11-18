@@ -1,0 +1,234 @@
+# Mendro Collector Design (Phase T1)
+
+Commit as `docs/COLLECTOR_DESIGN.md`. This is the detailed design for phase T1. `ENGINEERING.md` and `VM_FREE_TRACK.md` stay the source for principles and phase order. If a decision here changes, edit this file first, then the code, and record the reason in `docs/decisions/`.
+
+---
+
+## 1. Purpose and non-goals
+
+The collector turns the machine's raw counters into one frozen `Sample` every few seconds, stores it, and optionally exports it in OpenTelemetry form. It is the first link in the chain: every later layer (detector, matcher, verifier evidence for metrics) depends on its numbers being right.
+
+**It does:** sample, exclude Mendro's own load, compute rates, stamp time from the injected clock, store, export.
+**It does not:** score anomalies, decide incidents, decide whether the LLM is running, change anything on the machine, or make network calls. Read-only.
+
+## 2. Design principles specific to the collector
+
+| Principle | Consequence |
+|---|---|
+| Read-only | Only psutil reads. No writes outside the Mendro SQLite file. |
+| Never fabricate | If a read fails, no sample is stored for that tick. A gap is honest, a made-up number is not. |
+| Injected everything | Clock, reader, flags, store and exporter are passed in. Tests never touch real psutil, real time or a real database file. |
+| Ports and adapters | `RawReader`, `FlagProvider`, `SampleStore`, `SampleExporter` are small protocols. psutil, SQLite and OpenTelemetry are adapters behind them. |
+| Core stays clean | No OpenTelemetry type, no psutil type and no sqlite3 type appears in a signature outside its adapter. |
+| Flags are injected | The collector does not know about incidents or the LLM. It asks a `FlagProvider`. |
+| Failure isolation | Export failure never stops storage. Storage failure never stops sampling. One bad tick never kills the loop. |
+
+## 3. Data flow
+
+```
+ APScheduler tick (every interval_s)
+        |
+        v
+ CollectorService.tick()  --- catches and counts all errors
+        |
+        v
+ Collector.collect()
+   |-- RawReader.read()            -> RawReading   (psutil adapter, own processes excluded)
+   |-- Clock.now()                 -> timestamp    (POSIX float seconds, Decision 0001)
+   |-- RateCalculator              -> net_kbps     (counter delta over clock dt)
+   |-- DiskGrowthTracker           -> disk_growth_pct_per_min (slope over rolling window)
+   |-- FlagProvider                -> during_incident, llm_running
+   v
+ Sample (frozen)
+        |
+        +--> SampleStore.add(sample)      (SQLite, WAL)
+        +--> SampleExporter.export(sample) (OpenTelemetry adapter, optional)
+```
+
+## 4. Module layout
+
+```
+backend/src/mendro/
+  collector/
+    __init__.py
+    ports.py          # RawReading, RawReader, FlagProvider, SampleStore, SampleExporter (protocols)
+    rates.py          # RateCalculator (network), DiskGrowthTracker
+    own_processes.py  # OwnProcessSet
+    reader.py         # PsutilReader (adapter)
+    collector.py      # Collector (assembly)
+    otel.py           # OtelSampleExporter (adapter)
+    service.py        # CollectorService (APScheduler wiring, tick, retention job)
+    fakes.py          # FakeReader, FakeFlags, InMemorySampleStore, RecordingExporter
+    __main__.py       # smoke CLI: python -m mendro.collector
+  storage/
+    schema.py         # migrations keyed by PRAGMA user_version
+    sample_repository.py  # SqliteSampleRepository (implements SampleStore)
+  config/settings.py  # CollectorSettings added
+```
+
+Dependency rule: `collector` imports `models` only (plus `config.settings`). `storage` imports `models` only. `SqliteSampleRepository` satisfies the `SampleStore` protocol structurally, so `collector` never imports `storage`. `main.py` wires them. Add an `import-linter` contract: `collector` must not import `verifier`, `planners`, `matcher`, `explain`, `api`, `notify`, `executor`, or `storage`.
+
+## 5. Contracts
+
+### 5.1 `RawReading` (frozen, collector-internal)
+
+| Field | Meaning |
+|---|---|
+| `cpu_pct` | System CPU use minus own processes, 0 to 100 |
+| `ram_pct` | System memory use minus own processes' resident memory, 0 to 100 |
+| `disk_pct` | Used share of the monitored path's filesystem, 0 to 100 |
+| `net_bytes_total` | Cumulative sent plus received bytes on non-loopback interfaces |
+
+`RawReading` has no timestamp. Time comes from the `Clock` in `Collector`, so rates are deterministic in tests.
+
+### 5.2 Protocols
+
+```python
+class RawReader(Protocol):
+    def prime(self) -> None: ...          # first psutil cpu call returns a meaningless 0.0, so prime once
+    def read(self) -> RawReading: ...     # raises ReadError on failure
+
+class FlagProvider(Protocol):
+    def during_incident(self) -> bool: ...
+    def llm_running(self) -> bool: ...
+
+class SampleStore(Protocol):
+    def add(self, sample: Sample) -> None: ...
+
+class SampleExporter(Protocol):
+    def export(self, sample: Sample) -> None: ...
+```
+
+`NullFlags` (both false) is the default until the detector and planner exist. `ReadError` is a collector exception, never a psutil one.
+
+### 5.3 `Sample`
+
+Unchanged from T0: `timestamp`, `cpu_pct`, `ram_pct`, `disk_pct`, `disk_growth_pct_per_min`, `net_kbps`, `during_incident`, `llm_running`. Percentages are clamped to 0 to 100 and any NaN or infinity raises `ReadError` rather than being stored.
+
+## 6. Metric definitions (the part that must be exactly right)
+
+### 6.1 CPU
+`system_core_pct = psutil.cpu_percent(interval=None)` (0 to 100 across all cores). Total busy core-percent is `system_core_pct * ncpu`. Subtract the sum of own processes' `cpu_percent(interval=None)` (each 0 to `100*ncpu`), clamp at 0, divide by `ncpu`. Both measurements cover the same interval because both are non-blocking deltas since the previous tick.
+
+### 6.2 RAM
+`used = total - available` from `virtual_memory()`. Subtract the sum of own processes' RSS, clamp at 0, divide by `total`. Do not use psutil's `percent` field directly after subtraction, because the subtraction needs bytes.
+
+### 6.3 Disk
+`used / (used + free)` of `psutil.disk_usage(disk_path)` (the user-oriented figure, same as psutil's `percent`). `disk_path` comes from settings: `/` on the Mac, the 2 GB sandbox mount in the VM. The SQLite file must live outside the monitored path, otherwise Mendro's own writes appear in the disk reading. Settings validation warns if the DB path is under `disk_path`.
+
+### 6.4 Disk growth rate
+`DiskGrowthTracker` keeps a deque of `(timestamp, disk_pct)` within `growth_window_s` (default 60). The rate is the least-squares slope in percentage points per minute. Fewer than 3 points gives 0.0. The value is signed (a clear-up gives a negative number); the detector decides how to use it. A least-squares slope is used instead of last-minus-first because one noisy reading would otherwise swing the figure.
+
+### 6.5 Network
+`RateCalculator` turns the cumulative byte counter into kilobits per second: `delta_bytes * 8 / 1000 / delta_seconds`, where `delta_seconds` comes from the clock. A negative delta (counter reset, interface change) or a zero or negative `delta_seconds` gives 0.0 for that tick. Loopback is excluded so Mendro's dashboard traffic on localhost is not counted.
+
+### 6.6 Own-process exclusion
+`OwnProcessSet` defines "own" as the **agent process and all its recursive children**, plus any process whose name is in `own_process_names` (default empty). It caches `psutil.Process` objects keyed by `(pid, create_time)` so that `cpu_percent(interval=None)` has a baseline, refreshes the child list each tick, and ignores `NoSuchProcess` and `AccessDenied` for individual processes.
+
+**Decision (needs approval): Ollama is not in the default own set.** Its load is handled by the `llm_running` flag, which the detector and verifier already use to exclude those samples. Subtracting Ollama as well would hide the real machine state and double-handle the same effect. If you prefer to subtract it, add `ollama` to `own_process_names`.
+
+**Known limit:** psutil has no per-process network counters, so Mendro's own network traffic cannot be subtracted. Loopback exclusion covers the dashboard. Outbound alerts and relay calls are small, and the limit is stated in the report.
+
+## 7. Time, priming and gaps
+
+- Timestamps come only from the injected `Clock` (float POSIX seconds, Decision 0001).
+- `Collector.start()` primes the reader and the rate calculators. The first tick after priming stores nothing for rates it cannot compute yet: network and growth are 0.0 on the first stored sample, and the service discards the very first tick so no sample carries a priming artefact.
+- Gaps (failed ticks, a suspended machine) are visible as timestamp jumps. T2 must tolerate gaps when it builds windows. This is recorded as a note for T2.
+
+## 8. Storage
+
+SQLite via stdlib `sqlite3`, behind `SampleStore` and a richer `SqliteSampleRepository`.
+
+```sql
+CREATE TABLE metric_sample (
+  id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts                       REAL    NOT NULL,
+  cpu_pct                  REAL    NOT NULL,
+  ram_pct                  REAL    NOT NULL,
+  disk_pct                 REAL    NOT NULL,
+  disk_growth_pct_per_min  REAL    NOT NULL,
+  net_kbps                 REAL    NOT NULL,
+  during_incident          INTEGER NOT NULL CHECK (during_incident IN (0,1)),
+  llm_running              INTEGER NOT NULL CHECK (llm_running IN (0,1)),
+  anomaly_score            REAL             -- nullable, filled in by T2
+);
+CREATE INDEX idx_metric_sample_ts ON metric_sample(ts);
+```
+
+- `PRAGMA user_version` drives migrations. Version 1 creates the table. `anomaly_score` exists now so T2 needs no breaking change.
+- `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`. Parameterised queries only. One connection guarded by a lock (`check_same_thread=False`) because APScheduler runs jobs on worker threads.
+- Methods: `add`, `add_many`, `latest(n)`, `range(start, end)`, `training_window(since, exclude_flagged=True)` (excludes `during_incident` and `llm_running`), `count`, `prune(older_than)`.
+- Retention: `retention_days` (default 14), pruned by a periodic job. At 5 s that is about 17,000 rows a day, so size is not a concern.
+- This is the `METRIC_SAMPLE` entity from the Chapter 4 ERD, kept wide on purpose (controlled denormalisation, Table 4.3).
+
+## 9. OpenTelemetry adapter
+
+`OtelSampleExporter` implements `SampleExporter` and is the only module that imports `opentelemetry`. It records each `Sample` through gauge instruments using standard names where they exist (`system.cpu.utilization`, `system.memory.utilization`, `system.filesystem.utilization`, network throughput) and a custom `mendro.disk.growth`. It uses the SDK's in-memory reader so no network exporter exists, which keeps the "no network from the core" rule intact. Any exception inside it is caught, logged and counted, never raised. It can be disabled by setting `otel_enabled=false`.
+
+The proposal promises "in OpenTelemetry format", so this adapter is required, but it must stay thin and optional.
+
+## 10. Service wiring
+
+`CollectorService` owns an APScheduler `BackgroundScheduler` job (`max_instances=1`, `coalesce=True`, `misfire_grace_time` less than the interval) and a second job for retention pruning. `tick()` is a plain method that does collect, store, export with each step guarded, so tests call it directly and never need a scheduler. It exposes `stats()`: ticks, stored, read failures, store failures, export failures, last success time. Three consecutive read failures log a warning once (not every tick). `stop()` shuts down cleanly.
+
+## 11. Settings (`CollectorSettings`)
+
+| Setting | Default | Note |
+|---|---|---|
+| `interval_s` | 5 | Within the 3 to 5 s the proposal states |
+| `growth_window_s` | 60 | 12 points at 5 s |
+| `disk_path` | `/` | VM sets the sandbox mount |
+| `db_path` | `.local/mendro.db` | Must not be under `disk_path` when monitoring the sandbox |
+| `retention_days` | 14 | |
+| `own_process_names` | `[]` | See 6.6 |
+| `otel_enabled` | `true` | |
+
+Values are validated (interval greater than 0, window at least 3 intervals, retention at least 1). No magic numbers in code (ENGINEERING section 11).
+
+## 12. Platform notes
+
+- Built and smoke-tested on macOS. Re-verified on Linux in V2 (the phase table already says so).
+- macOS APFS containers share free space across volumes, so disk percentages on the Mac are indicative only. They are not used for any evaluation result.
+- `available` memory has slightly different meaning on macOS and Linux. The formula is the same, and V2 checks that Linux numbers match `free -m`.
+
+## 13. Test plan
+
+| Level | What |
+|---|---|
+| Unit | `DiskGrowthTracker` (ramp, flat, decline, window eviction, under 3 points), `RateCalculator` (normal, reset, zero dt), `Collector` with `FakeReader` + `FakeClock` + `FakeFlags` |
+| Property (hypothesis) | Growth slope of a linear ramp equals the ramp rate. Clamped outputs are always in 0 to 100. Network rate never negative. |
+| Adapter | `OwnProcessSet` and `PsutilReader` with a fake psutil module (monkeypatched): `AccessDenied`, `NoSuchProcess`, subtraction going below zero, child processes appearing and disappearing |
+| Storage | `tmp_path` and `:memory:` databases: round trip, migration, `training_window` exclusion, prune, concurrent `add` from threads |
+| Service | `tick()` with failing reader, failing store, failing exporter: each failure counted, loop continues, other steps still run |
+| Architecture | `import-linter` contract for the collector |
+| Live (opt-in) | One `@pytest.mark.live` test and the smoke CLI read real psutil, read-only. Skipped by default. |
+
+Coverage target: at least 90% on `collector/` and `storage/sample_repository.py`. `mypy --strict` on `collector/`.
+
+## 14. Acceptance (from the phase table)
+
+1. `make check` passes (lint, typecheck, arch, tests).
+2. `make collector-smoke` prints N real samples on the Mac, read-only, and writes nothing except an optional temp DB under `.local/`.
+3. Own-process exclusion is demonstrated: a test busy loop in a child process inflates CPU in the raw system figure but not in the stored sample.
+4. `PROGRESS.md` updated, work committed on `phase-T1-collector`, tagged `T1-done` only after the developer signs off.
+
+## 15. Decisions that need approval at the T1 gate
+
+| # | Decision | Recommended |
+|---|---|---|
+| 1 | Sampling interval | 5 s |
+| 2 | Growth window and method | 60 s, least-squares slope |
+| 3 | Own processes | Agent tree only. Ollama handled by `llm_running`. |
+| 4 | Flags | Injected via `FlagProvider`, `NullFlags` by default |
+| 5 | Disk path | `/` on the Mac, sandbox mount in the VM, DB kept outside it |
+| 6 | New dependencies | `opentelemetry-api`, `opentelemetry-sdk` (pinned). Nothing else. |
+| 7 | Failed read | Store nothing, count the failure |
+| 8 | `anomaly_score` column | Added now, nullable, used by T2 |
+| 9 | Network own-traffic | Documented limit, not subtracted |
+| 10 | Record as Decision 0006 | Yes (the API reconciliation becomes 0007) |
+
+## 16. Notes carried forward
+
+- **T2:** must tolerate timestamp gaps, and must read `training_window()` rather than raw rows.
+- **V2:** re-verify CPU, RAM, disk and network against `top`, `free` and `df` on Linux, with the sandbox as `disk_path`.
+- **V6:** `main.py` supplies real `FlagProvider` objects from the incident manager and LLM planner.
