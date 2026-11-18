@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 3 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 4 (OwnProcessSet).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 4 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 5 (PsutilReader).
 
 ## Build Order (Objectives)
 
@@ -84,6 +84,44 @@
 
 #### What is Next
 - Prompt 4: `OwnProcessSet`.
+
+### Prompt 4 Summary: OwnProcessSet
+
+#### What Was Built
+1. **`backend/src/mendro/collector/own_processes.py`** — Own-process discovery and measurement for self-exclusion:
+   - `OwnUsage`: frozen Pydantic model (`cpu_core_pct`, `rss_bytes`, `process_count`, `failed_count`), strictly validated finite and non-negative.
+   - `OwnProcessSet`: discovers root agent process, all recursive children, and optional case-insensitive name-matches (`own_process_names`). Process identity cached by `(pid, create_time)` against PID reuse.
+   - Priming: newly discovered processes prime baseline on tick 1 (0.0 CPU, but RSS counts immediately). `prime()` method establishes baselines in advance.
+   - Error handling: `NoSuchProcess` / `ZombieProcess` silently pruned from cache without failing count; `AccessDenied` / `Error` counted in `failed_count` and preserves cache. Unmeasurable root returns safe zeros.
+   - Documented known limit: shared memory pages between parent and child can slightly overstate summed RSS; reader clamps final subtracted result at 0.
+2. **`backend/tests/collector/fake_psutil.py`** — Scriptable fake psutil double:
+   - Implements `FakeProcess`, `FakePsutil`, mirrors `Error`, `NoSuchProcess`, `ZombieProcess`, `AccessDenied`, and records whether `process_iter` was invoked.
+3. **`backend/tests/collector/test_own_processes.py`** — 42 tests total (40 automated unit/property + 2 opt-in live tests):
+   - Example tests: root only, recursive children, late-appearing child, child exit, name matching, empty name skips `process_iter`, deduplication (child + name match), priming, PID reuse with different `create_time`, `AccessDenied`, `NoSuchProcess`, cache hygiene.
+   - Property test (Hypothesis `derandomize=True, deadline=None`): arbitrary process trees with random CPU and RSS correctly sum across distinct measurable processes.
+   - Opt-in live tests (`@pytest.mark.live`): verified with real psutil on macOS (current process measurement and real child process spawning/termination with hard timeout).
+4. **Tooling & Marker**:
+   - `backend/pyproject.toml`: registered `live` marker, configured `addopts = "-ra -q --strict-markers -m 'not live'"` so standard test runs exclude live tests.
+   - `Makefile`: added `test-live` target running `cd backend && ../$(PYTEST) -m live -v tests/`.
+
+#### Coverage
+- `own_processes.py`: **100% line coverage** (133 statements, 0 missed).
+- `rates.py`: **100% line coverage** (72 statements, 0 missed).
+- Total backend coverage: **97%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (40 files).
+- `mypy --strict` on models + collector + verifier: 0 issues (12 files).
+- `mypy` on full backend (src + tests): 0 issues (40 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- Standard test run: 146 passed, 2 deselected in 1.22s.
+- Live test run (`make test-live` recipe): 2 passed, 146 deselected in 0.75s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly. (System `/usr/bin/make` hit Xcode license prompt; recipes run cleanly via `.venv` binaries).
+
+#### What is Next
+- Prompt 5: `PsutilReader` (system metrics sampling with own-process subtraction).
 
 ### T1 Starting State
 
