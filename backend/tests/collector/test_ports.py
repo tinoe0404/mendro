@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from mendro.collector.ports import (
+    ExportError,
     FlagProvider,
     NullFlags,
     RawReading,
@@ -11,11 +12,21 @@ from mendro.collector.ports import (
 )
 
 
-class TestReadError:
-    def test_is_subclass_of_exception(self) -> None:
+class TestErrors:
+    def test_read_error_is_subclass_of_exception(self) -> None:
         assert issubclass(ReadError, Exception)
         err = ReadError("device unreadable")
         assert str(err) == "device unreadable"
+
+    def test_export_error_is_subclass_of_exception(self) -> None:
+        assert issubclass(ExportError, Exception)
+        err = ExportError("export failed")
+        assert str(err) == "export failed"
+
+    def test_export_error_is_distinct_from_read_error(self) -> None:
+        assert ExportError is not ReadError
+        assert not issubclass(ExportError, ReadError)
+        assert not issubclass(ReadError, ExportError)
 
 
 class TestRawReading:

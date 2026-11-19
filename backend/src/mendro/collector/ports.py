@@ -11,6 +11,10 @@ class ReadError(Exception):
     """Exception raised when reading raw system metrics fails."""
 
 
+class ExportError(Exception):
+    """Exception raised when exporting metric samples fails."""
+
+
 class RawReading(BaseModel):
     """Frozen raw reading of system metrics before rate calculation.
 
