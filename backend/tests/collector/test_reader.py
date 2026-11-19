@@ -6,6 +6,7 @@ import math
 import subprocess
 import sys
 import time
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -444,6 +445,59 @@ class TestLivePsutilReader:
             reader.read()
             assert reader.last_own_usage is not None
             assert reader.last_own_usage.cpu_core_pct > 50.0
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+
+    def test_live_own_load_exclusion_acceptance(self) -> None:
+        """Section 14 item 3: Child busy loop inflates raw system CPU but not stored reading."""
+        import psutil
+
+        class _PsutilCpuProxy:
+            """Delegates all attributes to psutil while recording system cpu_percent calls."""
+
+            def __init__(self, target: Any) -> None:
+                self._target = target
+                self.recorded_cpu_percent: list[float] = []
+
+            def cpu_percent(self, *args: Any, **kwargs: Any) -> float:
+                val = float(self._target.cpu_percent(*args, **kwargs))
+                self.recorded_cpu_percent.append(val)
+                return val
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self._target, name)
+
+        proxy = _PsutilCpuProxy(psutil)
+        ops = OwnProcessSet(psutil_module=proxy)
+        reader = PsutilReader(disk_path="/", own=ops, psutil_module=proxy)
+
+        proc = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        try:
+            reader.prime()
+            time.sleep(1.0)
+            reading = reader.read()
+
+            assert reader.last_own_usage is not None
+            own = reader.last_own_usage
+            assert own.cpu_core_pct > 50.0
+
+            assert len(proxy.recorded_cpu_percent) >= 2
+            recorded_system_pct = proxy.recorded_cpu_percent[-1]
+            ncpu = psutil.cpu_count(logical=True)
+            assert ncpu is not None and ncpu >= 1
+
+            expected_raw = (recorded_system_pct * ncpu - own.cpu_core_pct) / ncpu
+            expected_clamped = max(0.0, min(100.0, expected_raw))
+            assert abs(reading.cpu_pct - expected_clamped) < 1e-6
+
+            if expected_clamped > 0.0:
+                assert reading.cpu_pct < recorded_system_pct
+                assert abs(recorded_system_pct - reading.cpu_pct - (own.cpu_core_pct / ncpu)) < 1e-6
         finally:
             proc.terminate()
             try:
