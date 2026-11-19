@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 7 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 8 (OpenTelemetry adapter; requires developer install approval for opentelemetry-api and opentelemetry-sdk).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 8 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 9 (CollectorService: APScheduler background scheduling and failure isolation).
 
 ## Build Order (Objectives)
 
@@ -318,6 +318,65 @@ Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorS
 
 #### What is Next
 - Prompt 8: OpenTelemetry adapter (`OtelSampleExporter`). Requires developer approval to install `opentelemetry-api` and `opentelemetry-sdk`.
+
+### Prompt 8 Summary: OpenTelemetry Adapter (OtelSampleExporter)
+
+#### What Was Built
+1. **Dependency Pinning (`backend/requirements.txt`)**:
+   - Pinned exact versions installed with one-line comments:
+     `opentelemetry-api==1.45.2` (metrics instrumentation API)
+     `opentelemetry-sdk==1.45.2` (in-memory MeterProvider and reader)
+     `opentelemetry-semantic-conventions==0.66b2` (SDK dependency)
+   - Committed in `0ee439d`: `deps: pin opentelemetry`.
+2. **Ports Exception (`backend/src/mendro/collector/ports.py`)**:
+   - Added `ExportError(Exception)` as the sole exception type raised by exporters.
+   - Tested in `backend/tests/collector/test_ports.py` confirming `ExportError` is distinct from `ReadError`.
+   - Committed in `3e69029`: `collector: add ExportError`.
+3. **OpenTelemetry Sample Exporter (`backend/src/mendro/collector/otel.py`)**:
+   - `MetricSpec` frozen dataclass and `METRIC_SPECS` module-level specification table defining the five synchronous gauges:
+     - `system.cpu.utilization` (unit `"1"`): `cpu_pct / 100.0`
+     - `system.memory.utilization` (unit `"1"`): `ram_pct / 100.0`
+     - `system.filesystem.utilization` (unit `"1"`): `disk_pct / 100.0`
+     - `mendro.disk.growth` (unit `"%/min"`): `disk_growth_pct_per_min` (signed)
+     - `mendro.network.throughput` (unit `"kbit/s"`): `net_kbps`
+   - Zero copy-paste per-metric code: `export()` loops over `METRIC_SPECS`.
+   - Flags (`during_incident`, `llm_running`) are deliberately not exported (YAGNI). Sample timestamp is stamped by SDK recording time (documented in class docstring).
+   - `OtelSampleExporter`:
+     - Creates its own isolated `MeterProvider` with `InMemoryMetricReader` and `Resource.create({"service.name": service_name})`.
+     - Never calls global setters (`metrics.set_meter_provider`) and never touches global state.
+     - Never touches the network; contains no network exporter imports.
+     - `export(sample: Sample) -> None`: records all five gauges; wraps OpenTelemetry errors in `ExportError`.
+     - `latest_values() -> dict[str, float]`: collects latest values from in-memory reader as plain `{metric_name: value}` with no OpenTelemetry types in public signatures. Returns `{}` before first export.
+     - `close() -> None`: shuts down provider idempotently; `export()` and `latest_values()` raise `ExportError` after close. Supports `__enter__`/`__exit__` context management.
+4. **Architecture Contracts (`backend/pyproject.toml`)**:
+   - Added `OpenTelemetry isolation` contract (`include_external_packages = true`): forbids any mendro module from importing `opentelemetry`, with `ignore_imports = ["mendro.collector.otel -> opentelemetry"]`.
+   - Added `Psutil isolation` contract (`include_external_packages = true`): forbids any mendro module from importing `psutil`, with `ignore_imports = ["mendro.collector.own_processes -> psutil", "mendro.collector.reader -> psutil"]`.
+   - Total contracts: 7 kept, 0 broken.
+   - Demonstrated contract enforcement: temporarily adding `import opentelemetry` to `collector/collector.py` caused `lint-imports` to fail with `OpenTelemetry isolation BROKEN: mendro.collector.collector -> opentelemetry (l.11)`, then cleanly reverted.
+5. **Documentation (`docs/COLLECTOR_DESIGN.md`)**:
+   - Updated Section 9 to specify that the adapter raises `ExportError` while the service guards and counts failures, instances maintain no global state, documents the five gauges with units, and notes unexported flags and timestamps.
+6. **Tests (`backend/tests/collector/test_otel.py`)**:
+   - 16 tests covering protocol satisfaction, empty dictionary before export, exact values and units, latest-wins on consecutive exports, instance isolation, untouched global meter provider, single in-memory reader, clean subprocess verifying zero network exporters imported, idempotent close, `ExportError` after close, context manager exit handling, error translation on gauge failure, error translation on reader/shutdown failure, and Hypothesis property tests (`derandomize=True, deadline=None`).
+
+#### Coverage
+- `src/mendro/collector/otel.py`: **100% line coverage** (67 statements, 0 missed).
+- All collector modules maintain **100% line coverage** (`collector.py`, `fakes.py`, `otel.py`, `own_processes.py`, `ports.py`, `rates.py`, `reader.py`).
+- All storage modules maintain **100% line coverage** (`sample_repository.py`, `schema.py`, `__init__.py`).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (51 files).
+- `mypy --strict` on collector + models + verifier + storage: 0 issues (18 files).
+- `mypy` on full backend (src + tests): 0 issues (51 files).
+- `lint-imports`: 7 contracts kept, 0 broken.
+- Standard test run: 258 passed, 5 deselected in 2.21s.
+- Live test run (`make test-live` recipe): 5 passed in 4.93s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 9: `CollectorService` (APScheduler background loop, `tick()` method with error isolation, failure counters, and retention pruning job).
 
 ### T1 Starting State
 

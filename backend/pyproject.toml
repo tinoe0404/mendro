@@ -66,6 +66,7 @@ markers = [
 
 [tool.importlinter]
 root_package = "mendro"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Verifier independence"
@@ -135,5 +136,24 @@ forbidden_modules = [
     "mendro.executor",
     "mendro.evidence",
     "mendro.config",
+]
+
+[[tool.importlinter.contracts]]
+name = "OpenTelemetry isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["opentelemetry"]
+ignore_imports = [
+    "mendro.collector.otel -> opentelemetry",
+]
+
+[[tool.importlinter.contracts]]
+name = "Psutil isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["psutil"]
+ignore_imports = [
+    "mendro.collector.own_processes -> psutil",
+    "mendro.collector.reader -> psutil",
 ]
 

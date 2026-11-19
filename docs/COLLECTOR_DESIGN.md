@@ -168,7 +168,18 @@ CREATE INDEX idx_metric_sample_ts ON metric_sample(ts);
 
 ## 9. OpenTelemetry adapter
 
-`OtelSampleExporter` implements `SampleExporter` and is the only module that imports `opentelemetry`. It records each `Sample` through gauge instruments using standard names where they exist (`system.cpu.utilization`, `system.memory.utilization`, `system.filesystem.utilization`, network throughput) and a custom `mendro.disk.growth`. It uses the SDK's in-memory reader so no network exporter exists, which keeps the "no network from the core" rule intact. Any exception inside it is caught, logged and counted, never raised. It can be disabled by setting `otel_enabled=false`.
+`OtelSampleExporter` implements `SampleExporter` and is the only module that imports `opentelemetry`. It records each `Sample` through five synchronous gauge instruments using an isolated `MeterProvider` with a single in-memory metric reader (`InMemoryMetricReader`). No global OpenTelemetry state is read, set or mutated, so instances remain isolated. No network exporter exists, keeping the "no network from the core" rule intact.
+
+The five gauge metrics, their units and mapping:
+- `system.cpu.utilization` (unit `"1"`): `cpu_pct / 100.0`
+- `system.memory.utilization` (unit `"1"`): `ram_pct / 100.0`
+- `system.filesystem.utilization` (unit `"1"`): `disk_pct / 100.0`
+- `mendro.disk.growth` (unit `"%/min"`): `disk_growth_pct_per_min` (signed)
+- `mendro.network.throughput` (unit `"kbit/s"`): `net_kbps`
+
+Operational flags (`during_incident`, `llm_running`) are deliberately not exported (YAGNI). The Sample `timestamp` is not passed to OpenTelemetry (the SDK stamps its own recording time).
+
+Any error from OpenTelemetry raises `ExportError`. The adapter performs no logging and keeps no failure counters: `CollectorService` guards the export step and counts failures. It can be disabled by setting `otel_enabled=false`.
 
 The proposal promises "in OpenTelemetry format", so this adapter is required, but it must stay thin and optional.
 

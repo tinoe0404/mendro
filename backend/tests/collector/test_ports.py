@@ -24,7 +24,6 @@ class TestErrors:
         assert str(err) == "export failed"
 
     def test_export_error_is_distinct_from_read_error(self) -> None:
-        assert ExportError is not ReadError
         assert not issubclass(ExportError, ReadError)
         assert not issubclass(ReadError, ExportError)
 
