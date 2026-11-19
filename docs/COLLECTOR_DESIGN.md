@@ -232,10 +232,10 @@ Coverage target: at least 90% on `collector/` and `storage/sample_repository.py`
 
 ## 14. Acceptance (from the phase table)
 
-1. `make check` passes (lint, typecheck, arch, tests).
-2. `make collector-smoke` prints N real samples on the Mac, read-only, and writes nothing except an optional temp DB under `.local/`.
-3. Own-process exclusion is demonstrated: a test busy loop in a child process inflates CPU in the raw system figure but not in the stored sample.
-4. `PROGRESS.md` updated, work committed on `phase-T1-collector`, tagged `T1-done` only after the developer signs off.
+1. [x] `make check` passes (lint, typecheck, arch, tests).
+2. [x] `make collector-smoke` prints N real samples on the Mac, read-only, and writes nothing except an optional temp DB under `.local/`.
+3. [x] Own-process exclusion is demonstrated: a test busy loop in a child process inflates CPU in the raw system figure but not in the stored sample.
+4. [x] `PROGRESS.md` updated, work committed on `phase-T1-collector`, tagged `T1-done` only after the developer signs off.
 
 ## 15. Decisions that need approval at the T1 gate
 
@@ -257,3 +257,15 @@ Coverage target: at least 90% on `collector/` and `storage/sample_repository.py`
 - **T2:** must tolerate timestamp gaps, and must read `training_window()` rather than raw rows.
 - **V2:** re-verify CPU, RAM, disk and network against `top`, `free` and `df` on Linux, with the sandbox as `disk_path`.
 - **V6:** `main.py` supplies real `FlagProvider` objects from the incident manager and LLM planner.
+
+## 17. As built (deviations from original design)
+
+| Change | Prompt | Description | Reason |
+|---|---|---|---|
+| Warm-up in Collector | Prompt 6 | `Collector.warm_up()` owns priming and baseline seeding; service does not discard ticks. | Encapsulates priming artefacts inside collector, making collection and rates deterministic. |
+| Nullable `anomaly_score` column | Prompt 7 | `anomaly_score REAL` included in migration 1 but unpopulated. | Avoids breaking schema changes when T2 arrives. |
+| Dedicated `ExportError` | Prompt 8 | Added `ExportError` to `ports.py`; metrics defined in module table `METRIC_SPECS`. | Clean adapter boundary; prevents leaky third-party OTel exceptions into core. |
+| Lazy warm-up in service | Prompt 9 | First tick warms up (returns `None`); subsequent ticks collect normally. | Idempotent service restart and clean tick loop without pre-start failures crashing daemon. |
+| `SamplePruner` protocol | Prompt 9 | Defined `SamplePruner` protocol in `ports.py`; `SqliteSampleRepository` implements it. | Interface segregation: collector service does not depend on full repository interface for retention. |
+| `ExitStack` in `main.py` | Prompt 9 | `build_collector_service` accepts `ExitStack` to manage resource lifetimes. | Explicit, deterministic cleanup of SQLite connections and OTel providers. |
+| Smoke CLI strictly read-only | Prompt 10 | `python -m mendro.collector` prints to stdout and touches zero files or databases. | Ensures smoke test cannot pollute disk or create unwanted artifacts. |

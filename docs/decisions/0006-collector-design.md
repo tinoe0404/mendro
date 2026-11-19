@@ -58,10 +58,40 @@ Section 15 of `docs/COLLECTOR_DESIGN.md` outlines ten architectural and operatio
 - **Decision:** This decision is recorded as Decision 0006. The upcoming API reconciliation decision (between frontend OpenAPI schema and backend FastAPI routes) is designated Decision 0007.
 - **Why:** Maintains chronological continuity and prevents numbering collisions across tracks.
 
+### 11. Warm-Up Owned by Collector (`Collector.warm_up()`)
+- **Decision:** Priming hardware counters and seeding rate baselines is owned by `Collector.warm_up()`, and executed lazily on the first tick of `CollectorService`.
+- **Why:** Keeps priming and delta math encapsulated within the domain collector rather than leaking rate calculator baselines into the scheduling service. Lazy invocation ensures the service loop starts without pre-tick priming failures crashing initialization.
+- **Alternatives considered:** Service discarding the first N ticks (leaks rate math into scheduler); synchronous priming in `__init__` (fails if sensors momentarily unavailable at creation time).
+
+### 12. ExportError and Centralized Failure Isolation Boundary
+- **Decision:** `ExportError` in `ports.py` is the only exception raised by exporters. `CollectorService._guarded()` serves as the single exception boundary catching `Exception` (never `BaseException`) for collect, store, export, and prune steps.
+- **Why:** Guarantees failure isolation (e.g. store failure does not stop export, export failure does not block store or update `last_success_at`) while preventing repeated try/except boilerplate.
+- **Alternatives considered:** Separate exception handling in each method (duplicates error counters and logging rules).
+
+### 13. Segregated Retention Pruning Protocol (`SamplePruner`)
+- **Decision:** Introduced `@runtime_checkable class SamplePruner(Protocol)` with `prune(older_than: float) -> int` in `collector.ports`.
+- **Why:** Follows the Interface Segregation Principle: `CollectorService` only needs pruning capability from storage, not the full querying repository interface.
+- **Alternatives considered:** Making `CollectorService` depend directly on `SqliteSampleRepository` (violates architecture boundary forbidding collector from importing storage).
+
+### 14. Dedicated Retention Pruning Cadence (`prune_interval_s`)
+- **Decision:** Added `prune_interval_s: float = 3600.0` (1 hour) and `@property retention_s -> float` to `CollectorSettings`.
+- **Why:** Decouples high-frequency telemetry collection (every 5s) from heavy retention deletion queries on SQLite, running deletions once at service start and hourly thereafter.
+- **Alternatives considered:** Running `DELETE FROM metric_sample` on every tick (unnecessary SQLite WAL churn and I/O lock contention).
+
+### 15. Composition Root Lifetime Management via `ExitStack`
+- **Decision:** `build_collector_service(settings, stack, clock=None, flags=None)` in `backend/src/mendro/main.py` wires concrete implementations and registers cleanups on a passed `contextlib.ExitStack`.
+- **Why:** Ensures all stateful resources (`SqliteSampleRepository` connection lock, `OtelSampleExporter` in-memory meter provider) are closed deterministically when the application context exits, without global singletons.
+- **Alternatives considered:** Service owning resource instantiation directly (violates dependency inversion and imports concrete storage/otel into collector).
+
+### 16. Smoke CLI Purely Read-Only (No `--store` Flag)
+- **Decision:** The smoke CLI (`python -m mendro.collector`) writes formatted telemetry rows exclusively to stdout and contains no `--store` or database persistence options.
+- **Why:** Adheres strictly to the read-only core principle: running a diagnostic smoke test on a live system must leave zero disk artifacts, temp databases, or schema traces behind.
+- **Alternatives considered:** Adding a `--store` flag to write temporary SQLite files (unnecessary complexity, risks leaving abandoned database files in production or sandbox environments).
+
 ---
 
 ## Consequences
 - The collector architecture remains strictly read-only, deterministic, and modular.
 - Zero network calls are made by the core collector.
 - OpenTelemetry integration is fully self-contained using an in-memory SDK reader.
-- `SqliteSampleRepository` structurally implements `SampleStore` so `collector` never imports `storage`.
+- `SqliteSampleRepository` structurally implements `SampleStore` and `SamplePruner` so `collector` never imports `storage`.

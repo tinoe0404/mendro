@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 9 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 10 (Smoke CLI and phase T1 close-out).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 10 of 10 complete. T1 complete, awaiting developer sign-off. Branch: `phase-T1-collector`.
+- **Next Step**: Awaiting developer sign-off for Phase T1; Objective 1 continues with T2 Detector (or VM Track V0/V1/V2).
 
 ## Build Order (Objectives)
 
@@ -429,6 +429,148 @@ Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorS
 
 #### What is Next
 - Prompt 10: Smoke CLI (`backend/src/mendro/collector/__main__.py`) and phase T1 close-out.
+
+### Prompt 10 Summary: Smoke CLI and Phase T1 Close-Out
+
+#### What Was Built
+1. **Smoke Test CLI (`backend/src/mendro/collector/__main__.py`)**:
+   - Implemented `main(argv=None, *, out=sys.stdout, clock=None, sleep=time.sleep, psutil_module=psutil) -> int`. Fully injectable for testing without real I/O, clocks, or processes.
+   - Command-line arguments via `argparse`:
+     - `--count`: integer >= 1 (default 10). Invalid values exit with code 2.
+     - `--interval`: float > 0 (default `CollectorSettings().interval_s`). Invalid values exit with code 2.
+     - `--disk-path`: path string (default `CollectorSettings().disk_path`).
+     - Defaults dynamically sourced from `CollectorSettings`, never duplicated as literals.
+   - Fixed-width formatted output via pure function `format_row(sample, own_usage)` and module constant `HEADER`:
+     - Columns: `TIME` (local HH:MM:SS), `CPU %`, `RAM %`, `DISK %`, `GROWTH %/MIN`, `NET KBIT/S`, `OWN PROCS`, `OWN CPU %`.
+     - Floats formatted to one decimal place; own usage pulled from `reader.last_own_usage`.
+   - Error handling:
+     - `ReadError` during `warm_up()` prints `warm-up failed: <msg>` to `out` and returns 1.
+     - `ReadError` during collection prints `read failed: <msg>` for that row and continues the loop.
+     - Returns 0 if >= 1 sample printed, 1 if all failed.
+     - `KeyboardInterrupt` prints `stopped` to `out` and returns 130 without traceback.
+   - Strictly read-only: writes zero files, no database, opens no network connections.
+   - Executable module entrypoint: `if __name__ == "__main__": raise SystemExit(main())`.
+2. **Makefile Integration (`Makefile`)**:
+   - Added `collector-smoke` target: `cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.collector --count 10 --interval 2`. Added to `.PHONY` and `help`.
+3. **Live Acceptance Test (`backend/tests/collector/test_reader.py`)**:
+   - Added `test_live_own_load_exclusion_acceptance` (design section 14, item 3):
+     - Uses `_PsutilCpuProxy` to record real system `cpu_percent` values during `read()`.
+     - Spawns a CPU busy-loop child process (`while True: pass`).
+     - Asserts `reader.last_own_usage.cpu_core_pct > 50.0` (child counted as own process).
+     - Asserts returned `cpu_pct` strictly equals `clamp((recorded_system_pct * ncpu - own.cpu_core_pct) / ncpu, 0, 100)` within 1e-6.
+     - Asserts that unless clamped at 0, returned `cpu_pct` is lower than raw system figure by `own.cpu_core_pct / ncpu`.
+     - Process cleanup guarded with timeout limit ensuring zero orphan processes remain.
+4. **Unit & Integration Tests (`backend/tests/collector/test_main_cli.py`)**:
+   - 15 tests covering `format_row` with/without own usage, `main` 3-count success, defaults matching `CollectorSettings`, warm-up failure returning 1, mid-run ReadError continuing, all rows failing returning 1, `KeyboardInterrupt` returning 130, invalid argument rejection with exit code 2, and assertion that nothing is written to disk.
+
+#### Coverage
+- `src/mendro/collector/__main__.py`: **100% line coverage** (66 statements, 0 missed).
+- `src/mendro/collector/service.py`: **99% line coverage** (175 statements, 2 miss on defensive fallback).
+- `src/mendro/main.py`: **100% line coverage** (29 statements, 0 miss).
+- `src/mendro/storage/sample_repository.py`: **100% line coverage** (140 statements, 0 miss).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (58 files).
+- `mypy --strict` on models + verifier + collector + storage: 0 issues (20 files).
+- `mypy` on full backend (src + tests): 0 issues (58 files).
+- `lint-imports`: 7 contracts kept, 0 broken.
+- Standard test run: 317 passed, 7 deselected in 2.68s.
+- Live test run (`make test-live` recipe): 7 passed in 10.58s on macOS with zero leftover child or scheduler processes.
+- Smoke test (`make collector-smoke`): printed 10 real samples on macOS with own CPU subtraction demonstrated.
+
+---
+
+### T1 Unused-Code Review
+
+For every public name in `collector/` and `storage/`, callers and classifications are reported below:
+
+| Module | Public Name | Callers | Classification | Action / Planned Phase |
+|---|---|---|---|---|
+| `ports.py` | `ReadError` | `reader.py`, `collector.py`, `service.py`, `__main__.py` | In use | Active |
+| `ports.py` | `ExportError` | `otel.py`, `service.py` | In use | Active |
+| `ports.py` | `RawReading` | `reader.py`, `collector.py` | In use | Active |
+| `ports.py` | `RawReader` | Protocol implemented by `PsutilReader` | In use | Active |
+| `ports.py` | `FlagProvider` | Protocol implemented by `NullFlags` | In use | Active |
+| `ports.py` | `SampleStore` | Protocol implemented by `SqliteSampleRepository` | In use | Active |
+| `ports.py` | `SampleExporter` | Protocol implemented by `OtelSampleExporter` | In use | Active |
+| `ports.py` | `SamplePruner` | Protocol implemented by `SqliteSampleRepository` | In use | Active |
+| `ports.py` | `NullFlags` | `collector.py`, `main.py`, `__main__.py` | In use | Active |
+| `rates.py` | `BITS_PER_BYTE`, `BITS_PER_KILOBIT`, `SECONDS_PER_MINUTE` | Internal to `rates.py` | In use | Active |
+| `rates.py` | `DiskGrowthTracker.update`, `.reset` | `collector.py` | In use | Active |
+| `rates.py` | `DiskGrowthTracker.count` | Tests only | **LEAVE** | Phase T2: detector diagnostic inspection of points collected in growth window. |
+| `rates.py` | `RateCalculator.update`, `.reset` | `collector.py` | In use | Active |
+| `own_processes.py` | `OwnUsage` | `reader.py`, `__main__.py` | In use | Active |
+| `own_processes.py` | `OwnProcessSet.prime`, `.measure` | `reader.py` | In use | Active |
+| `own_processes.py` | `OwnProcessSet.cache_size` | Tests only | **LEAVE** | Cache hygiene and process count monitoring. |
+| `reader.py` | `LOOPBACK_INTERFACES` | Internal to `reader.py` | In use | Active |
+| `reader.py` | `OwnUsageSource` | Protocol implemented by `OwnProcessSet` | In use | Active |
+| `reader.py` | `PsutilReader.prime`, `.read` | `collector.py` | In use | Active |
+| `reader.py` | `PsutilReader.last_own_usage` | `__main__.py` | In use | Active |
+| `collector.py` | `Collector.from_settings`, `.warm_up`, `.collect`, `.warmed_up` | `service.py`, `main.py`, `__main__.py` | In use | Active |
+| `otel.py` | `MetricSpec`, `METRIC_SPECS` | Internal to `otel.py` | In use | Active |
+| `otel.py` | `OtelSampleExporter.export`, `.close`, `__enter__`, `__exit__` | `service.py`, `main.py` | In use | Active |
+| `otel.py` | `OtelSampleExporter.latest_values` | Tests only | **LEAVE** | Phase V2: VM live verification asserting gauge values in-memory. |
+| `service.py` | `CONSECUTIVE_FAILURE_WARNING`, `MISFIRE_GRACE_FRACTION` | Internal to `service.py` | In use | Active |
+| `service.py` | `CollectorStats` | `CollectorService.stats()` | In use | Active |
+| `service.py` | `CollectorService.tick`, `.prune_once`, `.start`, `.stop`, `__enter__`, `__exit__` | `main.py`, APScheduler loop | In use | Active |
+| `service.py` | `CollectorService.stats` | Tests only | **LEAVE** | Phase T2 daemon health checks & Track F API service status endpoint. |
+| `__main__.py` | `HEADER`, `format_row`, `main` | CLI execution (`python -m mendro.collector`) | In use | Active |
+| `storage/schema.py` | `TABLE_METRIC_SAMPLE`, `COL_*`, `IDX_*`, `MIGRATIONS` | `schema.py`, `sample_repository.py` | In use | Active |
+| `storage/schema.py` | `StorageError`, `migrate` | `sample_repository.py`, `storage/__init__.py` | In use | Active |
+| `storage/sample_repository.py` | `SqliteSampleRepository.add`, `.prune`, `.close`, `__enter__`, `__exit__` | `service.py`, `main.py` | In use | Active |
+| `storage/sample_repository.py` | `SqliteSampleRepository.add_many` | Tests only | **LEAVE** | Phase T2 synthetic dataset ingestion and Phase V1 test application. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.count` | Tests only | **LEAVE** | Phase T2 dataset validation and Phase V1 test app. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.latest` | Tests only | **LEAVE** | Phase T2 detector online scoring window retrieval. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.range` | Tests only | **LEAVE** | Phase T3 incident evidence range queries and dashboard historical charts. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.training_window` | Tests only | **LEAVE** | Phase T2 baseline training data loader (excluding flagged samples). |
+
+**Unused-Code Finding:** Zero items classified FIX NOW. All public names with zero current non-test callers are specifically required by later planned phases (T2, T3, V1, V2).
+
+---
+
+### T1 Standards Audit 5-10
+
+Audit of code from Prompts 5 to 10 (`reader.py`, `collector.py`, `otel.py`, `service.py`, `__main__.py`, `schema.py`, `sample_repository.py`, and `main.py`) against the 10 engineering standards:
+
+| # | Standard | Findings | Classification | Reasoning |
+|---|---|---|---|---|
+| 1 | DRY | In `service.py`, single `_guarded` helper encapsulates error catching, counting, and consecutive failure logging across collect, store, export, and prune. `__main__.py` reuses `format_row` and extracts defaults from `CollectorSettings`. | **LEAVE** | Compliant. Zero duplicate logic. |
+| 2 | KISS / YAGNI | `OtelSampleExporter` uses an in-memory SDK reader without OTLP network exporters. `SqliteSampleRepository` uses standard library `sqlite3` without an ORM. `__main__.py` has no unnecessary `--store` flag. | **LEAVE** | Compliant. Built only what is needed. |
+| 3 | SOLID | Single Responsibility: `Collector` coordinates; `PsutilReader` reads; `SqliteSampleRepository` stores; `OtelSampleExporter` exports; `CollectorService` schedules. Interface Segregation: `SamplePruner` separates retention from query methods. Dependency Inversion: all core coordination depends on protocols. | **LEAVE** | Compliant. Strict adherence to SOLID. |
+| 4 | Separation of Concerns | Hardware sampling, math calculation, storage serialization, and telemetry formatting are strictly isolated across modules. `main.py` is the single composition root. | **LEAVE** | Compliant. Clean separation. |
+| 5 | Clean Architecture | Inward dependencies enforced by `import-linter` (7 contracts kept, 0 broken). `collector` never imports `storage`. `models` imports nothing outside itself. `psutil` and `opentelemetry` strictly isolated. | **LEAVE** | Compliant. Contracts verified. |
+| 6 | Low Coupling, High Cohesion | Modules communicate via typed protocols and immutable models (`Sample`, `RawReading`, `OwnUsage`, `CollectorStats`). SQLite queries parameterised and encapsulated. | **LEAVE** | Compliant. Cohesive design. |
+| 7 | Security by Design | Collector and smoke CLI are strictly read-only toward the machine. No shell strings, no dynamic code execution, inputs validated at boundary. Storage writes restricted to configured path outside monitored root. | **LEAVE** | Compliant. Safe by construction. |
+| 8 | Design Patterns | Ports and Adapters, Composition Root (`main.py`), and Context Manager cleanup (`ExitStack`) used strictly to resolve decoupling without gratuitous complexity. | **LEAVE** | Compliant. Well-motivated patterns. |
+| 9 | Tests | Tests written first (failing test confirmed before each implementation). Comprehensive test suite (unit, property-based with Hypothesis, integration, live macOS tests). Zero tests weakened. | **LEAVE** | Compliant. High fidelity testing. |
+| 10 | Refactoring | Atomic, behavior-preserving commits with green verification checks before each commit. | **LEAVE** | Compliant. Clean history. |
+
+---
+
+### Carried Forward
+
+The following constraints, design details, and operational notes are carried forward into subsequent phases:
+- **T2 (Detector)**:
+  - Must tolerate timestamp gaps (caused by failed collection ticks or suspended machines) when assembling scoring windows.
+  - Must read training samples via `SqliteSampleRepository.training_window(since, exclude_flagged=True)`, not raw queries.
+  - Owns the `anomaly_score` column and must define its own migration 2 for indexing or score population.
+- **V2 (Live Collection on Linux VM)**:
+  - Re-verify CPU, RAM, disk, and network readings against Linux OS tools (`top`, `free -m`, `df -h`).
+  - Verify that the 2 GB loopback sandbox mount operates cleanly as `disk_path`.
+  - Validate that Linux numbers conform to the exact collector formulas.
+- **V6 (Owner-Facing Integration)**:
+  - `main.py` will supply real `FlagProvider` implementations wired to the incident manager and LLM planner (replacing `NullFlags`).
+- **Telemetry Limits**:
+  - macOS disk percentage figures in development are indicative only (due to APFS dynamic space sharing across container volumes) and are never used in evaluation results.
+  - Host network throughput across non-loopback interfaces includes Mendro's own network traffic (due to lack of per-process network counters in psutil); this documented limitation is stated in the engineering report.
+
+---
+
+### Phase T1 Completion & Sign-Off Status
+- **Status**: **Phase T1 complete, awaiting developer sign-off**.
+- **Done-When Criteria**: All 4 acceptance items from `docs/COLLECTOR_DESIGN.md` Section 14 verified and ticked.
+- **Branch**: `phase-T1-collector` (ready for merge to `main` upon approval).
 
 ### T1 Starting State
 
