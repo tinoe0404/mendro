@@ -23,6 +23,8 @@ htmlcov/
 # Environment files & Secrets
 .env
 *.local
+.local/
+*.db
 
 # Frontend artifacts
 node_modules/

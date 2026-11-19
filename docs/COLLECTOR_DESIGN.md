@@ -158,6 +158,11 @@ CREATE INDEX idx_metric_sample_ts ON metric_sample(ts);
 - `PRAGMA user_version` drives migrations. Version 1 creates the table. `anomaly_score` exists now so T2 needs no breaking change.
 - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`. Parameterised queries only. One connection guarded by a lock (`check_same_thread=False`) because APScheduler runs jobs on worker threads.
 - Methods: `add`, `add_many`, `latest(n)`, `range(start, end)`, `training_window(since, exclude_flagged=True)` (excludes `during_incident` and `llm_running`), `count`, `prune(older_than)`.
+- Method semantics:
+  - `latest(n)`: returns the `n` newest samples in chronological order (`n >= 1`).
+  - `range(start, end)`: half-open interval `ts >= start AND ts < end` in chronological order (`start <= end`).
+  - `training_window(since, exclude_flagged=True)`: returns samples with `ts >= since` in chronological order; when `exclude_flagged=True`, omits rows where `during_incident=1 OR llm_running=1`.
+  - `prune(older_than)`: deletes all rows where `ts < older_than`, returning the count of deleted rows. Boundary rows with `ts == older_than` are retained.
 - Retention: `retention_days` (default 14), pruned by a periodic job. At 5 s that is about 17,000 rows a day, so size is not a concern.
 - This is the `METRIC_SAMPLE` entity from the Chapter 4 ERD, kept wide on purpose (controlled denormalisation, Table 4.3).
 
