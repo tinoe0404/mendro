@@ -132,7 +132,7 @@ Unchanged from T0: `timestamp`, `cpu_pct`, `ram_pct`, `disk_pct`, `disk_growth_p
 ## 7. Time, priming and gaps
 
 - Timestamps come only from the injected `Clock` (float POSIX seconds, Decision 0001).
-- `Collector.warm_up()` primes the reader and seeds the rate calculators with one baseline read (whose data is discarded). After warm-up, the first real `collect()` returns a valid sample with network rate = 0.0 (first delta) and growth = 0.0 (fewer than 3 points). The service does not discard any ticks; warm-up handles all priming artefacts before the tick loop starts.
+- `Collector.warm_up()` primes the reader and seeds the rate calculators with one baseline read (whose data is discarded). After warm-up, the first real `collect()` returns a valid sample with network rate = 0.0 (first delta) and growth = 0.0 (fewer than 3 points). Warm-up is lazy: the first tick (or first few, if the read errors) warms up and returns None, and the second tick returns the first real Sample. This makes `tick()` idempotent from a fresh state and means a service that fails to prime on start can keep retrying on every tick instead of dying.
 - Gaps (failed ticks, a suspended machine) are visible as timestamp jumps. T2 must tolerate gaps when it builds windows. This is recorded as a note for T2.
 
 ## 8. Storage
@@ -185,7 +185,15 @@ The proposal promises "in OpenTelemetry format", so this adapter is required, bu
 
 ## 10. Service wiring
 
-`CollectorService` owns an APScheduler `BackgroundScheduler` job (`max_instances=1`, `coalesce=True`, `misfire_grace_time` less than the interval) and a second job for retention pruning. `tick()` is a plain method that does collect, store, export with each step guarded, so tests call it directly and never need a scheduler. It exposes `stats()`: ticks, stored, read failures, store failures, export failures, last success time. Three consecutive read failures log a warning once (not every tick). `stop()` shuts down cleanly.
+`CollectorService` owns an APScheduler `BackgroundScheduler` job (`max_instances=1`, `coalesce=True`, `misfire_grace_time` equal to half the interval) and a second job for retention pruning.
+
+- `tick()` is a plain method that executes collect, store, and export. Each step is wrapped in a single `_guarded` exception helper catching `Exception` only (never `BaseException`, so `KeyboardInterrupt` propagates). Tests call `tick()` directly without needing a scheduler.
+- Failure isolation: a store failure never prevents export; an export failure never affects store or `last_success_at`; a read failure leaves calculators uncorrupted.
+- Logging: each step failure is counted. When consecutive failures hit `CONSECUTIVE_FAILURE_WARNING` (= 3), ONE warning is logged (`<step> has failed 3 consecutive times`); subsequent consecutive failures log nothing. When the step recovers, ONE info message is logged. Store, export, and prune follow the same rule.
+- Retention pruning: driven by the `SamplePruner` protocol. `prune_once()` deletes samples older than `(clock.now() - settings.retention_s)`. When `pruner` is provided, `start()` executes `prune_once()` synchronously before scheduling, then schedules periodic pruning every `settings.prune_interval_s`.
+- Lifecycle: `start()` is single-use and raises `RuntimeError` if called twice or after `stop()`. `stop(wait=True)` shuts down the scheduler idempotently. Context manager (`__enter__`/`__exit__`) calls `start()` and `stop()`.
+- Thread-safe monitoring: `stats()` returns an immutable `CollectorStats` Pydantic snapshot protected by a mutex lock: ticks, stored, collect_failures, store_failures, export_failures, prune_failures, pruned_rows, consecutive_collect_failures, and last_success_at.
+- Composition root: `build_collector_service(settings, stack, clock=None, flags=None)` in `backend/src/mendro/main.py` is the single factory where all concrete classes (`OwnProcessSet`, `PsutilReader`, `Collector`, `SqliteSampleRepository`, and optional `OtelSampleExporter`) meet. It wires dependencies, logs `config_warnings` at WARNING level, registers resource cleanups with `contextlib.ExitStack`, and returns the service un-started.
 
 ## 11. Settings (`CollectorSettings`)
 
@@ -196,6 +204,7 @@ The proposal promises "in OpenTelemetry format", so this adapter is required, bu
 | `disk_path` | `/` | VM sets the sandbox mount |
 | `db_path` | `.local/mendro.db` | Must not be under `disk_path` when monitoring the sandbox |
 | `retention_days` | 14 | |
+| `prune_interval_s` | 3600 | 1 hour between retention prunes |
 | `own_process_names` | `[]` | See 6.6 |
 | `otel_enabled` | `true` | |
 
