@@ -29,7 +29,12 @@ mypy==2.4.1
 mypy_extensions==1.2.0
 narwhals==2.28.0
 numpy==2.5.4
+# OpenTelemetry metrics instrumentation API
 opentelemetry-api==1.45.2
+# OpenTelemetry SDK implementation for MeterProvider and InMemoryMetricReader
+opentelemetry-sdk==1.45.2
+# Semantic conventions dependency required by opentelemetry-sdk
+opentelemetry-semantic-conventions==0.66b2
 packaging==26.3
 pandas==3.1.1
 pathspec==1.1.1
