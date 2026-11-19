@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 8 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 9 (CollectorService: APScheduler background scheduling and failure isolation).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 9 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 10 (Smoke CLI and phase T1 close-out).
 
 ## Build Order (Objectives)
 
@@ -377,6 +377,58 @@ Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorS
 
 #### What is Next
 - Prompt 9: `CollectorService` (APScheduler background loop, `tick()` method with error isolation, failure counters, and retention pruning job).
+
+### Prompt 9 Summary: CollectorService and Application Composition Root
+
+#### What Was Built
+1. **Ports Protocol (`backend/src/mendro/collector/ports.py`)**:
+   - Added `@runtime_checkable` protocol `SamplePruner` with `prune(older_than: float) -> int`.
+   - Satisfied structurally by `SqliteSampleRepository`.
+2. **Settings Extensions (`backend/src/mendro/config/settings.py`)**:
+   - Added module constant `SECONDS_PER_DAY: float = 86400.0`.
+   - Added `prune_interval_s: float = Field(default=3600.0)` with validation (`prune_interval_s > 0`).
+   - Added `@property retention_s -> float` calculating `retention_days * SECONDS_PER_DAY`.
+3. **CollectorService (`backend/src/mendro/collector/service.py`)**:
+   - `CollectorStats`: frozen Pydantic model (`ticks`, `stored`, `collect_failures`, `store_failures`, `export_failures`, `prune_failures`, `pruned_rows`, `consecutive_collect_failures`, `last_success_at`).
+   - `CollectorService`: wraps APScheduler `BackgroundScheduler` (injected or default, with `# type: ignore[import-untyped]` for APScheduler untyped package).
+   - Lazy warm-up: first tick(s) call `collector.warm_up()` guarded as the "collect" step, returning `None`. Second tick collects the first real `Sample`.
+   - Pipeline with failure isolation: `collect` -> `store` -> `export`. Guarded by single `_guarded` exception boundary catching `Exception` only (`BaseException` such as `KeyboardInterrupt` propagates immediately).
+   - `stats()`: returns immutable snapshot protected by `threading.Lock`.
+   - Consecutive failure tracking & logging: WARNING logged on 3rd consecutive failure (`CONSECUTIVE_FAILURE_WARNING = 3`), suppressed on 4th/5th; INFO logged upon recovery. Applied uniformly to collect, store, export, and prune.
+   - Retention pruning: `prune_once()` deletes samples older than `now - retention_s`. Runs synchronously once at `start()` before adding periodic background job.
+   - Single-use lifecycle: `start()` raises `RuntimeError` if already started or stopped. Idempotent `stop(wait=True)`. Context manager support (`__enter__`/`__exit__`).
+4. **Composition Root (`backend/src/mendro/main.py`)**:
+   - `build_collector_service(settings, stack, clock=None, flags=None) -> CollectorService`:
+     - Single composition root where concrete classes (`OwnProcessSet`, `PsutilReader`, `Collector`, `SqliteSampleRepository`, and optional `OtelSampleExporter`) meet.
+     - Registers resource cleanup callbacks with `contextlib.ExitStack`.
+     - Logs `config_warnings` at WARNING level.
+     - Returns unstarted service.
+5. **Design Doc Updates (`docs/COLLECTOR_DESIGN.md`)**:
+   - Section 7: clarified lazy warm-up behavior on first tick.
+   - Section 10: documented guarded-step helper, consecutive logging rule, `SamplePruner`, lifecycle, and `main.py` factory with ExitStack.
+   - Section 11: added `prune_interval_s` (default 3600s) to the settings table.
+6. **Tests**:
+   - `backend/tests/collector/test_service.py` (36 tests): warm-up, failure isolation, last_success_at, consecutive failure logging, BaseException propagation, thread safety, pruning, start/stop lifecycle, real BackgroundScheduler integration, Hypothesis property test, and opt-in live test.
+   - `backend/tests/test_main.py` (5 tests): otel_enabled toggles exporter, ExitStack cleans up repo and exporter, config warnings logged, custom clock and flags injected.
+
+#### Coverage
+- `src/mendro/collector/service.py`: **99% line coverage** (175 statements, 2 miss on defensive fallback).
+- `src/mendro/main.py`: **100% line coverage** (29 statements, 0 miss).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (55 files).
+- `mypy --strict` on models + verifier + collector + storage: 0 issues (19 files).
+- `mypy` on full backend (src + tests): 0 issues (55 files).
+- `lint-imports`: 7 contracts kept, 0 broken.
+- Standard test run: 302 passed, 6 deselected in 2.56s.
+- Live test run (`make test-live` recipe): 6 passed in 9.52s on macOS with zero leftover scheduler threads.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 10: Smoke CLI (`backend/src/mendro/collector/__main__.py`) and phase T1 close-out.
 
 ### T1 Starting State
 
