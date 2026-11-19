@@ -79,8 +79,9 @@ class TestRawReading:
             RawReading(**data)
 
     def test_rejects_negative_net_bytes(self) -> None:
+        data = {"cpu_pct": 10.0, "ram_pct": 20.0, "disk_pct": 30.0, "net_bytes_total": -1}
         with pytest.raises(ValidationError):
-            RawReading(cpu_pct=10.0, ram_pct=20.0, disk_pct=30.0, net_bytes_total=-1)
+            RawReading(**data)
 
     def test_is_frozen(self) -> None:
         reading = RawReading(cpu_pct=10.0, ram_pct=20.0, disk_pct=30.0, net_bytes_total=100)
