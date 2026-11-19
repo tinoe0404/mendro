@@ -16,6 +16,8 @@ class TestCollectorSettings:
         assert cfg.disk_path == "/"
         assert cfg.db_path == ".local/mendro.db"
         assert cfg.retention_days == 14
+        assert cfg.prune_interval_s == 3600.0
+        assert cfg.retention_s == 14 * 86400.0
         assert cfg.own_process_names == ()
         assert cfg.otel_enabled is True
 
@@ -50,6 +52,15 @@ class TestCollectorSettings:
     def test_rejects_retention_days_less_than_one(self, bad_retention: int) -> None:
         with pytest.raises(ValidationError, match="retention_days must be at least 1"):
             CollectorSettings(retention_days=bad_retention)
+
+    @pytest.mark.parametrize("bad_prune_interval", [0.0, -1.0, -60.0])
+    def test_rejects_non_positive_prune_interval(self, bad_prune_interval: float) -> None:
+        with pytest.raises(ValidationError, match="prune_interval_s must be greater than 0"):
+            CollectorSettings(prune_interval_s=bad_prune_interval)
+
+    def test_retention_s_calculation(self) -> None:
+        cfg = CollectorSettings(retention_days=7)
+        assert cfg.retention_s == 7 * 86400.0
 
     def test_config_warnings_fires_when_db_under_disk_path(self, tmp_path: Path) -> None:
         disk_dir = tmp_path / "sandbox"

@@ -89,6 +89,22 @@ class SampleExporter(Protocol):
         ...
 
 
+@runtime_checkable
+class SamplePruner(Protocol):
+    """Protocol for retention-based pruning of metric samples."""
+
+    def prune(self, older_than: float) -> int:
+        """Delete samples with timestamp strictly less than older_than.
+
+        Args:
+            older_than: POSIX timestamp cutoff.
+
+        Returns:
+            int: Number of samples deleted.
+        """
+        ...
+
+
 class NullFlags:
     """Default FlagProvider implementation returning False for all flags."""
 

@@ -5,6 +5,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+SECONDS_PER_DAY: float = 86400.0
+
 
 class CollectorSettings(BaseModel):
     """Configuration settings for the metric collector.
@@ -20,6 +22,7 @@ class CollectorSettings(BaseModel):
     disk_path: str = Field(default="/")
     db_path: str = Field(default=".local/mendro.db")
     retention_days: int = Field(default=14)
+    prune_interval_s: float = Field(default=3600.0)
     own_process_names: tuple[str, ...] = Field(default=())
     otel_enabled: bool = Field(default=True)
 
@@ -34,7 +37,14 @@ class CollectorSettings(BaseModel):
             )
         if self.retention_days < 1:
             raise ValueError("retention_days must be at least 1")
+        if self.prune_interval_s <= 0:
+            raise ValueError("prune_interval_s must be greater than 0")
         return self
+
+    @property
+    def retention_s(self) -> float:
+        """Return the retention period in seconds."""
+        return float(self.retention_days * SECONDS_PER_DAY)
 
     def config_warnings(self) -> list[str]:
         """Check for operational misconfigurations and return warnings.
