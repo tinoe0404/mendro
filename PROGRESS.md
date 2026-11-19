@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 6 of 10 complete. Branch: `phase-T1-collector`.
-- **Next Step**: Prompt 7 (SQLite schema and SqliteSampleRepository).
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 7 of 10 complete. Branch: `phase-T1-collector`.
+- **Next Step**: Prompt 8 (OpenTelemetry adapter; requires developer install approval for opentelemetry-api and opentelemetry-sdk).
 
 ## Build Order (Objectives)
 
@@ -261,6 +261,63 @@ Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorS
 
 #### What is Next
 - Prompt 7: SQLite schema and `SqliteSampleRepository`.
+
+### Prompt 7 Summary: SQLite Schema Migrations and SqliteSampleRepository
+
+#### What Was Built
+1. **`backend/src/mendro/storage/schema.py`** — Database schema and version-controlled migration engine:
+   - Module constants: `TABLE_METRIC_SAMPLE`, `COL_ID`, `COL_TS`, `COL_CPU_PCT`, `COL_RAM_PCT`, `COL_DISK_PCT`, `COL_DISK_GROWTH_PCT_PER_MIN`, `COL_NET_KBPS`, `COL_DURING_INCIDENT`, `COL_LLM_RUNNING`, `COL_ANOMALY_SCORE`, `IDX_METRIC_SAMPLE_TS`.
+   - Migration 1: creates `metric_sample` table and `idx_metric_sample_ts` index matching design section 8, including CHECK constraints (`during_incident IN (0,1)` and `llm_running IN (0,1)`) and nullable `anomaly_score REAL`.
+   - `migrate(conn) -> int`: applies pending migrations in order inside a transaction setting `PRAGMA user_version`. Idempotent. Raises `StorageError("database is newer than this software")` if `user_version` exceeds known migrations, refusing to touch the database.
+2. **`backend/src/mendro/storage/sample_repository.py`** — Thread-safe SQLite repository implementing `SampleStore`:
+   - `StorageError(Exception)`: public error wrapping `sqlite3.Error` and storage failures. Zero sqlite3 types exposed.
+   - `SqliteSampleRepository(db_path)`: supports `":memory:"` and filesystem paths. Automatically creates missing parent directories, enables `PRAGMA journal_mode=WAL` and `synchronous=NORMAL`, and migrates on open.
+   - Guarded by `threading.RLock` around all operations for multi-threaded worker safety under APScheduler.
+   - Context manager (`__enter__`/`__exit__`) and idempotent `close()`. After close, every method raises `StorageError`.
+   - Methods:
+     - `add(sample) -> None`: validates finite timestamp, inserts sample.
+     - `add_many(samples) -> int`: atomic single transaction. An iterable error halfway rolls back cleanly leaving zero inserted rows.
+     - `latest(n: int) -> list[Sample]`: returns n newest in chronological order (`ts ASC, id ASC`), validated `n >= 1`.
+     - `range(start, end) -> list[Sample]`: half-open interval `ts >= start and ts < end` in chronological order, validated `start <= end` and finite.
+     - `training_window(since, exclude_flagged=True) -> list[Sample]`: `ts >= since` in chronological order; when `exclude_flagged=True`, omits rows with `during_incident=1 OR llm_running=1`.
+     - `count() -> int`: total rows in table.
+     - `prune(older_than) -> int`: deletes `ts < older_than`, retaining boundary rows (`ts == older_than`).
+   - Boundary validation raises `ValueError` for caller bugs; internal sqlite3 failures raise `StorageError` with `__cause__`.
+   - `_sample_to_row` and `_row_to_sample` private mapping functions ensuring bit-for-bit float preservation and 0/1 integer booleans. `anomaly_score` written as NULL and never read into `Sample`.
+   - All SELECT queries share a single `_SELECT_COLUMNS` constant.
+   - Injection safety: all SQL queries use bound parameters (`?`), verified by static AST/code review assertions.
+3. **`backend/src/mendro/storage/__init__.py`**:
+   - Cleanly re-exports only `SqliteSampleRepository` and `StorageError`.
+4. **Architecture & Tooling**:
+   - `backend/pyproject.toml`: added `Storage independence` import-linter contract forbidding `mendro.storage` from importing collector, verifier, planners, matcher, explain, api, notify, executor, evidence, or config. Added `mendro.storage.*` to strict mypy overrides.
+   - `Makefile`: updated `typecheck` target so `mypy --strict` covers `backend/src/mendro/storage/`.
+   - `backend/tests/test_arch.py`: added `test_storage_has_no_dependencies_on_forbidden_mendro_layers`.
+   - `docs/COLLECTOR_DESIGN.md`: updated Section 8 with explicit semantics for `latest`, `range`, `training_window`, and `prune`.
+   - `.gitignore`: added explicit patterns `.local/` and `*.db`.
+5. **Tests**:
+   - `backend/tests/storage/test_schema.py`: 8 tests covering fresh migration, idempotency, version downgrade rejection, CHECK constraints, nullable anomaly score, column constants, and error handling.
+   - `backend/tests/storage/test_sample_repository.py`: 30 tests covering protocol satisfaction, bit-for-bit float round-trip, Hypothesis property testing, chronological ordering, half-open range queries, training window flag filtering, boundary retention in prune, atomic add_many rollbacks, WAL mode on file DBs, automatic directory creation, multi-threaded concurrent writes (1000 samples across 4 threads on both in-memory and file DBs), lifecycle after close, context manager auto-close on error, boundary validation errors, internal sqlite3 error wrapping, and injection safety parameter binding verification.
+
+#### Coverage
+- `src/mendro/storage/schema.py`: **100% line coverage** (44 statements, 0 missed).
+- `src/mendro/storage/sample_repository.py`: **100% line coverage** (140 statements, 0 missed).
+- `src/mendro/storage/__init__.py`: **100% line coverage** (2 statements, 0 missed).
+- All collector modules maintain **100% line coverage** (`collector.py`, `own_processes.py`, `ports.py`, `rates.py`, `reader.py`, `fakes.py`).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (49 files).
+- `mypy --strict` on collector + models + verifier + storage: 0 issues (17 files).
+- `mypy` on full backend (src + tests): 0 issues (49 files).
+- `lint-imports`: 5 contracts kept, 0 broken (`Storage independence` and `Collector independence` verified).
+- Standard test run: 240 passed, 5 deselected in 1.84s.
+- Live test run (`make test-live` recipe): 5 passed in 4.93s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 8: OpenTelemetry adapter (`OtelSampleExporter`). Requires developer approval to install `opentelemetry-api` and `opentelemetry-sdk`.
 
 ### T1 Starting State
 
