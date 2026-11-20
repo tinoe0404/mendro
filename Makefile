@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test eval-mutations detector-report dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
+.PHONY: help setup lint typecheck arch test test-live eval-mutations detector-report collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
 
 help:
 	@echo "Available targets:"
@@ -15,6 +15,8 @@ help:
 	@echo "  typecheck        - Run mypy type checking"
 	@echo "  arch             - Run import-linter architectural contract checks"
 	@echo "  test             - Run pytest test suite with coverage"
+	@echo "  test-live        - Run live integration tests (requires real psutil)"
+	@echo "  collector-smoke  - Run collector smoke test CLI"
 	@echo "  eval-mutations   - Run mutation evaluation suite"
 	@echo "  detector-report  - Run synthetic detector report"
 	@echo "  dashboard-build  - Build Next.js dashboard"
@@ -30,7 +32,7 @@ lint:
 	$(RUFF) format --check backend
 
 typecheck:
-	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier
+	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier backend/src/mendro/collector backend/src/mendro/storage
 	$(MYPY) --config-file backend/pyproject.toml backend/src backend/tests
 
 arch:
@@ -39,12 +41,18 @@ arch:
 test:
 	cd backend && ../$(PYTEST) --cov=src/mendro --cov-report=term-missing tests/
 
+test-live:
+	cd backend && ../$(PYTEST) -m live -v tests/
+
 eval-mutations:
 	@echo "eval-mutations: not implemented until T3"
 	@exit 0
 
 detector-report:
 	cd backend && ../$(PYTHON) -m mendro.detector.report
+
+collector-smoke:
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.collector --count 10 --interval 2
 
 dashboard-build: frontend-build
 

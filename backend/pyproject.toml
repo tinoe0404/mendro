@@ -50,17 +50,23 @@ strict_equality = true
 module = [
     "mendro.models.*",
     "mendro.verifier.*",
+    "mendro.collector.*",
+    "mendro.storage.*",
 ]
 strict = true
 
 [tool.pytest.ini_options]
 minversion = "8.0"
-addopts = "-ra -q --strict-markers"
+addopts = "-ra -q --strict-markers -m 'not live'"
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "live: opt-in tests that use real psutil or real processes (deselected by default)",
+]
 
 [tool.importlinter]
 root_package = "mendro"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Verifier independence"
@@ -97,5 +103,57 @@ forbidden_modules = [
     "mendro.notify",
     "mendro.storage",
     "mendro.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Collector independence"
+type = "forbidden"
+source_modules = ["mendro.collector"]
+forbidden_modules = [
+    "mendro.verifier",
+    "mendro.planners",
+    "mendro.matcher",
+    "mendro.explain",
+    "mendro.api",
+    "mendro.notify",
+    "mendro.executor",
+    "mendro.storage",
+    "mendro.evidence",
+]
+
+[[tool.importlinter.contracts]]
+name = "Storage independence"
+type = "forbidden"
+source_modules = ["mendro.storage"]
+forbidden_modules = [
+    "mendro.collector",
+    "mendro.verifier",
+    "mendro.planners",
+    "mendro.matcher",
+    "mendro.explain",
+    "mendro.api",
+    "mendro.notify",
+    "mendro.executor",
+    "mendro.evidence",
+    "mendro.config",
+]
+
+[[tool.importlinter.contracts]]
+name = "OpenTelemetry isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["opentelemetry"]
+ignore_imports = [
+    "mendro.collector.otel -> opentelemetry",
+]
+
+[[tool.importlinter.contracts]]
+name = "Psutil isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["psutil"]
+ignore_imports = [
+    "mendro.collector.own_processes -> psutil",
+    "mendro.collector.reader -> psutil",
 ]
 

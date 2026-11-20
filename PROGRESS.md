@@ -3,8 +3,8 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Next Phase**: **T1 Collector** (Objective 1: Collect and detect). Plan to be written in a separate session.
-- **Docs reorder**: Build order updated to objective-based structure. Tagged `docs-reorder-done`.
+- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 10 of 10 complete. T1 complete, awaiting developer sign-off. Branch: `phase-T1-collector`.
+- **Next Step**: Awaiting developer sign-off for Phase T1; Objective 1 continues with T2 Detector (or VM Track V0/V1/V2).
 
 ## Build Order (Objectives)
 
@@ -12,13 +12,771 @@
 |---|---|---|---|
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
-| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Not started |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 in progress) |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** Objective 3 must start by 11 January 2027.
+
+---
+
+## Phase T1: Collector
+
+### Prompt 2 Summary: Ports, Settings, Fakes, and Architecture Contract
+
+#### What Passed
+1. **Collector Ports (`backend/src/mendro/collector/ports.py`)**:
+   - `ReadError(Exception)` defined as the sole reader-side error type.
+   - `RawReading` frozen Pydantic model with fields `cpu_pct`, `ram_pct`, `disk_pct` (floats clamped to [0.0, 100.0], rejecting NaN and inf) and `net_bytes_total` (non-negative int).
+   - `@runtime_checkable` protocols: `RawReader`, `FlagProvider`, `SampleStore`, `SampleExporter`.
+   - `NullFlags` implementation returning `False` for both `during_incident()` and `llm_running()`.
+   - Zero prohibited imports; typed with full docstrings. Tested in `tests/collector/test_ports.py` (22 tests passing).
+2. **Collector Settings (`backend/src/mendro/config/settings.py`)**:
+   - `CollectorSettings` frozen Pydantic model with exact design defaults: `interval_s=5.0`, `growth_window_s=60.0`, `disk_path="/"`, `db_path=".local/mendro.db"`, `retention_days=14`, `own_process_names=()`, `otel_enabled=True`.
+   - Validation rules enforced: `interval_s > 0`, `growth_window_s >= 3 * interval_s`, `retention_days >= 1`.
+   - `config_warnings()` returns warning when `db_path` is located under `disk_path` (resolved absolute paths), empty otherwise. Tested in `tests/config/test_collector_settings.py` (13 tests passing).
+3. **Collector Fakes (`backend/src/mendro/collector/fakes.py`)**:
+   - `FakeReader`: ordered sequence replay of `RawReading` or `ReadError`, raises `ReadError("script exhausted")` when depleted, tracks `prime_calls` and `read_calls`.
+   - `FakeFlags`: settable `incident` and `llm` boolean attributes.
+   - `InMemorySampleStore`: records samples in order, supports `fail_next` switch/counter raising `RuntimeError("store down")` for error isolation testing.
+   - `RecordingExporter`: records exports in order, supports `fail_next` switch/counter.
+   - `make_reading(**overrides)`: helper providing valid raw readings with test defaults. Tested in `tests/collector/test_fakes.py` (15 tests passing).
+4. **Architecture Contract & Tooling (`backend/pyproject.toml`, `Makefile`)**:
+   - Added `Collector independence` import-linter contract forbidding `mendro.collector` from importing verifier, planners, matcher, explain, api, notify, executor, storage, or evidence.
+   - Demonstrated contract enforcement via deliberate violation test (failed with `Collector independence BROKEN` and then cleanly reverted).
+   - Added `test_collector_has_no_dependencies_on_forbidden_mendro_layers` in `tests/test_arch.py`.
+   - Updated `backend/pyproject.toml` to enforce `strict = true` mypy checks on `mendro.collector.*`.
+   - Updated `Makefile` typecheck target to strictly verify `backend/src/mendro/collector/`.
+   - Total test suite: 70 passed in 0.30s. Total backend coverage 95%, with `src/mendro/collector/` at 100% line coverage.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit tests passed cleanly.
+
+#### What is Next
+- Prompt 3: `DiskGrowthTracker` and `RateCalculator` (pure logic, property tests with Hypothesis).
+
+### Prompt 3 Summary: DiskGrowthTracker and RateCalculator
+
+#### What Was Built
+1. **`backend/src/mendro/collector/rates.py`** — two pure calculators, standard library only:
+   - `DiskGrowthTracker(window_s, min_points=3)`: sliding-window least-squares slope of disk usage over time, returned as %/min (signed). Evicts aged-out points, resets on clock discontinuity, guards against zero variance, non-finite inputs, and overflow.
+   - `RateCalculator()`: cumulative byte-counter → kbps throughput. Re-baselines on first call, counter reset, or time anomaly. Long gaps are honestly averaged (no artificial spike). Guards against overflow and negative rates.
+   - Named constants: `BITS_PER_BYTE`, `BITS_PER_KILOBIT`, `SECONDS_PER_MINUTE`.
+2. **`backend/tests/collector/test_rates.py`** — 36 tests (unit + Hypothesis property-based):
+   - Example-based: rising/flat/falling slope, window eviction, clock discontinuity, non-finite input rejection, reset, exact throughput, counter reset, long gap averaging, overflow guards.
+   - Property-based (4 tests, `derandomize=True`): linear ramp matches expected slope, result always finite, rate always finite and non-negative, time-shift invariance.
+
+#### Coverage
+- `rates.py`: **100% line coverage** (72 statements, 0 missed).
+- Three targeted edge-case tests hit the defensive branches (zero variance via subnormal timestamps, slope overflow to infinity, rate overflow to infinity).
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean.
+- `mypy --strict` on models + collector: 0 issues (9 files).
+- `mypy` on full backend: 0 issues (36 files).
+- `lint-imports`: 4 contracts kept, 0 broken (Verifier, Planner, Models, Collector independence).
+- `pytest`: 106 passed. Full backend coverage 96%.
+
+#### What Failed
+- Nothing. All gates passed cleanly.
+
+#### What is Next
+- Prompt 4: `OwnProcessSet`.
+
+### Prompt 4 Summary: OwnProcessSet
+
+#### What Was Built
+1. **`backend/src/mendro/collector/own_processes.py`** — Own-process discovery and measurement for self-exclusion:
+   - `OwnUsage`: frozen Pydantic model (`cpu_core_pct`, `rss_bytes`, `process_count`, `failed_count`), strictly validated finite and non-negative.
+   - `OwnProcessSet`: discovers root agent process, all recursive children, and optional case-insensitive name-matches (`own_process_names`). Process identity cached by `(pid, create_time)` against PID reuse.
+   - Priming: newly discovered processes prime baseline on tick 1 (0.0 CPU, but RSS counts immediately). `prime()` method establishes baselines in advance.
+   - Error handling: `NoSuchProcess` / `ZombieProcess` silently pruned from cache without failing count; `AccessDenied` / `Error` counted in `failed_count` and preserves cache. Unmeasurable root returns safe zeros.
+   - Documented known limit: shared memory pages between parent and child can slightly overstate summed RSS; reader clamps final subtracted result at 0.
+2. **`backend/tests/collector/fake_psutil.py`** — Scriptable fake psutil double:
+   - Implements `FakeProcess`, `FakePsutil`, mirrors `Error`, `NoSuchProcess`, `ZombieProcess`, `AccessDenied`, and records whether `process_iter` was invoked.
+3. **`backend/tests/collector/test_own_processes.py`** — 42 tests total (40 automated unit/property + 2 opt-in live tests):
+   - Example tests: root only, recursive children, late-appearing child, child exit, name matching, empty name skips `process_iter`, deduplication (child + name match), priming, PID reuse with different `create_time`, `AccessDenied`, `NoSuchProcess`, cache hygiene.
+   - Property test (Hypothesis `derandomize=True, deadline=None`): arbitrary process trees with random CPU and RSS correctly sum across distinct measurable processes.
+   - Opt-in live tests (`@pytest.mark.live`): verified with real psutil on macOS (current process measurement and real child process spawning/termination with hard timeout).
+4. **Tooling & Marker**:
+   - `backend/pyproject.toml`: registered `live` marker, configured `addopts = "-ra -q --strict-markers -m 'not live'"` so standard test runs exclude live tests.
+   - `Makefile`: added `test-live` target running `cd backend && ../$(PYTEST) -m live -v tests/`.
+
+#### Coverage
+- `own_processes.py`: **100% line coverage** (133 statements, 0 missed).
+- `rates.py`: **100% line coverage** (72 statements, 0 missed).
+- Total backend coverage: **97%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (40 files).
+- `mypy --strict` on models + collector + verifier: 0 issues (12 files).
+- `mypy` on full backend (src + tests): 0 issues (40 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- Standard test run: 146 passed, 2 deselected in 1.22s.
+- Live test run (`make test-live` recipe): 2 passed, 146 deselected in 0.75s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly. (System `/usr/bin/make` hit Xcode license prompt; recipes run cleanly via `.venv` binaries).
+
+#### What is Next
+- Prompt 5: `PsutilReader` (system metrics sampling with own-process subtraction).
+
+### T1 Standards Audit 1-4
+
+Audit of code from Prompts 1 to 4 (`collector/`, `config/settings.py` CollectorSettings, and their tests) against the 10 engineering standards:
+
+| # | Standard | Findings | Classification | Action / Reasoning |
+|---|---|---|---|---|
+| 1 | DRY | `fakes.py` (L104-107, L128-131): duplicated `fail_next` decrement and error raise. `RecordingExporter` even copy-pasted `"store down"`. | **FIX NOW** | Extract reusable `_fail_on_demand` helper. |
+| 1 | DRY | `ports.py` (L24-38): `RawReading` repeats finite and [0, 100] bounds in both `Field` constraints and `@field_validator`. | **FIX NOW** | Consolidate to declarative Pydantic `Field(ge=0.0, le=100.0, allow_inf_nan=False)`. |
+| 1 | DRY | `own_processes.py` (L43-59): `OwnUsage` manually implements `_cpu_finite_non_negative` and `_int_non_negative`; `import math` executed inside method. | **FIX NOW** | Use declarative Pydantic `Field` bounds; move `import math` to module top. |
+| 1 | DRY | `test_own_processes.py`: `FakeProcess(pid=1...)`, `FakePsutil`, and `OwnProcessSet` setup repeated across 18 tests. | **FIX NOW** | Add a `make_test_process_set` helper in test file. |
+| 1 | DRY | `test_fakes.py` (L23): `_sample()` test helper local to file. | **LEAVE** | Local to one test file; cross-module extraction is premature (YAGNI). |
+| 2 | KISS / YAGNI | `rates.py` (L95, L155): extreme float underflow/overflow guards. | **LEAVE** | Protects against IEEE 754 division-by-subnormal anomalies required by spec. |
+| 2 | KISS / YAGNI | `ports.py` (L61-98): protocols defined ahead of prompts 5-8. | **LEAVE** | Explicit architectural contracts defined in Prompt 2. |
+| 3 | SOLID | `own_processes.py` (L135-219): `_refresh_and_measure` handles candidate iteration, deduplication, priming, measurement, and cache pruning in one block. | **FIX NOW** | Extract `_measure_candidate` helper to separate single process measurement from loop coordination (SRP). |
+| 3 | SOLID | Interfaces depend on abstractions (protocols), classes have clear single roles. | **No findings** | Compliant. |
+| 4 | Separation of concerns | Pure calculation separated from I/O; `psutil` confined strictly to `own_processes.py`. | **No findings** | Compliant. |
+| 5 | Clean architecture | Inward dependencies enforced by import-linter (4 contracts kept). | **No findings** | Compliant. |
+| 6 | Low coupling, high cohesion | `fakes.py` (L131): `RecordingExporter` raises error message `"store down"` copied from store. | **FIX NOW** | Change error message to `"exporter down"` and update test. |
+| 6 | Low coupling, high cohesion | `test_own_processes.py` accesses private `_children`, `_raise_on` on `FakeProcess`. | **LEAVE** | Scriptable test doubles intentionally expose setup handles for test control. |
+| 7 | Security by design | Read-only operations, no shell calls, inputs validated, no secrets, no bare except. | **No findings** | Compliant. |
+| 8 | Design patterns | Patterns (Fakes, Protocols, Sliding Window) solve real coupling without gratuitous complexity. | **No findings** | Compliant. |
+| 9 | Tests | Tests verify behavior not implementation; Hypothesis properties check invariants; no tests weakened. | **No findings** | Compliant. |
+| 10 | Refactoring | Refactor in small behavior-preserving steps with green checks between each. | **Action Plan** | Execute 4 atomic refactorings with `make check` verified between each. |
+
+#### Refactorings Executed
+1. **Commit `d2aabbd`**: `refactor(collector): DRY up fail-on-demand logic in test fakes`
+   - Extracted `_FailOnDemand` mixin in `backend/src/mendro/collector/fakes.py`, eliminating duplicate decrement logic in `InMemorySampleStore` and `RecordingExporter`.
+   - Corrected error message in `RecordingExporter` to `"exporter down"` (fixing copy-paste `"store down"` message) and updated `test_fakes.py`.
+2. **Commit `a120e5a`**: `refactor(collector): consolidate model field bounds and remove duplicate validators`
+   - Replaced custom `@field_validator` methods in `RawReading` (`ports.py`) and `OwnUsage` (`own_processes.py`) with declarative Pydantic `Field(ge=..., le=..., allow_inf_nan=False)` bounds.
+   - Removed unused/deferred `import math` statements in validators, keeping models concise and declarative.
+3. **Commit `b87f0e2`**: `refactor(collector): decompose process measurement from cache management in OwnProcessSet`
+   - Extracted cohesive private helper `_read_process_usage` in `own_processes.py` to handle individual process CPU/RSS reading and baseline establishment.
+   - Simplified `_refresh_and_measure` loop from 80 lines of nested exception handlers down to 35 clean lines.
+4. **Commit `8d3bff8`**: `refactor(test): DRY up test process set setup in test_own_processes`
+   - Introduced `make_test_process_set` builder helper in `backend/tests/collector/test_own_processes.py`.
+   - Replaced repeated boilerplate across 18 tests, cutting 174 lines of duplicate setup code while preserving 100% test coverage.
+
+#### Post-Audit Gate Status
+- `ruff check` + `ruff format --check`: clean (40 files).
+- `mypy --strict` on collector + models + verifier: 0 issues (12 files).
+- `mypy` on full backend: 0 issues (40 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- `pytest`: 146 passed, 2 deselected in 1.21s.
+- `test-live`: 2 passed in 0.74s.
+- Line coverage on collector modules:
+  - `own_processes.py`: **100%** (96 stmts)
+  - `ports.py`: **100%** (29 stmts)
+  - `rates.py`: **100%** (72 stmts)
+  - `fakes.py`: **100%** (53 stmts)
+
+### Prompt 5 Summary: PsutilReader
+
+#### What Was Built
+1. **`backend/src/mendro/collector/reader.py`** — Hardware metric reader adapter implementing `RawReader`:
+   - `OwnUsageSource`: `@runtime_checkable` protocol with `prime() -> None` and `measure() -> OwnUsage`.
+   - `LOOPBACK_INTERFACES`: `frozenset({"lo", "lo0"})`.
+   - `PsutilReader`:
+     - Reads CPU, RAM, disk, and network I/O, subtracting own load.
+     - Single private percentage conversion/clamping helper `_to_pct()` ensuring all percentages are finite and bounded to [0.0, 100.0]. Clamping at 0.0 is the deliberate answer for own-load overshoots.
+     - Never fabricates numbers: invalid CPU core counts, zero or negative memory totals, invalid disk capacities, and `psutil.Error`/`OSError` immediately raise `ReadError` retaining `__cause__`.
+     - Tracks `last_own_usage` property updated on every `read()` without leaking `OwnProcessSet` internals.
+     - Full documentation on process baseline tracking, loopback exclusion, and APFS shared space.
+2. **`backend/tests/collector/fake_psutil.py`** — Extended fake double:
+   - Added scriptable return values and fault injection for `cpu_percent`, `cpu_count`, `virtual_memory`, `disk_usage`, and `net_io_counters`.
+3. **`backend/tests/collector/test_reader.py`** — 38 tests total (36 automated unit/property + 2 opt-in live tests):
+   - Exact arithmetic (CPU, RAM, disk, network summation).
+   - Clamping behavior (own load exceeding system load).
+   - Network loopback exclusion and monotonic counter return.
+   - Comprehensive error handling (parametrized across all psutil calls + non-finite values).
+   - Zero-I/O in `__init__`, blank path rejection.
+   - Protocol satisfaction (`RawReader`, `OwnUsageSource`).
+   - Hypothesis property tests (`derandomize=True, deadline=None`).
+   - Opt-in live tests on macOS (`@pytest.mark.live`): real reading smoke + own busy-loop detection.
+
+#### Coverage
+- `reader.py`: **100% line coverage** (84 statements, 0 missed).
+- All other collector modules remain at **100% line coverage** (`own_processes.py`, `ports.py`, `rates.py`, `fakes.py`).
+- Total backend coverage: **97%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (42 files).
+- `mypy --strict` on collector + models + verifier: 0 issues (13 files).
+- `mypy` on full backend: 0 issues (42 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- Standard test run: 183 passed, 4 deselected in 1.34s.
+- Live test run (`make test-live` recipe): 4 passed in 1.79s on macOS. Zero lingering child processes.
+
+#### What Failed
+- Nothing. All requirements, formulas, and gates passed cleanly.
+
+#### What is Next
+- Prompt 6: `Collector` assembly.
+
+### Prompt 6 Summary: Collector Assembly
+
+#### What Was Built
+1. **`backend/src/mendro/collector/collector.py`** — Collector assembly coordinating components:
+   - `Collector(reader, clock, flags, growth, rates)`: Fully injected, zero psutil/sqlite3/opentelemetry/storage imports.
+   - `Collector.from_settings(settings, reader, clock, flags=None)`: Convenience constructor using `settings.growth_window_s` and `NullFlags` default.
+   - `warm_up() -> None`: Primes reader via `reader.prime()`, executes one read discarded for data but used to seed `rates.update(ts, net_bytes_total)` and `growth.update(ts, disk_pct)` baselines. Resets calculators on repeated calls. Leaves `warmed_up = False` on `ReadError`.
+   - `collect() -> Sample`: Enforces `warmed_up` precondition (raising `RuntimeError` if not warmed up). Reads fresh metrics first (ensuring `ReadError` leaves calculator state intact), records timestamp from injected `Clock`, updates calculators, queries flags, and returns frozen `Sample`.
+2. **`backend/src/mendro/collector/fakes.py`** and **`tests/collector/test_fakes.py`**:
+   - Added shared `make_sample(**overrides)` builder to `fakes.py` and replaced local `_sample` fixture in `test_fakes.py`.
+   - Updated `FakeReader.__init__` to accept `Sequence[RawReading | ReadError] | None` for covariant compatibility.
+3. **`docs/COLLECTOR_DESIGN.md`**:
+   - Updated sections 3 and 7 to clarify that `Collector` owns warm-up via `warm_up()`, removing the obsolete note about the service discarding ticks.
+4. **`backend/tests/collector/test_collector.py`** — 19 comprehensive tests (18 automated + 1 opt-in live):
+   - Lifecycle: `warmed_up` flag, `warm_up()` priming and baseline seeding, reset on repeated `warm_up()`, `ReadError` handling.
+   - Enforcement: `collect()` raises `RuntimeError` before `warm_up()`.
+   - Exact values: network throughput in kbps (1,250,000 bytes over 10s = 1000.0 kbps), rising disk growth slope (1.2 %/min after 3 points).
+   - Flag toggling: independent `during_incident` and `llm_running` flag propagation.
+   - Failure atomicity: `ReadError` during collection leaves calculators uncorrupted for subsequent reads.
+   - Clock anomalies: backwards timestamps reset calculators and recover gracefully.
+   - Exception handling: flag provider exceptions propagate cleanly.
+   - Settings constructor: `from_settings` builds default/custom configurations properly.
+   - Property tests: Hypothesis property test verifying arbitrary valid readings and monotonic timestamps always yield valid bounded `Sample` instances.
+   - Integration test: Multi-tick integration with `PsutilReader`, `OwnProcessSet`, and `FakePsutil`.
+   - Live test: Opt-in macOS live test (`@pytest.mark.live`) running real sampling with `SystemClock` and `PsutilReader`.
+
+#### Coverage
+- `collector.py`: **100% line coverage** (41 statements, 0 missed).
+- All collector modules maintain **100% line coverage** (`collector.py`, `own_processes.py`, `ports.py`, `rates.py`, `reader.py`, `fakes.py`).
+- Total backend coverage: **97%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (44 files).
+- `mypy --strict` on collector + models + verifier: 0 issues (14 files).
+- `mypy` on full backend (src + tests): 0 issues (44 files).
+- `lint-imports`: 4 contracts kept, 0 broken.
+- Standard test run: 201 passed, 5 deselected in 1.59s.
+- Live test run (`make test-live` recipe): 5 passed in 4.92s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 7: SQLite schema and `SqliteSampleRepository`.
+
+### Prompt 7 Summary: SQLite Schema Migrations and SqliteSampleRepository
+
+#### What Was Built
+1. **`backend/src/mendro/storage/schema.py`** — Database schema and version-controlled migration engine:
+   - Module constants: `TABLE_METRIC_SAMPLE`, `COL_ID`, `COL_TS`, `COL_CPU_PCT`, `COL_RAM_PCT`, `COL_DISK_PCT`, `COL_DISK_GROWTH_PCT_PER_MIN`, `COL_NET_KBPS`, `COL_DURING_INCIDENT`, `COL_LLM_RUNNING`, `COL_ANOMALY_SCORE`, `IDX_METRIC_SAMPLE_TS`.
+   - Migration 1: creates `metric_sample` table and `idx_metric_sample_ts` index matching design section 8, including CHECK constraints (`during_incident IN (0,1)` and `llm_running IN (0,1)`) and nullable `anomaly_score REAL`.
+   - `migrate(conn) -> int`: applies pending migrations in order inside a transaction setting `PRAGMA user_version`. Idempotent. Raises `StorageError("database is newer than this software")` if `user_version` exceeds known migrations, refusing to touch the database.
+2. **`backend/src/mendro/storage/sample_repository.py`** — Thread-safe SQLite repository implementing `SampleStore`:
+   - `StorageError(Exception)`: public error wrapping `sqlite3.Error` and storage failures. Zero sqlite3 types exposed.
+   - `SqliteSampleRepository(db_path)`: supports `":memory:"` and filesystem paths. Automatically creates missing parent directories, enables `PRAGMA journal_mode=WAL` and `synchronous=NORMAL`, and migrates on open.
+   - Guarded by `threading.RLock` around all operations for multi-threaded worker safety under APScheduler.
+   - Context manager (`__enter__`/`__exit__`) and idempotent `close()`. After close, every method raises `StorageError`.
+   - Methods:
+     - `add(sample) -> None`: validates finite timestamp, inserts sample.
+     - `add_many(samples) -> int`: atomic single transaction. An iterable error halfway rolls back cleanly leaving zero inserted rows.
+     - `latest(n: int) -> list[Sample]`: returns n newest in chronological order (`ts ASC, id ASC`), validated `n >= 1`.
+     - `range(start, end) -> list[Sample]`: half-open interval `ts >= start and ts < end` in chronological order, validated `start <= end` and finite.
+     - `training_window(since, exclude_flagged=True) -> list[Sample]`: `ts >= since` in chronological order; when `exclude_flagged=True`, omits rows with `during_incident=1 OR llm_running=1`.
+     - `count() -> int`: total rows in table.
+     - `prune(older_than) -> int`: deletes `ts < older_than`, retaining boundary rows (`ts == older_than`).
+   - Boundary validation raises `ValueError` for caller bugs; internal sqlite3 failures raise `StorageError` with `__cause__`.
+   - `_sample_to_row` and `_row_to_sample` private mapping functions ensuring bit-for-bit float preservation and 0/1 integer booleans. `anomaly_score` written as NULL and never read into `Sample`.
+   - All SELECT queries share a single `_SELECT_COLUMNS` constant.
+   - Injection safety: all SQL queries use bound parameters (`?`), verified by static AST/code review assertions.
+3. **`backend/src/mendro/storage/__init__.py`**:
+   - Cleanly re-exports only `SqliteSampleRepository` and `StorageError`.
+4. **Architecture & Tooling**:
+   - `backend/pyproject.toml`: added `Storage independence` import-linter contract forbidding `mendro.storage` from importing collector, verifier, planners, matcher, explain, api, notify, executor, evidence, or config. Added `mendro.storage.*` to strict mypy overrides.
+   - `Makefile`: updated `typecheck` target so `mypy --strict` covers `backend/src/mendro/storage/`.
+   - `backend/tests/test_arch.py`: added `test_storage_has_no_dependencies_on_forbidden_mendro_layers`.
+   - `docs/COLLECTOR_DESIGN.md`: updated Section 8 with explicit semantics for `latest`, `range`, `training_window`, and `prune`.
+   - `.gitignore`: added explicit patterns `.local/` and `*.db`.
+5. **Tests**:
+   - `backend/tests/storage/test_schema.py`: 8 tests covering fresh migration, idempotency, version downgrade rejection, CHECK constraints, nullable anomaly score, column constants, and error handling.
+   - `backend/tests/storage/test_sample_repository.py`: 30 tests covering protocol satisfaction, bit-for-bit float round-trip, Hypothesis property testing, chronological ordering, half-open range queries, training window flag filtering, boundary retention in prune, atomic add_many rollbacks, WAL mode on file DBs, automatic directory creation, multi-threaded concurrent writes (1000 samples across 4 threads on both in-memory and file DBs), lifecycle after close, context manager auto-close on error, boundary validation errors, internal sqlite3 error wrapping, and injection safety parameter binding verification.
+
+#### Coverage
+- `src/mendro/storage/schema.py`: **100% line coverage** (44 statements, 0 missed).
+- `src/mendro/storage/sample_repository.py`: **100% line coverage** (140 statements, 0 missed).
+- `src/mendro/storage/__init__.py`: **100% line coverage** (2 statements, 0 missed).
+- All collector modules maintain **100% line coverage** (`collector.py`, `own_processes.py`, `ports.py`, `rates.py`, `reader.py`, `fakes.py`).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (49 files).
+- `mypy --strict` on collector + models + verifier + storage: 0 issues (17 files).
+- `mypy` on full backend (src + tests): 0 issues (49 files).
+- `lint-imports`: 5 contracts kept, 0 broken (`Storage independence` and `Collector independence` verified).
+- Standard test run: 240 passed, 5 deselected in 1.84s.
+- Live test run (`make test-live` recipe): 5 passed in 4.93s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 8: OpenTelemetry adapter (`OtelSampleExporter`). Requires developer approval to install `opentelemetry-api` and `opentelemetry-sdk`.
+
+### Prompt 8 Summary: OpenTelemetry Adapter (OtelSampleExporter)
+
+#### What Was Built
+1. **Dependency Pinning (`backend/requirements.txt`)**:
+   - Pinned exact versions installed with one-line comments:
+     `opentelemetry-api==1.45.2` (metrics instrumentation API)
+     `opentelemetry-sdk==1.45.2` (in-memory MeterProvider and reader)
+     `opentelemetry-semantic-conventions==0.66b2` (SDK dependency)
+   - Committed in `0ee439d`: `deps: pin opentelemetry`.
+2. **Ports Exception (`backend/src/mendro/collector/ports.py`)**:
+   - Added `ExportError(Exception)` as the sole exception type raised by exporters.
+   - Tested in `backend/tests/collector/test_ports.py` confirming `ExportError` is distinct from `ReadError`.
+   - Committed in `3e69029`: `collector: add ExportError`.
+3. **OpenTelemetry Sample Exporter (`backend/src/mendro/collector/otel.py`)**:
+   - `MetricSpec` frozen dataclass and `METRIC_SPECS` module-level specification table defining the five synchronous gauges:
+     - `system.cpu.utilization` (unit `"1"`): `cpu_pct / 100.0`
+     - `system.memory.utilization` (unit `"1"`): `ram_pct / 100.0`
+     - `system.filesystem.utilization` (unit `"1"`): `disk_pct / 100.0`
+     - `mendro.disk.growth` (unit `"%/min"`): `disk_growth_pct_per_min` (signed)
+     - `mendro.network.throughput` (unit `"kbit/s"`): `net_kbps`
+   - Zero copy-paste per-metric code: `export()` loops over `METRIC_SPECS`.
+   - Flags (`during_incident`, `llm_running`) are deliberately not exported (YAGNI). Sample timestamp is stamped by SDK recording time (documented in class docstring).
+   - `OtelSampleExporter`:
+     - Creates its own isolated `MeterProvider` with `InMemoryMetricReader` and `Resource.create({"service.name": service_name})`.
+     - Never calls global setters (`metrics.set_meter_provider`) and never touches global state.
+     - Never touches the network; contains no network exporter imports.
+     - `export(sample: Sample) -> None`: records all five gauges; wraps OpenTelemetry errors in `ExportError`.
+     - `latest_values() -> dict[str, float]`: collects latest values from in-memory reader as plain `{metric_name: value}` with no OpenTelemetry types in public signatures. Returns `{}` before first export.
+     - `close() -> None`: shuts down provider idempotently; `export()` and `latest_values()` raise `ExportError` after close. Supports `__enter__`/`__exit__` context management.
+4. **Architecture Contracts (`backend/pyproject.toml`)**:
+   - Added `OpenTelemetry isolation` contract (`include_external_packages = true`): forbids any mendro module from importing `opentelemetry`, with `ignore_imports = ["mendro.collector.otel -> opentelemetry"]`.
+   - Added `Psutil isolation` contract (`include_external_packages = true`): forbids any mendro module from importing `psutil`, with `ignore_imports = ["mendro.collector.own_processes -> psutil", "mendro.collector.reader -> psutil"]`.
+   - Total contracts: 7 kept, 0 broken.
+   - Demonstrated contract enforcement: temporarily adding `import opentelemetry` to `collector/collector.py` caused `lint-imports` to fail with `OpenTelemetry isolation BROKEN: mendro.collector.collector -> opentelemetry (l.11)`, then cleanly reverted.
+5. **Documentation (`docs/COLLECTOR_DESIGN.md`)**:
+   - Updated Section 9 to specify that the adapter raises `ExportError` while the service guards and counts failures, instances maintain no global state, documents the five gauges with units, and notes unexported flags and timestamps.
+6. **Tests (`backend/tests/collector/test_otel.py`)**:
+   - 16 tests covering protocol satisfaction, empty dictionary before export, exact values and units, latest-wins on consecutive exports, instance isolation, untouched global meter provider, single in-memory reader, clean subprocess verifying zero network exporters imported, idempotent close, `ExportError` after close, context manager exit handling, error translation on gauge failure, error translation on reader/shutdown failure, and Hypothesis property tests (`derandomize=True, deadline=None`).
+
+#### Coverage
+- `src/mendro/collector/otel.py`: **100% line coverage** (67 statements, 0 missed).
+- All collector modules maintain **100% line coverage** (`collector.py`, `fakes.py`, `otel.py`, `own_processes.py`, `ports.py`, `rates.py`, `reader.py`).
+- All storage modules maintain **100% line coverage** (`sample_repository.py`, `schema.py`, `__init__.py`).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (51 files).
+- `mypy --strict` on collector + models + verifier + storage: 0 issues (18 files).
+- `mypy` on full backend (src + tests): 0 issues (51 files).
+- `lint-imports`: 7 contracts kept, 0 broken.
+- Standard test run: 258 passed, 5 deselected in 2.21s.
+- Live test run (`make test-live` recipe): 5 passed in 4.93s on macOS.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 9: `CollectorService` (APScheduler background loop, `tick()` method with error isolation, failure counters, and retention pruning job).
+
+### Prompt 9 Summary: CollectorService and Application Composition Root
+
+#### What Was Built
+1. **Ports Protocol (`backend/src/mendro/collector/ports.py`)**:
+   - Added `@runtime_checkable` protocol `SamplePruner` with `prune(older_than: float) -> int`.
+   - Satisfied structurally by `SqliteSampleRepository`.
+2. **Settings Extensions (`backend/src/mendro/config/settings.py`)**:
+   - Added module constant `SECONDS_PER_DAY: float = 86400.0`.
+   - Added `prune_interval_s: float = Field(default=3600.0)` with validation (`prune_interval_s > 0`).
+   - Added `@property retention_s -> float` calculating `retention_days * SECONDS_PER_DAY`.
+3. **CollectorService (`backend/src/mendro/collector/service.py`)**:
+   - `CollectorStats`: frozen Pydantic model (`ticks`, `stored`, `collect_failures`, `store_failures`, `export_failures`, `prune_failures`, `pruned_rows`, `consecutive_collect_failures`, `last_success_at`).
+   - `CollectorService`: wraps APScheduler `BackgroundScheduler` (injected or default, with `# type: ignore[import-untyped]` for APScheduler untyped package).
+   - Lazy warm-up: first tick(s) call `collector.warm_up()` guarded as the "collect" step, returning `None`. Second tick collects the first real `Sample`.
+   - Pipeline with failure isolation: `collect` -> `store` -> `export`. Guarded by single `_guarded` exception boundary catching `Exception` only (`BaseException` such as `KeyboardInterrupt` propagates immediately).
+   - `stats()`: returns immutable snapshot protected by `threading.Lock`.
+   - Consecutive failure tracking & logging: WARNING logged on 3rd consecutive failure (`CONSECUTIVE_FAILURE_WARNING = 3`), suppressed on 4th/5th; INFO logged upon recovery. Applied uniformly to collect, store, export, and prune.
+   - Retention pruning: `prune_once()` deletes samples older than `now - retention_s`. Runs synchronously once at `start()` before adding periodic background job.
+   - Single-use lifecycle: `start()` raises `RuntimeError` if already started or stopped. Idempotent `stop(wait=True)`. Context manager support (`__enter__`/`__exit__`).
+4. **Composition Root (`backend/src/mendro/main.py`)**:
+   - `build_collector_service(settings, stack, clock=None, flags=None) -> CollectorService`:
+     - Single composition root where concrete classes (`OwnProcessSet`, `PsutilReader`, `Collector`, `SqliteSampleRepository`, and optional `OtelSampleExporter`) meet.
+     - Registers resource cleanup callbacks with `contextlib.ExitStack`.
+     - Logs `config_warnings` at WARNING level.
+     - Returns unstarted service.
+5. **Design Doc Updates (`docs/COLLECTOR_DESIGN.md`)**:
+   - Section 7: clarified lazy warm-up behavior on first tick.
+   - Section 10: documented guarded-step helper, consecutive logging rule, `SamplePruner`, lifecycle, and `main.py` factory with ExitStack.
+   - Section 11: added `prune_interval_s` (default 3600s) to the settings table.
+6. **Tests**:
+   - `backend/tests/collector/test_service.py` (36 tests): warm-up, failure isolation, last_success_at, consecutive failure logging, BaseException propagation, thread safety, pruning, start/stop lifecycle, real BackgroundScheduler integration, Hypothesis property test, and opt-in live test.
+   - `backend/tests/test_main.py` (5 tests): otel_enabled toggles exporter, ExitStack cleans up repo and exporter, config warnings logged, custom clock and flags injected.
+
+#### Coverage
+- `src/mendro/collector/service.py`: **99% line coverage** (175 statements, 2 miss on defensive fallback).
+- `src/mendro/main.py`: **100% line coverage** (29 statements, 0 miss).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (55 files).
+- `mypy --strict` on models + verifier + collector + storage: 0 issues (19 files).
+- `mypy` on full backend (src + tests): 0 issues (55 files).
+- `lint-imports`: 7 contracts kept, 0 broken.
+- Standard test run: 302 passed, 6 deselected in 2.56s.
+- Live test run (`make test-live` recipe): 6 passed in 9.52s on macOS with zero leftover scheduler threads.
+
+#### What Failed
+- Nothing. All requirements and gates passed cleanly.
+
+#### What is Next
+- Prompt 10: Smoke CLI (`backend/src/mendro/collector/__main__.py`) and phase T1 close-out.
+
+### Prompt 10 Summary: Smoke CLI and Phase T1 Close-Out
+
+#### What Was Built
+1. **Smoke Test CLI (`backend/src/mendro/collector/__main__.py`)**:
+   - Implemented `main(argv=None, *, out=sys.stdout, clock=None, sleep=time.sleep, psutil_module=psutil) -> int`. Fully injectable for testing without real I/O, clocks, or processes.
+   - Command-line arguments via `argparse`:
+     - `--count`: integer >= 1 (default 10). Invalid values exit with code 2.
+     - `--interval`: float > 0 (default `CollectorSettings().interval_s`). Invalid values exit with code 2.
+     - `--disk-path`: path string (default `CollectorSettings().disk_path`).
+     - Defaults dynamically sourced from `CollectorSettings`, never duplicated as literals.
+   - Fixed-width formatted output via pure function `format_row(sample, own_usage)` and module constant `HEADER`:
+     - Columns: `TIME` (local HH:MM:SS), `CPU %`, `RAM %`, `DISK %`, `GROWTH %/MIN`, `NET KBIT/S`, `OWN PROCS`, `OWN CPU %`.
+     - Floats formatted to one decimal place; own usage pulled from `reader.last_own_usage`.
+   - Error handling:
+     - `ReadError` during `warm_up()` prints `warm-up failed: <msg>` to `out` and returns 1.
+     - `ReadError` during collection prints `read failed: <msg>` for that row and continues the loop.
+     - Returns 0 if >= 1 sample printed, 1 if all failed.
+     - `KeyboardInterrupt` prints `stopped` to `out` and returns 130 without traceback.
+   - Strictly read-only: writes zero files, no database, opens no network connections.
+   - Executable module entrypoint: `if __name__ == "__main__": raise SystemExit(main())`.
+2. **Makefile Integration (`Makefile`)**:
+   - Added `collector-smoke` target: `cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.collector --count 10 --interval 2`. Added to `.PHONY` and `help`.
+3. **Live Acceptance Test (`backend/tests/collector/test_reader.py`)**:
+   - Added `test_live_own_load_exclusion_acceptance` (design section 14, item 3):
+     - Uses `_PsutilCpuProxy` to record real system `cpu_percent` values during `read()`.
+     - Spawns a CPU busy-loop child process (`while True: pass`).
+     - Asserts `reader.last_own_usage.cpu_core_pct > 50.0` (child counted as own process).
+     - Asserts returned `cpu_pct` strictly equals `clamp((recorded_system_pct * ncpu - own.cpu_core_pct) / ncpu, 0, 100)` within 1e-6.
+     - Asserts that unless clamped at 0, returned `cpu_pct` is lower than raw system figure by `own.cpu_core_pct / ncpu`.
+     - Process cleanup guarded with timeout limit ensuring zero orphan processes remain.
+4. **Unit & Integration Tests (`backend/tests/collector/test_main_cli.py`)**:
+   - 15 tests covering `format_row` with/without own usage, `main` 3-count success, defaults matching `CollectorSettings`, warm-up failure returning 1, mid-run ReadError continuing, all rows failing returning 1, `KeyboardInterrupt` returning 130, invalid argument rejection with exit code 2, and assertion that nothing is written to disk.
+
+#### Coverage
+- `src/mendro/collector/__main__.py`: **100% line coverage** (66 statements, 0 missed).
+- `src/mendro/collector/service.py`: **99% line coverage** (175 statements, 2 miss on defensive fallback).
+- `src/mendro/main.py`: **100% line coverage** (29 statements, 0 miss).
+- `src/mendro/storage/sample_repository.py`: **100% line coverage** (140 statements, 0 miss).
+- Total backend coverage: **98%**.
+
+#### Gates Passed
+- `ruff check` + `ruff format --check`: clean (58 files).
+- `mypy --strict` on models + verifier + collector + storage: 0 issues (20 files).
+- `mypy` on full backend (src + tests): 0 issues (58 files).
+- `lint-imports`: 7 contracts kept, 0 broken.
+- Standard test run: 317 passed, 7 deselected in 2.68s.
+- Live test run (`make test-live` recipe): 7 passed in 10.58s on macOS with zero leftover child or scheduler processes.
+- Smoke test (`make collector-smoke`): printed 10 real samples on macOS with own CPU subtraction demonstrated.
+
+---
+
+### T1 Unused-Code Review
+
+For every public name in `collector/` and `storage/`, callers and classifications are reported below:
+
+| Module | Public Name | Callers | Classification | Action / Planned Phase |
+|---|---|---|---|---|
+| `ports.py` | `ReadError` | `reader.py`, `collector.py`, `service.py`, `__main__.py` | In use | Active |
+| `ports.py` | `ExportError` | `otel.py`, `service.py` | In use | Active |
+| `ports.py` | `RawReading` | `reader.py`, `collector.py` | In use | Active |
+| `ports.py` | `RawReader` | Protocol implemented by `PsutilReader` | In use | Active |
+| `ports.py` | `FlagProvider` | Protocol implemented by `NullFlags` | In use | Active |
+| `ports.py` | `SampleStore` | Protocol implemented by `SqliteSampleRepository` | In use | Active |
+| `ports.py` | `SampleExporter` | Protocol implemented by `OtelSampleExporter` | In use | Active |
+| `ports.py` | `SamplePruner` | Protocol implemented by `SqliteSampleRepository` | In use | Active |
+| `ports.py` | `NullFlags` | `collector.py`, `main.py`, `__main__.py` | In use | Active |
+| `rates.py` | `BITS_PER_BYTE`, `BITS_PER_KILOBIT`, `SECONDS_PER_MINUTE` | Internal to `rates.py` | In use | Active |
+| `rates.py` | `DiskGrowthTracker.update`, `.reset` | `collector.py` | In use | Active |
+| `rates.py` | `DiskGrowthTracker.count` | Tests only | **LEAVE** | Phase T2: detector diagnostic inspection of points collected in growth window. |
+| `rates.py` | `RateCalculator.update`, `.reset` | `collector.py` | In use | Active |
+| `own_processes.py` | `OwnUsage` | `reader.py`, `__main__.py` | In use | Active |
+| `own_processes.py` | `OwnProcessSet.prime`, `.measure` | `reader.py` | In use | Active |
+| `own_processes.py` | `OwnProcessSet.cache_size` | Tests only | **LEAVE** | Cache hygiene and process count monitoring. |
+| `reader.py` | `LOOPBACK_INTERFACES` | Internal to `reader.py` | In use | Active |
+| `reader.py` | `OwnUsageSource` | Protocol implemented by `OwnProcessSet` | In use | Active |
+| `reader.py` | `PsutilReader.prime`, `.read` | `collector.py` | In use | Active |
+| `reader.py` | `PsutilReader.last_own_usage` | `__main__.py` | In use | Active |
+| `collector.py` | `Collector.from_settings`, `.warm_up`, `.collect`, `.warmed_up` | `service.py`, `main.py`, `__main__.py` | In use | Active |
+| `otel.py` | `MetricSpec`, `METRIC_SPECS` | Internal to `otel.py` | In use | Active |
+| `otel.py` | `OtelSampleExporter.export`, `.close`, `__enter__`, `__exit__` | `service.py`, `main.py` | In use | Active |
+| `otel.py` | `OtelSampleExporter.latest_values` | Tests only | **LEAVE** | Phase V2: VM live verification asserting gauge values in-memory. |
+| `service.py` | `CONSECUTIVE_FAILURE_WARNING`, `MISFIRE_GRACE_FRACTION` | Internal to `service.py` | In use | Active |
+| `service.py` | `CollectorStats` | `CollectorService.stats()` | In use | Active |
+| `service.py` | `CollectorService.tick`, `.prune_once`, `.start`, `.stop`, `__enter__`, `__exit__` | `main.py`, APScheduler loop | In use | Active |
+| `service.py` | `CollectorService.stats` | Tests only | **LEAVE** | Phase T2 daemon health checks & Track F API service status endpoint. |
+| `__main__.py` | `HEADER`, `format_row`, `main` | CLI execution (`python -m mendro.collector`) | In use | Active |
+| `storage/schema.py` | `TABLE_METRIC_SAMPLE`, `COL_*`, `IDX_*`, `MIGRATIONS` | `schema.py`, `sample_repository.py` | In use | Active |
+| `storage/schema.py` | `StorageError`, `migrate` | `sample_repository.py`, `storage/__init__.py` | In use | Active |
+| `storage/sample_repository.py` | `SqliteSampleRepository.add`, `.prune`, `.close`, `__enter__`, `__exit__` | `service.py`, `main.py` | In use | Active |
+| `storage/sample_repository.py` | `SqliteSampleRepository.add_many` | Tests only | **LEAVE** | Phase T2 synthetic dataset ingestion and Phase V1 test application. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.count` | Tests only | **LEAVE** | Phase T2 dataset validation and Phase V1 test app. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.latest` | Tests only | **LEAVE** | Phase T2 detector online scoring window retrieval. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.range` | Tests only | **LEAVE** | Phase T3 incident evidence range queries and dashboard historical charts. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.training_window` | Tests only | **LEAVE** | Phase T2 baseline training data loader (excluding flagged samples). |
+
+**Unused-Code Finding:** Zero items classified FIX NOW. All public names with zero current non-test callers are specifically required by later planned phases (T2, T3, V1, V2).
+
+---
+
+### T1 Standards Audit 5-10
+
+Audit of code from Prompts 5 to 10 (`reader.py`, `collector.py`, `otel.py`, `service.py`, `__main__.py`, `schema.py`, `sample_repository.py`, and `main.py`) against the 10 engineering standards:
+
+| # | Standard | Findings | Classification | Reasoning |
+|---|---|---|---|---|
+| 1 | DRY | In `service.py`, single `_guarded` helper encapsulates error catching, counting, and consecutive failure logging across collect, store, export, and prune. `__main__.py` reuses `format_row` and extracts defaults from `CollectorSettings`. | **LEAVE** | Compliant. Zero duplicate logic. |
+| 2 | KISS / YAGNI | `OtelSampleExporter` uses an in-memory SDK reader without OTLP network exporters. `SqliteSampleRepository` uses standard library `sqlite3` without an ORM. `__main__.py` has no unnecessary `--store` flag. | **LEAVE** | Compliant. Built only what is needed. |
+| 3 | SOLID | Single Responsibility: `Collector` coordinates; `PsutilReader` reads; `SqliteSampleRepository` stores; `OtelSampleExporter` exports; `CollectorService` schedules. Interface Segregation: `SamplePruner` separates retention from query methods. Dependency Inversion: all core coordination depends on protocols. | **LEAVE** | Compliant. Strict adherence to SOLID. |
+| 4 | Separation of Concerns | Hardware sampling, math calculation, storage serialization, and telemetry formatting are strictly isolated across modules. `main.py` is the single composition root. | **LEAVE** | Compliant. Clean separation. |
+| 5 | Clean Architecture | Inward dependencies enforced by `import-linter` (7 contracts kept, 0 broken). `collector` never imports `storage`. `models` imports nothing outside itself. `psutil` and `opentelemetry` strictly isolated. | **LEAVE** | Compliant. Contracts verified. |
+| 6 | Low Coupling, High Cohesion | Modules communicate via typed protocols and immutable models (`Sample`, `RawReading`, `OwnUsage`, `CollectorStats`). SQLite queries parameterised and encapsulated. | **LEAVE** | Compliant. Cohesive design. |
+| 7 | Security by Design | Collector and smoke CLI are strictly read-only toward the machine. No shell strings, no dynamic code execution, inputs validated at boundary. Storage writes restricted to configured path outside monitored root. | **LEAVE** | Compliant. Safe by construction. |
+| 8 | Design Patterns | Ports and Adapters, Composition Root (`main.py`), and Context Manager cleanup (`ExitStack`) used strictly to resolve decoupling without gratuitous complexity. | **LEAVE** | Compliant. Well-motivated patterns. |
+| 9 | Tests | Tests written first (failing test confirmed before each implementation). Comprehensive test suite (unit, property-based with Hypothesis, integration, live macOS tests). Zero tests weakened. | **LEAVE** | Compliant. High fidelity testing. |
+| 10 | Refactoring | Atomic, behavior-preserving commits with green verification checks before each commit. | **LEAVE** | Compliant. Clean history. |
+
+---
+
+### Carried Forward
+
+The following constraints, design details, and operational notes are carried forward into subsequent phases:
+- **T2 (Detector)**:
+  - Must tolerate timestamp gaps (caused by failed collection ticks or suspended machines) when assembling scoring windows.
+  - Must read training samples via `SqliteSampleRepository.training_window(since, exclude_flagged=True)`, not raw queries.
+  - Owns the `anomaly_score` column and must define its own migration 2 for indexing or score population.
+- **V2 (Live Collection on Linux VM)**:
+  - Re-verify CPU, RAM, disk, and network readings against Linux OS tools (`top`, `free -m`, `df -h`).
+  - Verify that the 2 GB loopback sandbox mount operates cleanly as `disk_path`.
+  - Validate that Linux numbers conform to the exact collector formulas.
+- **V6 (Owner-Facing Integration)**:
+  - `main.py` will supply real `FlagProvider` implementations wired to the incident manager and LLM planner (replacing `NullFlags`).
+- **Telemetry Limits**:
+  - macOS disk percentage figures in development are indicative only (due to APFS dynamic space sharing across container volumes) and are never used in evaluation results.
+  - Host network throughput across non-loopback interfaces includes Mendro's own network traffic (due to lack of per-process network counters in psutil); this documented limitation is stated in the engineering report.
+
+---
+
+### Phase T1 Completion & Sign-Off Status
+- **Status**: **Phase T1 complete, awaiting developer sign-off**.
+- **Done-When Criteria**: All 4 acceptance items from `docs/COLLECTOR_DESIGN.md` Section 14 verified and ticked.
+- **Branch**: `phase-T1-collector` (ready for merge to `main` upon approval).
+
+### T1 Starting State
+
+1. **T0 Completion Confirmation**:
+   - **Models**: `backend/src/mendro/models/core.py` implements all frozen Pydantic v2 models: `Sample`, `FixPlan`, `CheckResult`, `Decision`, `Approval`, `ActionSpec`, and `Policy`.
+   - **Enums**: `backend/src/mendro/models/enums.py` implements all enums: `Operation`, `FaultType`, `CheckStatus`, `Verdict`, `Risk`, `PlanSource`, `ReasonCode`.
+   - **Clock / FakeClock**: `backend/src/mendro/models/clock.py` implements `Clock` ABC, `SystemClock` (`time.time()`), and `FakeClock` (`now()`, `advance()`, `set()`).
+   - **Interfaces**: `backend/src/mendro/models/interfaces.py` defines `EvidenceSource`, `Planner`, and `Verifier`.
+   - **Policy Loader**: `backend/src/mendro/config/loader.py` reads `policy.yaml` into validated frozen `Policy` and `ActionSpec` instances.
+   - **FakeEvidence**: `backend/src/mendro/evidence/fake.py` provides dict-driven `FakeEvidence` conforming to `EvidenceSource` for deterministic tests.
+   - All T0 tests pass (19 tests, 93% line coverage), `mypy --strict` passes with 0 errors, and 3 architecture contracts are kept.
+
+2. **Sample Model Exact Fields** (`backend/src/mendro/models/core.py`):
+   ```python
+   class Sample(BaseModel):
+       model_config = ConfigDict(frozen=True)
+
+       timestamp: float
+       cpu_pct: float
+       ram_pct: float
+       disk_pct: float
+       disk_growth_pct_per_min: float
+       net_kbps: float
+       during_incident: bool
+       llm_running: bool
+   ```
+
+3. **Settings File Status and Contents** (`backend/src/mendro/config/settings.py`):
+   - The file exists (21 lines).
+   - Contents:
+     ```python
+     import os
+
+
+     class Settings:
+         def __init__(self) -> None:
+             self.env: str = os.getenv("MENDRO_ENV", "development")
+             self.sandbox_root: str | None = os.getenv("MENDRO_SANDBOX_ROOT", None)
+
+         def is_sandbox_configured(self) -> bool:
+             return bool(self.sandbox_root and self.sandbox_root.strip())
+
+         def assert_sandbox_configured(self) -> None:
+             if not self.is_sandbox_configured():
+                 msg = (
+                     "Sandbox root is not configured. "
+                     "Destructive actions refuse to run on un-sandboxed systems."
+                 )
+                 raise RuntimeError(msg)
+
+
+     settings = Settings()
+     ```
+   - Note: Currently lacks `CollectorSettings`, which will be added in Prompt 2.
+
+4. **Tooling & Config State**:
+   - **Makefile**: Defines targets `help`, `setup`, `lint`, `typecheck`, `arch`, `test`, `eval-mutations`, `detector-report`, `dashboard-build`, `check`, plus frontend targets (`frontend-install`, `frontend-dev`, `frontend-check`, `frontend-build`, `frontend-smoke`). Note: `collector-smoke` is not yet present; `typecheck` strictly checks `backend/src/mendro/models` and `backend/src/mendro/verifier`.
+   - **requirements.txt**: 60 pinned dependencies including `pydantic==2.14.3`, `psutil==7.2.2`, `APScheduler==3.11.3`, `hypothesis==6.170.15`, `import-linter==2.16`, `opentelemetry-api==1.45.2`. Missing: `opentelemetry-sdk`.
+   - **import-linter config** (`backend/pyproject.toml`): 3 contracts present: `Verifier independence`, `Planner independence from verifier`, and `Models independence`. Missing: `Collector independence` contract.
+
+5. **`make check` Honest Execution Report**:
+   - Running `make check` directly via the system `/usr/bin/make` fails at the macOS toolchain level with:
+     ```text
+     You have not agreed to the Xcode and Apple SDKs license. You must agree to the license below in order to use Xcode.
+     Press enter to display the license:
+     ```
+     This occurs because macOS routes `/usr/bin/make` through an Apple developer shim requiring license acceptance (`sudo xcodebuild -license accept`).
+   - Running the four underlying commands directly using `.venv` binaries:
+     - **lint** (`.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`): **PASSED** (all checks passed, 29 files already formatted).
+     - **typecheck** (`.venv/bin/mypy ...`): **PASSED** (0 issues in 7 strict source files, 0 issues in 29 total source files).
+     - **arch** (`cd backend && PYTHONPATH=src ../.venv/bin/lint-imports`): **PASSED** (3 contracts kept, 0 broken).
+     - **test** (`cd backend && ../.venv/bin/pytest --cov=src/mendro --cov-report=term-missing tests/`): **PASSED** (19 passed in 0.25s, 93% line coverage).
+   - Conclusion: All Python quality and test gates pass 100%. The Makefile failure is purely a host-level Xcode license prompt on `/usr/bin/make`.
+
+---
+
+### Section 15 Decisions Table
+
+| # | Decision | Recommended | Developer Approval |
+|---|---|---|---|
+| 1 | Sampling interval | 5 s | |
+| 2 | Growth window and method | 60 s, least-squares slope | |
+| 3 | Own processes | Agent tree only. Ollama handled by `llm_running`. | |
+| 4 | Flags | Injected via `FlagProvider`, `NullFlags` by default | |
+| 5 | Disk path | `/` on the Mac, sandbox mount in the VM, DB kept outside it | |
+| 6 | New dependencies | `opentelemetry-api` (already installed), `opentelemetry-sdk==1.45.2`. Nothing else. | |
+| 7 | Failed read | Store nothing, count the failure | |
+| 8 | `anomaly_score` column | Added now in SQLite table, nullable, used by T2 | |
+| 9 | Network own-traffic | Documented limit, not subtracted | |
+| 10 | Record as Decision 0006 | Yes (API reconciliation becomes 0007) | |
+
+---
+
+### T1 Implementation Plan (Prompts 1 – 10)
+
+#### P1: Plan and Gate (This Prompt)
+- **Files Created/Modified**: `PROGRESS.md`, `docs/decisions/0006-collector-design.md`.
+- **Tests**: None (planning only).
+- **Commands**: Branch checkout `git checkout -b phase-T1-collector`, state inspection commands, `make check` diagnostic runs.
+- **Gate**: Stop and wait for developer sign-off on plan, decisions, and required install commands.
+
+#### P2: Collector Ports, CollectorSettings, Fakes, Import-Linter Contract
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/ports.py`: `RawReading` (frozen), protocols `RawReader`, `FlagProvider`, `SampleStore`, `SampleExporter`, exception `ReadError`, and default `NullFlags`.
+  - Create `backend/src/mendro/collector/fakes.py`: `FakeReader`, `FakeFlags`, `InMemorySampleStore`, `RecordingExporter`.
+  - Modify `backend/src/mendro/config/settings.py`: Add `CollectorSettings` (`interval_s=5`, `growth_window_s=60`, `disk_path="/"`, `db_path=".local/mendro.db"`, `retention_days=14`, `own_process_names=[]`, `otel_enabled=True`) with validation.
+  - Modify `backend/pyproject.toml`: Add `Collector independence` import-linter contract (collector must not import verifier, planners, matcher, explain, api, notify, executor, storage); add `mendro.collector.*` to strict mypy overrides.
+- **Tests Written**:
+  - `backend/tests/test_collector_ports.py`: Unit tests for `RawReading` immutability, protocol compliance for fakes, `NullFlags` methods, `CollectorSettings` defaults and validation errors.
+  - `backend/tests/test_arch.py`: Extend to verify `Collector independence` contract.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && PYTHONPATH=src ../.venv/bin/lint-imports`
+  - `cd backend && ../.venv/bin/pytest tests/test_collector_ports.py tests/test_arch.py`
+
+#### P3: DiskGrowthTracker and RateCalculator (Pure Logic, Property Tests)
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/rates.py`: `RateCalculator` (converts cumulative byte counter deltas to kbps, handling resets and dt <= 0), `DiskGrowthTracker` (sliding deque of timestamp/disk_pct over `growth_window_s`, least-squares slope in %/min, returns 0.0 if < 3 points).
+- **Tests Written**:
+  - `backend/tests/test_rates.py`:
+    - Unit tests: `DiskGrowthTracker` flat line (0.0), positive ramp, decline, window eviction, < 3 points returning 0.0; `RateCalculator` normal delta, counter wrap/reset returning 0.0, zero/negative dt returning 0.0.
+    - Property tests (`hypothesis`): `RateCalculator` output is invariant non-negative float $\ge 0.0$; `DiskGrowthTracker` synthetic linear ramp slope matches input slope within numerical tolerance; timestamp jitter stability.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_rates.py`
+
+#### P4: OwnProcessSet
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/own_processes.py`: `OwnProcessSet` tracks current agent process and all recursive child processes plus configured `own_process_names`. Caches `psutil.Process` objects keyed by `(pid, create_time)` for baseline cpu tracking; handles `NoSuchProcess` and `AccessDenied` cleanly.
+- **Tests Written**:
+  - `backend/tests/test_own_processes.py`: Mocked `psutil` tests for process discovery, recursive child hierarchy traversal, named process matching, handling exited/zombie child processes (`NoSuchProcess`), permission errors (`AccessDenied`), and eviction of terminated pids from cache.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_own_processes.py`
+
+#### P5: PsutilReader
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/reader.py`: `PsutilReader` implementing `RawReader`. CPU subtraction: `(system_core_pct * ncpu - own_core_pct) / ncpu`, clamped to [0, 100]. RAM subtraction: `(used_bytes - own_rss_bytes) / total_bytes * 100`, clamped to [0, 100]. Disk percentage: `psutil.disk_usage(disk_path)` clamped [0, 100]. Network bytes: sum of sent+received across non-loopback NICs. Translates psutil exceptions to `ReadError`.
+- **Tests Written**:
+  - `backend/tests/test_reader.py`: Mocked `psutil` tests for CPU and RAM subtraction formulas, clamping when own process usage exceeds system usage, loopback exclusion, byte summation across multiple NICs, error translation to `ReadError`, and `prime()` execution.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_reader.py`
+
+#### P6: Collector Assembly
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/collector.py`: `Collector` assembling `RawReader`, `Clock`, `RateCalculator`, `DiskGrowthTracker`, and `FlagProvider`. Implements `collect() -> Sample`: coordinates reads, rate calculations, flags, clamps percentage bounds to [0.0, 100.0], rejects NaN/inf with `ReadError`, returns frozen `Sample`.
+  - Modify `backend/src/mendro/collector/__init__.py`: Export public collector classes and exceptions.
+- **Tests Written**:
+  - `backend/tests/test_collector.py`: Unit tests using `FakeReader`, `FakeClock`, `FakeFlags`. Verifies correct `Sample` assembly, timestamp alignment, clamping of boundary values, rejection of NaN/inf with `ReadError`, and flag propagation.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_collector.py`
+
+#### P7: SQLite Schema and SqliteSampleRepository
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/storage/schema.py`: Migration runner with `PRAGMA user_version`. Version 1 schema creates `metric_sample` table with nullable `anomaly_score REAL` and `idx_metric_sample_ts`.
+  - Create `backend/src/mendro/storage/sample_repository.py`: `SqliteSampleRepository` implementing `SampleStore` protocol. Methods: `add`, `add_many`, `latest`, `range`, `training_window` (excludes flagged samples), `count`, `prune`. WAL journal mode, `NORMAL` synchronous, thread-safe lock.
+  - Modify `backend/src/mendro/storage/__init__.py`: Export `SqliteSampleRepository`.
+- **Tests Written**:
+  - `backend/tests/test_storage.py`: SQLite tests in `:memory:` and temporary directory. Verifies schema migration, `Sample` round-trip insertion and retrieval, `latest(n)` ordering, `range` filtering, `training_window` exclusion of `during_incident` and `llm_running` samples, `prune` retention cleanup, and multithreaded concurrent write safety.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/storage`
+  - `cd backend && ../.venv/bin/pytest tests/test_storage.py`
+
+#### P8: OpenTelemetry Adapter
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/otel.py`: `OtelSampleExporter` implementing `SampleExporter`. Configures MeterProvider with in-memory reader; records gauge metrics for CPU, RAM, disk, network throughput, and `mendro.disk.growth`. Isolates exceptions; supports `otel_enabled=False` no-op mode.
+- **Tests Written**:
+  - `backend/tests/test_otel.py`: Verifies gauge recording upon `export(sample)`, validates metric values via in-memory SDK reader, confirms zero outbound network calls, tests error isolation when meter fails, and verifies no-op behavior when disabled.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_otel.py`
+
+#### P9: CollectorService (APScheduler)
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/service.py`: `CollectorService` managing recurring background jobs via APScheduler `BackgroundScheduler` (sampling job every `interval_s`, retention pruning job every 24h). Implements testable `tick()` method running collect $\rightarrow$ store $\rightarrow$ export with step isolation. Exposes `stats()` counter; logs single warning on 3 consecutive read failures. Clean `start()` and `stop()`.
+- **Tests Written**:
+  - `backend/tests/test_service.py`: Direct unit tests on `tick()`: reader failure increments counter and continues, storage failure does not halt export, export failure does not halt storage. Warning logging on 3 consecutive failures. Scheduler lifecycle start/stop tests.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/collector`
+  - `cd backend && ../.venv/bin/pytest tests/test_service.py`
+
+#### P10: Smoke CLI, Live Test, Makefile, Coverage, Close-Out
+- **Files Created/Modified**:
+  - Create `backend/src/mendro/collector/__main__.py`: CLI entry point (`python -m mendro.collector`) for standalone read-only sampling loop printing formatted tables to stdout.
+  - Create `backend/tests/test_live_collector.py`: Opt-in live test (`@pytest.mark.live`, skipped by default) running real psutil sampling and demonstrating own-process CPU exclusion with a spawned busy child process.
+  - Create `backend/tests/test_cli.py`: Unit tests for CLI flags (`--samples`, `--interval`, `--no-otel`, `--dry-run`).
+  - Modify `Makefile`: Add `collector-smoke` target; update `typecheck` target to include `backend/src/mendro/collector` and `backend/src/mendro/storage`.
+  - Modify `PROGRESS.md`: Record final test results, line coverage (>90% on collector and sample repository), smoke test output, and phase sign-off.
+- **Commands**:
+  - `.venv/bin/ruff check backend && .venv/bin/ruff format --check backend`
+  - `.venv/bin/mypy --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier backend/src/mendro/collector backend/src/mendro/storage`
+  - `cd backend && PYTHONPATH=src ../.venv/bin/lint-imports`
+  - `cd backend && ../.venv/bin/pytest --cov=src/mendro/collector --cov=src/mendro/storage/sample_repository --cov-report=term-missing tests/`
+  - `.venv/bin/python -m mendro.collector --samples 3 --dry-run`
+
+---
 
 ### Task 15 Summary: Polish and Handoff
 
