@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D3 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D4 (model and thresholds: ModelBundle, fit_bundle, score_sample, percentile thresholds).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D4 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D5 (persistence window and incident tracker: PersistenceWindow, IncidentTracker, property tests).
 
 ## Build Order (Objectives)
 
@@ -83,7 +83,7 @@
 - Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
 
 #### What is Next
-- Prompt D4: Model and thresholds (`thresholds.py`, `model.py`: `ModelBundle`, `fit_bundle`, `score_sample`, percentile calculation).
+- Prompt D3: Synthetic data generator (`backend/src/mendro/detector/synthetic.py`) with seeded normal load and five fault shapes with labels.
 
 ---
 
@@ -136,6 +136,60 @@
 
 #### What is Next
 - Prompt D4: Model and thresholds (`thresholds.py`, `model.py`: `ModelBundle`, `fit_bundle`, `score_sample`, percentile calculation).
+
+---
+
+### Prompt D4 Summary: Model and Thresholds
+
+#### What Passed
+1. **Thresholds (`backend/src/mendro/detector/thresholds.py`)**:
+   - `calculate_thresholds(scores, lower_pct, upper_pct) -> tuple[float, float]`:
+     Computes percentiles using linear interpolation (numpy default).
+     Validates bounds `0 < lower_pct < upper_pct < 100` and finite values.
+     Rejects empty input, non-finite scores, and non-finite calculated thresholds.
+     Enforces strict `upper > lower` rule, rejecting constant datasets where thresholds coincide.
+   - Tested in `backend/tests/detector/test_thresholds.py` (22 tests, including Hypothesis property test, 100% line coverage).
+2. **Model Bundle and Scoring (`backend/src/mendro/detector/model.py`)**:
+   - `ModelBundle`: Frozen Pydantic model (`forest`, `lower`, `upper`, `trained_at`, `n_samples`).
+     Forest object is opaque (`Any` type annotation), preventing sklearn types from leaking into public signatures.
+     Validates non-None forest, finite thresholds with `upper > lower`, finite timestamp, and `n_samples >= 1`.
+     Convenience methods `score_sample` and `sample_to_level`.
+   - `fit_bundle(samples, settings, trained_at=None, clock=None) -> ModelBundle`:
+     Trains `IsolationForest(n_estimators=settings.n_estimators, random_state=settings.seed, n_jobs=1, contamination="auto")`.
+     Enforces sample floor `len(samples) >= settings.min_train_samples`.
+     Rejects constant-feature datasets (`np.all(np.ptp(matrix, axis=0) == 0.0)`).
+     Calculates in-sample thresholds from training scores via `calculate_thresholds`.
+     Supports injected `Clock` or explicit `trained_at` timestamp.
+   - `score_sample(bundle, sample) -> float`:
+     Returns negated decision function (`-decision_function(x)`), ensuring higher scores indicate more anomalous readings.
+   - `score_samples(bundle, samples) -> np.ndarray`:
+     Vectorised batch scoring returning 1D float64 array of shape `(len(samples),)`.
+   - `score_to_level(score, lower, upper) -> DetectionLevel`:
+     Strict mapping: `UPPER` if `score > upper`, `LOWER` if `score > lower`, else `NORMAL`.
+   - `sample_to_level(bundle, sample, limits, score=None) -> tuple[DetectionLevel, DetectionSource]`:
+     Enforces policy hard floor: `level = max(model_level, limit_level)`.
+     When limits are breached (`limit_level == UPPER`), level is `UPPER` and source is `LIMIT`.
+     Ties at `UPPER` are broken in favor of `LIMIT`.
+     Level `NORMAL` strictly maps to source `NONE`.
+   - Tested in `backend/tests/detector/test_model.py` (25 tests, 100% line coverage):
+     - Determinism: same seed produces bit-for-bit identical thresholds and scores; different seed produces different results.
+     - Outlier sensitivity: samples from all 5 fault shapes score higher than held-out normal median score.
+     - Hard floor enforcement and tie-breaking verified for all level combinations.
+     - Concurrency: thread-safe bundle reference swapping verified across 4 reader threads with zero torn state.
+     - Hypothesis property test verifying monotonicity of `score_to_level`.
+3. **Architecture Contracts (`backend/pyproject.toml`, `backend/tests/test_arch.py`)**:
+   - Added `Sklearn isolation` contract (`include_external_packages = true`): forbids any mendro module from importing `sklearn`, with `ignore_imports = ["mendro.detector.model -> sklearn"]`.
+   - Extended `test_arch.py` with `test_sklearn_only_imported_by_detector_model` and added `thresholds`, `model`, `synthetic` to detector contract test.
+   - `make arch` passes: 11 contracts analyzed (68 files, 159 dependencies), **11 kept, 0 broken**.
+4. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, format clean, mypy strict clean across 29 source files, mypy backend clean across 73 source files, 11 arch contracts kept, **527 tests passed**, 7 deselected).
+   - Line coverage: `thresholds.py` at **100%**, `model.py` at **100%**, overall backend at **98%**.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D5: Persistence window and incident tracker (`backend/src/mendro/detector/persistence.py`, `backend/src/mendro/detector/tracker.py`, with Hypothesis property tests).
 
 ---
 
