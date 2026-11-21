@@ -1,0 +1,324 @@
+# Mendro Detector Design (Phase T2)
+
+Commit as `docs/DETECTOR_DESIGN.md`. This is the detailed design for phase T2. `ENGINEERING.md`, `VM_FREE_TRACK.md` and `COLLECTOR_DESIGN.md` stay the source for principles, phase order and the collector contracts. If a decision here changes, edit this file first, then the code, and record the reason in `docs/decisions/`.
+
+---
+
+## 1. Purpose and non-goals
+
+The detector turns the stream of `Sample`s into two things: an **anomaly score** for every sample, and a small **incident state machine** that says when something unusual has started, when it is serious enough to plan a fix, and when it has cleared.
+
+**It does:** extract features, train an Isolation Forest on the machine's own normal behaviour, derive two thresholds, score each sample, apply persistence, apply fixed safety limits, retrain on a schedule, and keep the incident state.
+
+**It does not:** decide what the fault is (T3 matcher), plan a fix (T3, T4), verify anything (T6), write incident records or explanations (later phases), or set `llm_running` (T4). It never changes the machine. It makes no network calls.
+
+## 2. Engineering standards (apply to every T2 prompt and every line of T2 code)
+
+These are the ten standards agreed for this project. Every T2 prompt repeats the "standing block" in section 2.2, and the close-out prompt audits the code against all ten.
+
+### 2.1 The ten standards and what they mean in the detector
+
+| # | Standard | In the detector this means |
+|---|---|---|
+| 1 | **DRY** | One feature list, one score-to-level function, one validation helper, one set of test builders. No copy-pasted thresholds or fixtures. |
+| 2 | **KISS / YAGNI** | Five features, one model type, two thresholds. No model registry, no pickling, no plugin system, no setting that nothing reads. |
+| 3 | **SOLID** | One reason to change per class (features, model, thresholds, persistence, tracker, retraining are separate). Depend on small protocols (`TrainingSource`, `ScoreSink`), not on the repository. |
+| 4 | **Separation of concerns** | Pure maths and state machines apart from I/O and scheduling. scikit-learn only in `model.py`. APScheduler only in `service.py`. |
+| 5 | **Clean architecture** | Dependencies point inward to `models`. `make arch` enforces it. The detector never imports the collector, storage, planners, verifier, matcher, explain, api, notify, executor or evidence. |
+| 6 | **Low coupling, high cohesion** | Small public surface per module. The tracker knows nothing about sklearn. The model knows nothing about incidents. |
+| 7 | **Security by design** | Read-only, no pickle (a model file is never loaded from disk), no shell, no bare `except` (one documented catch-all in the service), inputs validated at the boundary, no secrets. |
+| 8 | **Design patterns** | Only where one removes real duplication or coupling (immutable `ModelBundle` swapped atomically, a small state machine, ports and adapters). None for show. |
+| 9 | **Unit and integration testing** | Behaviour, not implementation. Exact-value tests, property tests, failure tests, one integration test per seam. Shared builders. Tests are never weakened. |
+| 10 | **Refactoring** | Behaviour-preserving, small steps, tests green after each. Every few prompts a short audit and cleanup, and a full audit at close-out. |
+
+### 2.2 Standing block (copied into every T2 prompt)
+
+```
+STANDARDS (apply while writing, report any deviation)
+- No duplicated logic: reuse existing helpers (fakes, fixtures, builders, constants, validators)
+  before writing new ones.
+- Smallest design that satisfies this prompt. No unused options, layers or settings.
+- One class, one job. Pure logic separate from I/O. Depend on protocols, not concrete adapters.
+- Dependencies point inward, `make arch` passes, no new forbidden imports.
+- Read-only toward the machine, no network, no shell strings, no pickle, no bare except,
+  inputs validated at the boundary.
+- A design pattern only if it removes real duplication or coupling.
+- Tests check behaviour, share fixtures and builders, and are never weakened.
+```
+
+### 2.3 Prompt rules (same as T1)
+
+Tests first. Do not change the `Sample` model, any contract, `policy.yaml` or a frozen decision without written approval. No new dependency or install without the exact command shown first and my approval. Never invent results: every number in `PROGRESS.md` comes from output that was actually run and pasted. Commit on `phase-T2-detector`, one concern per commit, do not merge and do not tag. Each prompt ends with: `make check` real output, coverage for the new files, `PROGRESS.md` updated, and a short summary.
+
+## 3. Design principles specific to the detector
+
+| Principle | Consequence |
+|---|---|
+| Learn only normal | Training uses `training_window(exclude_flagged=True)` plus a safety margin before incident runs, so a fault is not learned as normal. |
+| Fail safe | If a model cannot be trained or validated, the old model stays, or the detector stays in cold start on fixed limits. It never runs on a broken model. |
+| Two independent signals | The model score and the fixed policy limits both feed the level. A model that has drifted cannot hide a full disk. |
+| Deterministic | Fixed seed, injectable clock, decisions based on sample timestamps only, synthetic data from a seeded generator. |
+| Immutable state swaps | A model and its thresholds live in one frozen `ModelBundle`, replaced as a whole. A tick never sees a model paired with the wrong thresholds. |
+| Honest numbers | Thresholds are approved by the developer from real report output, not hard-coded from theory. |
+
+## 4. Data flow
+
+```
+ CollectorService tick -> store.add(sample) -> exporter.export(sample)
+                                                   |
+                                  FanOutExporter (OpenTelemetry, DetectionStep)
+                                                   |
+                                                   v
+ DetectionStep.export(sample)
+   |-- Detector.observe(sample)
+   |     |-- features(sample)                     (features.py)
+   |     |-- ModelBundle? -> score, level         (model.py, thresholds.py)
+   |     |      cold start -> fixed limits only
+   |     |-- FixedLimits.breached(sample)         (limits.py) -> hard floor
+   |     |-- IncidentTracker.update(level, ts)    (tracker.py, persistence.py)
+   |     v
+   |   Detection(score, level, source, mode, events)
+   |-- ScoreSink.write(ts, score, level)          (repository, migration 2)
+   v
+ events: OPENED, READY_FOR_PLANNING, CLEARED  -> later phases (T3 planner trigger, executor, dashboard)
+
+ DetectorService (APScheduler)
+   job "detector-retrain" every retrain_check_interval_s:
+     Retrainer.retrain() -> ModelBundle | None -> Detector.swap_bundle()
+
+ DetectorFlags (FlagProvider) -> Collector reads during_incident from the tracker state
+```
+
+The flag for sample N reflects the incident state **before** sample N is processed (the collector reads flags while collecting). That is correct: the flag means "an incident was already open when this was measured".
+
+## 5. Module layout and dependency rules
+
+```
+backend/src/mendro/
+  detector/
+    __init__.py
+    types.py          # DetectionLevel, DetectionMode, DetectionSource, EventType, Detection, IncidentEvent
+    ports.py          # TrainingSource, ScoreSink (protocols)
+    features.py       # FEATURE_NAMES, to_features(sample), to_matrix(samples)
+    limits.py         # FixedLimits, level from fixed limits
+    thresholds.py     # thresholds_from_scores, validation
+    model.py          # ModelBundle, fit_bundle, score_sample (the ONLY module importing sklearn)
+    persistence.py    # PersistenceWindow(m, n)
+    tracker.py        # IncidentTracker state machine
+    detector.py       # Detector (orchestration)
+    flags.py          # DetectorFlags (implements collector FlagProvider structurally)
+    retrain.py        # select_training_samples, Retrainer
+    service.py        # DetectorService (APScheduler retrain job)
+    synthetic.py      # seeded normal load and five fault shapes
+    report.py         # detection report (metrics, CSV, optional figure)
+    __main__.py       # python -m mendro.detector report
+  collector/fanout.py # FanOutExporter (new file only; the rest of collector/ stays as signed off)
+  storage/schema.py   # migration 2: detection_level column
+  storage/sample_repository.py  # write_detection(ts, score, level), training_window already exists
+  config/settings.py  # DetectorSettings
+```
+
+Dependency rule: `detector` imports `models` and `config.settings` only (plus numpy, scikit-learn and APScheduler, each confined to one module). It satisfies the collector's `FlagProvider` structurally, so it never imports `collector`. `main.py` is the only place that knows both.
+
+`import-linter` contracts to add:
+- `mendro.detector` must not import `collector`, `storage`, `verifier`, `planners`, `matcher`, `explain`, `api`, `notify`, `executor`, `evidence`.
+- `sklearn` may be imported only by `mendro.detector.model`.
+- `apscheduler` may be imported only by `mendro.collector.service` and `mendro.detector.service`.
+- No mendro module may import `pickle`, `joblib` or `shelve` (no model files).
+
+## 6. Contracts
+
+### 6.1 Types (`detector/types.py`, all frozen)
+
+| Type | Values or fields |
+|---|---|
+| `DetectionLevel` | `NORMAL`, `LOWER`, `UPPER` (ordered: UPPER > LOWER > NORMAL) |
+| `DetectionMode` | `COLD_START`, `MODEL` |
+| `DetectionSource` | `NONE`, `MODEL`, `LIMIT` (what produced the level) |
+| `EventType` | `OPENED`, `READY_FOR_PLANNING`, `CLEARED` |
+| `IncidentEvent` | `type`, `seq` (incident counter in this run), `timestamp` |
+| `Detection` | `timestamp`, `score: float | None`, `level`, `source`, `mode`, `events: tuple[IncidentEvent, ...]`, `incident_open: bool` |
+
+`score` is `None` in cold start. These enums stay inside `detector/`. If another layer needs them, they move to `models/` with written approval.
+
+### 6.2 Ports (`detector/ports.py`)
+
+```python
+class TrainingSource(Protocol):
+    def training_window(self, since: float, exclude_flagged: bool = True) -> list[Sample]: ...
+
+class ScoreSink(Protocol):
+    def write_detection(self, timestamp: float, score: float | None, level: DetectionLevel) -> None: ...
+```
+
+`SqliteSampleRepository` already provides `training_window`. The Retrainer calls it with `exclude_flagged=False`, while `exclude_flagged=True` stays available for other callers. `write_detection` is added in migration 2 work (prompt D8). Detector code never imports storage.
+
+## 7. Detection logic
+
+### 7.1 Features
+Exactly the five from `ENGINEERING.md`: `cpu_pct`, `ram_pct`, `disk_pct`, `disk_growth_pct_per_min`, `net_kbps`. One constant tuple `FEATURE_NAMES` and one function `to_features(sample)`; `to_matrix` stacks them. Trees are invariant to monotone scaling, so no scaling step exists. A non-finite feature raises `ValueError` (the collector already guarantees finite values, so this is a boundary guard only).
+
+### 7.2 Model
+scikit-learn `IsolationForest(n_estimators=200, random_state=seed, n_jobs=1, contamination="auto")`. `n_jobs=1` keeps training deterministic and gentle on a small machine. The score is `-decision_function(x)`, so **higher means more unusual**. `fit_bundle(samples, settings)` returns a frozen `ModelBundle` (forest, `lower`, `upper`, `trained_at`, `n_samples`). The forest object is opaque: no scikit-learn type appears in any public signature outside `model.py`.
+
+### 7.3 Thresholds
+`lower = percentile(train_scores, 99.0)`, `upper = percentile(train_scores, 99.9)` (numpy linear interpolation), computed from the scores of the training set itself, as `ENGINEERING.md` specifies. With 200 trees each built on 256 sub-sampled points, in-sample scores are close to out-of-sample scores for a training set of a few thousand rows, and the detector report measures the true false-alarm rate on a separate normal run, so any optimism is visible. A bundle is rejected unless both thresholds are finite and `upper > lower` strictly.
+
+### 7.4 Level from one sample
+`level = max(model_level, limit_level)`:
+- `model_level`: `UPPER` if `score > upper`, `LOWER` if `score > lower`, else `NORMAL`. Strict greater-than.
+- `limit_level`: `UPPER` if any fixed limit is breached (`cpu_pct`, `ram_pct`, `disk_pct` at or above their limits, or `disk_growth_pct_per_min` at or above its limit), else `NORMAL`.
+- `source` records which side decided (`LIMIT` wins ties).
+
+The fixed limits come from the `thresholds` section of `policy.yaml` (90 / 90 / 90 / 2). They stay active after cold start as a **hard floor**, so a model that has slowly learned a nearly full disk as normal still cannot hide it. This is approved decision D2.
+
+### 7.5 Cold start
+Until a valid `ModelBundle` exists (fewer than `min_train_samples` usable samples, or the first fit failed), `mode = COLD_START`, `score = None`, and the level comes from the fixed limits only. Persistence and the incident state machine behave exactly the same. Cold start also applies to a restarted agent until it has retrained from the database. Models are never saved to disk (D9).
+
+## 8. Incident state machine (`tracker.py`, `persistence.py`)
+
+States: `IDLE` and `OPEN`. Events: `OPENED`, `READY_FOR_PLANNING` (at most once per incident), `CLEARED`.
+
+| Situation | Rule |
+|---|---|
+| Open | In `IDLE`, a sample with level `LOWER` or `UPPER` opens an incident, emits `OPENED`, and increments `seq`. |
+| Persistence | While `OPEN`, a `PersistenceWindow(m=3, n=5)` records, for each sample since opening (including the opening sample), whether its level was `UPPER`. When at least 3 of the last 5 are `UPPER`, emit `READY_FOR_PLANNING` once. With fewer than 5 samples the window uses the samples it has, so the earliest possible ready is the third sample. |
+| Close | While `OPEN`, `clear_samples` (default 5) consecutive `NORMAL` samples emit `CLEARED` and return to `IDLE`. A non-normal sample resets the clear counter. This hysteresis stops an incident flapping around the lower threshold. |
+| Gaps | If the time since the previous sample exceeds `max_gap_s` (default 6 times the collector interval), the persistence window and the clear counter reset. The incident state itself is kept. Samples on either side of a gap are never counted as consecutive. |
+| After ready | The incident stays `OPEN` until it clears. Fixing it is the executor's concern (later); the detector only reports what the machine looks like. |
+| Flag | `incident_open` is exposed to `DetectorFlags.during_incident()`. |
+
+Decisions use sample timestamps only, never the wall clock, so the tracker is deterministic.
+
+**Noise warning (tuning at the gate).** With a 99th percentile lower threshold, about 1 in 100 normal samples is above it, so incidents may open often on a healthy machine (they clear by themselves, like scenario S6 in the dashboard). Planning is protected by the stricter upper threshold and persistence. The report prints both rates (false opens per hour, false ready per hour). If the open rate is unacceptable, the gate may raise the lower percentile or add an `open_consecutive` setting. That setting is **not built** unless the report shows it is needed (YAGNI).
+
+## 9. Retraining (`retrain.py`, `service.py`)
+
+- The `Retrainer` calls `training_window(since, exclude_flagged=False)`. `select_training_samples(samples, margin_s)` is the SINGLE place that excludes, in memory: (a) samples with `during_incident` or `llm_running` set, and (b) unflagged samples within `exclusion_margin_s` (default 300 s) before the start of any `during_incident` run. Reason: exclusion inside SQL hides where an incident started, so the margin could not be applied. This stops the quiet start of a fault, which looked normal before the incident opened, from being learned as normal. A slow fault whose onset is longer than the margin can still leak a little. That limit is stated in the report, and the hard floor in 7.4 covers the worst case.
+- `Retrainer.retrain() -> ModelBundle | None`: reads `training_window(now - train_window_s)`, applies the selection, requires at least `min_train_samples`, fits, validates, and returns the new bundle or `None`. It never raises for "not enough data".
+- `DetectorService`: one APScheduler job every `retrain_check_interval_s` (default 300 s). It retrains when there is no bundle (leaving cold start as soon as there is enough data) or when the bundle is older than `retrain_interval_s` (default 3600 s). The new bundle replaces the old one in a single reference swap under a lock. A failed retrain keeps the old bundle and is counted. Single-use start/stop, `max_instances=1`, `coalesce=True`, the same pattern as `CollectorService`. Its one guarded step is the second documented catch-all in the project, with a comment saying why.
+- Retraining runs in the agent's own process, so the collector's own-process exclusion already removes its CPU and memory from the readings.
+
+## 10. Persistence and wiring
+
+- **Migration 2** (in `storage/schema.py`) adds a nullable `detection_level INTEGER` to `metric_sample` (0 normal, 1 lower, 2 upper). The `anomaly_score` column already exists from migration 1, so no change is needed there. This corrects the earlier carry-forward note that said migration 2 owns the score column. The level is stored because thresholds change after each retrain, so the level at the time cannot be recomputed later from the score.
+- `SqliteSampleRepository.write_detection(timestamp, score, level)` updates the row by timestamp. It is the only new storage method.
+- `FanOutExporter` (new file `collector/fanout.py`): implements `SampleExporter`, calls each child exporter independently, and raises one `ExportError` after all have run if any failed, so one failing consumer cannot starve another and the service still counts the failure. Order: OpenTelemetry then detection.
+- `DetectionStep` (in `detector/`): implements `SampleExporter` structurally, calls `Detector.observe`, then `ScoreSink.write_detection`.
+- `main.py` gets `build_detector(...)` using the same `ExitStack` pattern as the collector factory. It builds `FixedLimits` from the loaded policy and wires `DetectorFlags` into the collector.
+- `llm_running` stays `False` until T4 provides a real provider. A small combiner for two flag sources is a T4 concern.
+
+## 11. Settings (`DetectorSettings`)
+
+| Setting | Default | Note |
+|---|---|---|
+| `n_estimators` | 200 | From the plan |
+| `seed` | 42 | Fixed for determinism |
+| `lower_percentile` | 99.0 | Starting value, approved at the gate |
+| `upper_percentile` | 99.9 | Starting value, approved at the gate |
+| `persistence_m` / `persistence_n` | 3 / 5 | From the plan |
+| `clear_samples` | 5 | Hysteresis (D3) |
+| `max_gap_s` | 30.0 | 6 times the 5 s interval |
+| `min_train_samples` | 1000 | About 83 minutes at 5 s, enough for a 99.9th percentile (D6) |
+| `train_window_s` | 86400 | Rolling 24 hours |
+| `exclusion_margin_s` | 300 | See section 9 (D5) |
+| `retrain_check_interval_s` | 300 | How often the job looks |
+| `retrain_interval_s` | 3600 | Maximum model age |
+
+Validation: percentiles in (0, 100) and `lower_percentile < upper_percentile`; `persistence_m <= persistence_n`; `max_gap_s` greater than the sample interval; `min_train_samples >= 100`. Fixed limits are not a setting here: they come from the policy file.
+
+## 12. Synthetic data and the detection report
+
+### 12.1 Generator (`synthetic.py`)
+Seeded numpy generator, no global state. **Normal load:** CPU around 15 to 35 percent with noise and occasional short bursts, RAM 40 to 55 percent drifting slowly, disk rising very slowly with noise, network bursty (log-normal). **Five fault shapes** (from `VM_FREE_TRACK.md`): a fast disk ramp (temp files), a slower disk ramp (logs), a steady RAM climb (memory leak), a service-down signature, a config-error signature. Each shape has a labelled onset and end time, like the label files the VM fault scripts will write.
+
+**Honest limit.** The last two shapes are guesses until V1 builds the real test app. A metrics-only detector can only flag a fault that changes metrics. V1 must therefore give every fault script a measurable signature (for example the wrong setting makes the app spin or log heavily; stopping PostgreSQL makes the app fail in a loop). This is carried forward as a V1 requirement.
+
+### 12.2 Report (`make detector-report`)
+Runs with a fixed seed set (default 5 seeds) so ranges, not single numbers, are shown. Outputs a printed table, `evaluation/out/detector_report.csv`, and one figure per fault shape (score, both thresholds, incident window). `evaluation/out/` is gitignored.
+
+| Measure | Definition |
+|---|---|
+| Detection rate | Share of injected faults that reach `READY_FOR_PLANNING`, per fault shape |
+| Time to open / time to ready | Seconds from fault onset to `OPENED` and to `READY_FOR_PLANNING` |
+| False opens per hour | `OPENED` events per simulated hour on a long normal run |
+| False ready per hour | `READY_FOR_PLANNING` events per simulated hour on the same run |
+| Held-out check | Thresholds fitted on one normal run, false alarms counted on a different normal run |
+| Source split | Share of detections decided by the model versus the fixed limit |
+
+Pass criteria are **proposed** and the developer sets them at the gate: every shape reaches ready in every seed, and false ready per hour is below a stated figure. The report prints numbers only from real runs.
+
+## 13. Test plan
+
+| Level | What |
+|---|---|
+| Unit | Features (order, finite guard). Percentile thresholds and the `upper > lower` rule. Level from score and from limits, `max` and tie rule. Persistence window (3 of 5, fewer than 5 samples, reset). Tracker transitions (open, ready once, clear with hysteresis, reopen gets a new `seq`, gap resets counters not state). Margin selection in `select_training_samples` covers both (a) flagged samples and (b) lead-in margin within `margin_s` before an incident run, keeping unrelated clean rows. |
+| Property (hypothesis, `derandomize=True`, `deadline=None`) | The tracker emits `READY` at most once per incident and never without a prior `OPENED`. `CLEARED` only after at least `clear_samples` normal samples. Levels never go below the fixed-limit level. Persistence never reports ready with fewer than `m` upper samples. Selection never returns a flagged sample. |
+| Model | A forest trained on synthetic normal data scores injected faults higher than the held-out normal median. Same seed and data give identical scores. A constant-feature dataset or too few samples is rejected. A bundle swap is atomic (a reader thread never sees a mismatched pair). |
+| Service | Retrain job with a recording scheduler: adds one job with the exact flags, leaves cold start when data is enough, keeps the old bundle on a failed retrain, counts failures, single-use start/stop, stop is idempotent. One real-scheduler test bounded with an Event. |
+| Integration | Synthetic stream through `Detector` into `InMemory` sinks reproduces the report's events. `FanOutExporter` runs every child and raises one `ExportError`. Collector plus detector wired through `main.py` factories with fakes. |
+| Storage | Migration 2 applies cleanly on a version 1 database, `write_detection` updates the right row, a missing timestamp raises `StorageError`. |
+| Architecture | The four new `import-linter` contracts. |
+| Live (opt-in) | Real collector with `DetectorFlags` for a short run, read-only, no faults injected: no crash, `during_incident` is consistent with the tracker. |
+
+Coverage target: at least 90 percent on `detector/`. `mypy --strict` on `detector/`.
+
+## 14. Acceptance
+
+1. `make check` passes (lint, mypy strict including `detector/`, arch with the new contracts, tests).
+2. `make detector-report` runs on synthetic data and prints the table above, from a real run.
+3. **Developer approves the thresholds** (percentiles and the report pass criteria) after reading that output. This is the T2 gate in `ENGINEERING.md`.
+4. Standards audit of the T2 code against section 2.1 is in `PROGRESS.md`, with every FIX NOW item fixed.
+5. `PROGRESS.md` updated, work on `phase-T2-detector`, tagged `T2-done` only after the developer signs off.
+
+Objective 1 is **not** complete at T2. It completes at V2, when the detector flags the five real faults on the VM with no false alarms in a soak run.
+
+## 15. Decisions that need approval at the T2 gate
+
+| # | Decision | Recommended |
+|---|---|---|
+| D1 | Threshold percentiles | 99.0 and 99.9, calibrated on the training scores, checked on a held-out run |
+| D2 | Fixed limits stay as a hard floor after cold start | Yes (`level = max(model, limit)`) |
+| D3 | Close rule | 5 consecutive normal samples |
+| D4 | Gap rule | Gap over 30 s resets persistence and clear counters, keeps the incident |
+| D5 | Training exclusion margin before incident runs | 300 s |
+| D6 | Cold start length and retraining | 1000 samples minimum, 24 h rolling window, check every 300 s, maximum model age 3600 s |
+| D7 | Cold start output | `score = None`, level from fixed limits only |
+| D8 | Wiring | `FanOutExporter` plus `DetectionStep`, migration 2 adds `detection_level`, `write_detection` |
+| D9 | Model persistence | None. No pickle. Retrain from the database after a restart. |
+| D10 | Flags | `DetectorFlags` supplies `during_incident`. `llm_running` stays `False` until T4. |
+| D11 | Report pass criteria | Developer sets them after seeing real output |
+| D12 | New dependencies | None. numpy, scikit-learn, pandas, matplotlib and APScheduler are already in `requirements.txt`. |
+
+## 16. Risks and honest limits
+
+- **Metric-blind faults.** If a fault leaves no mark on CPU, RAM, disk or network, this detector cannot see it. V1 must give each fault a measurable signature (section 12.1).
+- **Slow-fault contamination.** A fault that starts slower than the exclusion margin can be partly learned as normal. The hard floor and the held-out report limit the damage. State it in the final report.
+- **Open noise.** The lower threshold alone will open some incidents on a healthy machine. Planning is protected by the upper threshold and persistence. The report quantifies both rates.
+- **Synthetic is not real.** T2 results describe synthetic data only. V2 measures the real machine, and that is the number that matters.
+- **Cold start blindness.** Until about 83 minutes of normal data exist, only the fixed limits protect the machine.
+- **Restart.** The incident state is lost on restart, and the model is retrained from the database.
+
+## 17. Notes carried forward
+
+- **V1:** every fault script must produce a measurable metric signature, and must write a label file with fault type, onset and end time.
+- **V2:** retrain on real load, re-tune the percentiles if the real false-alarm rate demands it, run a soak with no fault (expect no `READY_FOR_PLANNING`), and flag 5 of 5 real faults.
+- **V6 and the frontend:** `Overview.thresholds` and `ScoredSample.anomaly_score` do not exist in cold start. The agent API needs a `mode` field and the dashboard needs a cold-start state ("Mendro is learning this machine"). Raise this in Decision 0007 (API reconciliation).
+- **T4:** supply a real `llm_running` provider and combine it with `DetectorFlags`.
+- **T3:** the planner trigger consumes `READY_FOR_PLANNING` events. Incident records and explanations are built later.
+- **Frontend settings page:** its 50 to 99 percent threshold inputs map to the fixed limits (the hard floor), not to the model percentiles. Record that in Decision 0007.
+
+## 18. Prompt plan for T2 (sent one at a time)
+
+| # | Prompt | Output |
+|---|---|---|
+| D1 | Plan and gate | Design committed, `PROGRESS.md` plan, decision record (next free number; 0007 stays reserved for the API reconciliation), state check, no code |
+| D2 | Contracts | `DetectorSettings`, `types.py`, `ports.py`, `features.py`, `limits.py`, import-linter contracts |
+| D3 | Synthetic data | Seeded generator for normal load and five fault shapes with labels |
+| D4 | Model and thresholds | `thresholds.py`, `ModelBundle`, `fit_bundle`, scoring, level function |
+| D5 | Persistence and tracker | `PersistenceWindow`, `IncidentTracker` and its property tests |
+| D6 | Detector | `Detector` (cold start, hard floor, gaps), `DetectorFlags` |
+| D7 | Retraining | `select_training_samples`, `Retrainer`, `DetectorService` |
+| D8 | Storage and wiring | Migration 2, `write_detection`, `FanOutExporter`, `DetectionStep`, `main.py` factory |
+| D9 | Report | `report.py`, `make detector-report`, CSV and figures, live test |
+| D10 | Close-out | Standards audit, unused-code review, design "as built" note, threshold approval gate, sign-off request |
