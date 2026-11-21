@@ -169,6 +169,15 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Sklearn isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["sklearn"]
+ignore_imports = [
+    "mendro.detector.model -> sklearn",
+]
+
+[[tool.importlinter.contracts]]
 name = "APScheduler isolation"
 type = "forbidden"
 source_modules = ["mendro"]

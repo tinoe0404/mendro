@@ -91,6 +91,9 @@ def test_detector_has_no_dependencies_on_forbidden_mendro_layers() -> None:
     importlib.import_module("mendro.detector.features")
     importlib.import_module("mendro.detector.limits")
     importlib.import_module("mendro.detector.fakes")
+    importlib.import_module("mendro.detector.synthetic")
+    importlib.import_module("mendro.detector.thresholds")
+    importlib.import_module("mendro.detector.model")
 
     forbidden_prefixes = [
         "mendro.collector",
@@ -112,3 +115,13 @@ def test_detector_has_no_dependencies_on_forbidden_mendro_layers() -> None:
         and mod not in modules_before
     ]
     assert not loaded_forbidden, f"mendro.detector loaded forbidden modules: {loaded_forbidden}"
+
+
+def test_sklearn_only_imported_by_detector_model() -> None:
+    # Verify importing detector.thresholds does not pull in sklearn
+    modules_before = set(sys.modules.keys())
+    importlib.import_module("mendro.detector.thresholds")
+    loaded_sklearn = [mod for mod in sys.modules if mod == "sklearn" or mod.startswith("sklearn.")]
+    # If sklearn was not imported before, it should not be imported by thresholds
+    if "sklearn" not in modules_before:
+        assert not loaded_sklearn, f"thresholds loaded sklearn: {loaded_sklearn}"
