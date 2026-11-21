@@ -234,6 +234,8 @@ Seeded numpy generator, no global state. **Normal load:** CPU around 15 to 35 pe
 
 **Honest limit.** The last two shapes are guesses until V1 builds the real test app. A metrics-only detector can only flag a fault that changes metrics. V1 must therefore give every fault script a measurable signature (for example the wrong setting makes the app spin or log heavily; stopping PostgreSQL makes the app fail in a loop). This is carried forward as a V1 requirement.
 
+**As built (D3).** Normal load constants: `CPU_MEAN=25`, `CPU_DAILY_AMPLITUDE=8`, `CPU_AR_PHI=0.9`, `CPU_AR_NOISE_SD=3.0` (stationary AR(1) with `innov_sd ≈ 1.308`), `CPU_BURST_PROB=0.004` (length 3–10, height 20–35); `RAM_MEAN=48`, `RAM_STEP_SD=0.15`, `RAM_REVERSION_SPEED=0.001`; `DISK_START=55`, `DISK_DRIFT_PER_MIN=0.0005`, `DISK_NOISE_SD=0.02`; `NET_MEDIAN=150`, `NET_SIGMA=0.9`, `NET_SPIKE_PROB=0.002` (5×–10×). Fault rates: `DISK_TEMP_FILES_RATE=0.6 %/min`, `DISK_LOGS_RATE=0.12 %/min`, `MEMORY_LEAK_RATE=0.25 %/min`, `SERVICE_DOWN_CPU_MULT=0.15`, `SERVICE_DOWN_NET_MULT=0.1`, `CONFIG_ERROR_CPU_ADD=45`. Caps: `RAM_CAP=99`, `DISK_CAP=99`. Labels use a half-open `[onset_ts, end_ts)` window. Seven independent child RNG streams via `SeedSequence.spawn(7)` ensure prefix stability. Growth rate uses trailing difference over `growth_window_s` (the real collector uses least-squares; V2 validates). Generation of 120,960 samples (7 sim-days at 5 s) takes ~0.7 s.
+
 ### 12.2 Report (`make detector-report`)
 Runs with a fixed seed set (default 5 seeds) so ranges, not single numbers, are shown. Outputs a printed table, `evaluation/out/detector_report.csv`, and one figure per fault shape (score, both thresholds, incident window). `evaluation/out/` is gitignored.
 
