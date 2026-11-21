@@ -81,3 +81,34 @@ def test_storage_has_no_dependencies_on_forbidden_mendro_layers() -> None:
         and mod not in modules_before
     ]
     assert not loaded_forbidden, f"mendro.storage loaded forbidden modules: {loaded_forbidden}"
+
+
+def test_detector_has_no_dependencies_on_forbidden_mendro_layers() -> None:
+    modules_before = set(sys.modules.keys())
+    importlib.import_module("mendro.detector")
+    importlib.import_module("mendro.detector.types")
+    importlib.import_module("mendro.detector.ports")
+    importlib.import_module("mendro.detector.features")
+    importlib.import_module("mendro.detector.limits")
+    importlib.import_module("mendro.detector.fakes")
+
+    forbidden_prefixes = [
+        "mendro.collector",
+        "mendro.storage",
+        "mendro.verifier",
+        "mendro.planners",
+        "mendro.matcher",
+        "mendro.explain",
+        "mendro.api",
+        "mendro.notify",
+        "mendro.executor",
+        "mendro.evidence",
+    ]
+
+    loaded_forbidden = [
+        mod
+        for mod in sys.modules
+        if any(mod == p or mod.startswith(p + ".") for p in forbidden_prefixes)
+        and mod not in modules_before
+    ]
+    assert not loaded_forbidden, f"mendro.detector loaded forbidden modules: {loaded_forbidden}"

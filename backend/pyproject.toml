@@ -52,6 +52,7 @@ module = [
     "mendro.verifier.*",
     "mendro.collector.*",
     "mendro.storage.*",
+    "mendro.detector.*",
 ]
 strict = true
 
@@ -119,6 +120,7 @@ forbidden_modules = [
     "mendro.executor",
     "mendro.storage",
     "mendro.evidence",
+    "mendro.detector",
 ]
 
 [[tool.importlinter.contracts]]
@@ -136,6 +138,43 @@ forbidden_modules = [
     "mendro.executor",
     "mendro.evidence",
     "mendro.config",
+    "mendro.detector",
+]
+
+[[tool.importlinter.contracts]]
+name = "Detector independence"
+type = "forbidden"
+source_modules = ["mendro.detector"]
+forbidden_modules = [
+    "mendro.collector",
+    "mendro.storage",
+    "mendro.verifier",
+    "mendro.planners",
+    "mendro.matcher",
+    "mendro.explain",
+    "mendro.api",
+    "mendro.notify",
+    "mendro.executor",
+    "mendro.evidence",
+]
+
+[[tool.importlinter.contracts]]
+name = "No model serialization"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = [
+    "pickle",
+    "joblib",
+    "shelve",
+]
+
+[[tool.importlinter.contracts]]
+name = "APScheduler isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["apscheduler"]
+ignore_imports = [
+    "mendro.collector.service -> apscheduler",
 ]
 
 [[tool.importlinter.contracts]]

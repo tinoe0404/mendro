@@ -46,9 +46,7 @@ class TestDetectorSettings:
             (99.9, 90.0),
         ],
     )
-    def test_rejects_lower_not_strictly_less_than_upper(
-        self, lower: float, upper: float
-    ) -> None:
+    def test_rejects_lower_not_strictly_less_than_upper(self, lower: float, upper: float) -> None:
         with pytest.raises(
             ValidationError,
             match="lower_percentile must be strictly less than upper_percentile",

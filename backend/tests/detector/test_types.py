@@ -35,18 +35,21 @@ class TestDetectionLevel:
 
 class TestEnums:
     def test_detection_modes(self) -> None:
-        assert DetectionMode.COLD_START == "cold_start"
-        assert DetectionMode.MODEL == "model"
+        assert DetectionMode.COLD_START.value == "cold_start"
+        assert DetectionMode.MODEL.value == "model"
+        assert str(DetectionMode.COLD_START) == "cold_start"
 
     def test_detection_sources(self) -> None:
-        assert DetectionSource.NONE == "none"
-        assert DetectionSource.MODEL == "model"
-        assert DetectionSource.LIMIT == "limit"
+        assert DetectionSource.NONE.value == "none"
+        assert DetectionSource.MODEL.value == "model"
+        assert DetectionSource.LIMIT.value == "limit"
+        assert str(DetectionSource.NONE) == "none"
 
     def test_event_types(self) -> None:
-        assert EventType.OPENED == "opened"
-        assert EventType.READY_FOR_PLANNING == "ready_for_planning"
-        assert EventType.CLEARED == "cleared"
+        assert EventType.OPENED.value == "opened"
+        assert EventType.READY_FOR_PLANNING.value == "ready_for_planning"
+        assert EventType.CLEARED.value == "cleared"
+        assert str(EventType.OPENED) == "opened"
 
 
 class TestIncidentEvent:
