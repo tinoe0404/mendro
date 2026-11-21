@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D1 of 10 in progress (Planning and Gate). Branch: `phase-T2-detector`.
-- **Next Step**: Awaiting developer approval for Phase T2 Plan, Starting State, and Decision 0008, then proceed to Prompt D2.
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D2 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D3 (synthetic data generator: seeded normal load plus five fault shapes with labels).
 
 ## Build Order (Objectives)
 
@@ -24,6 +24,68 @@
 ---
 
 ## Phase T2: Detector
+
+### Prompt D2 Summary: Contracts, Settings, Features, Limits, and Arch
+
+#### What Passed
+1. **Detector Settings (`backend/src/mendro/config/settings.py`)**:
+   - Implemented `DetectorSettings` frozen Pydantic model with design defaults:
+     `n_estimators=200`, `seed=42`, `lower_percentile=99.0`, `upper_percentile=99.9`,
+     `persistence_m=3`, `persistence_n=5`, `clear_samples=5`, `max_gap_s=30.0`, `min_train_samples=1000`,
+     `train_window_s=86400.0`, `exclusion_margin_s=300.0`, `retrain_check_interval_s=300.0`,
+     `retrain_interval_s=3600.0`.
+   - Comprehensive validation rules enforced with clear error messages:
+     `n_estimators >= 1`, `0 < lower_percentile < upper_percentile < 100`, `1 <= persistence_m <= persistence_n`,
+     `clear_samples >= 1`, `max_gap_s > 0`, `min_train_samples >= 100`, `train_window_s > 0`,
+     `exclusion_margin_s >= 0`, `retrain_check_interval_s > 0`, `retrain_check_interval_s <= retrain_interval_s`.
+   - `config_warnings(sample_interval_s: float) -> list[str]` emitting operational warnings if `max_gap_s <= sample_interval_s`
+     or if `train_window_s` cannot hold `min_train_samples` at the sample interval.
+   - Wired `settings.detector` in application `Settings`.
+   - Tested in `tests/config/test_detector_settings.py` (45 tests passing).
+2. **Detector Types (`backend/src/mendro/detector/types.py`)**:
+   - `DetectionLevel`: `IntEnum` with `NORMAL=0`, `LOWER=1`, `UPPER=2` (ordered, `max()` works, matching migration 2 column values).
+   - Enums: `DetectionMode` (`COLD_START`, `MODEL`), `DetectionSource` (`NONE`, `MODEL`, `LIMIT`), `EventType` (`OPENED`, `READY_FOR_PLANNING`, `CLEARED`).
+   - `IncidentEvent`: frozen Pydantic model (`type`, `seq >= 1`, `timestamp` finite float).
+   - `Detection`: frozen Pydantic model (`timestamp`, `score: float | None`, `level`, `source`, `mode`, `events`, `incident_open`).
+     Enforces strict validation: finite scores when present, `mode=COLD_START` requires `score is None`, `mode=MODEL` requires finite score,
+     `level=NORMAL` requires `source=NONE`, and `level > NORMAL` requires `source in (MODEL, LIMIT)`.
+   - Tested in `tests/detector/test_types.py` (30 tests passing).
+3. **Detector Ports & Fakes (`backend/src/mendro/detector/ports.py`, `backend/src/mendro/detector/fakes.py`)**:
+   - `@runtime_checkable` `TrainingSource` protocol defining `training_window(since: float, exclude_flagged: bool = True) -> list[Sample]`.
+   - `@runtime_checkable` `ScoreSink` protocol defining `write_detection(timestamp: float, score: float | None, level: DetectionLevel) -> None`.
+   - Reusable test doubles: `InMemoryTrainingSource` and `RecordingScoreSink`.
+   - Tested in `tests/detector/test_ports.py` (4 tests passing).
+4. **Feature Extraction (`backend/src/mendro/detector/features.py`)**:
+   - `FEATURE_NAMES`: exact tuple `("cpu_pct", "ram_pct", "disk_pct", "disk_growth_pct_per_min", "net_kbps")`.
+   - `to_features(sample)` reads directly by name and verifies finite values.
+   - `to_matrix(samples)` stacks samples into `np.ndarray` of shape `(n, 5)` float64, returning shape `(0, 5)` on empty input.
+   - Tested in `tests/detector/test_features.py` (20 tests passing).
+5. **Fixed Limits (`backend/src/mendro/detector/limits.py`)**:
+   - `FixedLimits`: frozen Pydantic model with strictly positive finite bounds (`cpu_pct`, `ram_pct`, `disk_pct`, `disk_growth_pct_per_min`).
+   - `FixedLimits.from_thresholds(thresholds)` classmethod validating against `_REQUIRED_KEYS` and rejecting unknown or missing keys.
+   - `level(sample) -> DetectionLevel`: returns `UPPER` if any metric is at or above its limit, else `NORMAL` (signed growth protects falling disks).
+   - Hypothesis property test (`derandomize=True`, `deadline=None`) proving monotonicity and binary `NORMAL` / `UPPER` output.
+   - Tested in `tests/detector/test_limits.py` (19 tests passing).
+6. **Architecture Contracts & Tooling (`backend/pyproject.toml`, `Makefile`)**:
+   - Added `Detector independence` contract forbidding `mendro.detector` from importing collector, storage, verifier, planners, matcher, explain, api, notify, executor, evidence.
+   - Updated `Collector independence` and `Storage independence` contracts to also forbid `mendro.detector`.
+   - Added `No model serialization` contract (confirmed 0 existing imports of `pickle`, `joblib`, or `shelve`).
+   - Added `APScheduler isolation` contract allowing only `mendro.collector.service` to import `apscheduler`.
+   - Extended `Makefile` `typecheck` target so `mypy --strict` covers `backend/src/mendro/detector/`.
+   - Demonstrated contract enforcement via deliberate violation test (`mendro.detector.limits` temporarily importing `SqliteSampleRepository` failed with `Detector independence BROKEN` and cleanly reverted).
+   - Added `test_detector_has_no_dependencies_on_forbidden_mendro_layers` in `tests/test_arch.py`.
+   - `make arch` passes: 10 contracts analyzed (64 files, 136 dependencies), **10 kept, 0 broken**.
+7. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, Ruff format clean, Mypy strict clean across 26 source files, Mypy backend clean across 67 source files, 10 arch contracts kept, 435 tests passed).
+   - Line coverage: `detector/` at **100%** line coverage across all files; `config/settings.py` new code at 100% line coverage (overall backend 98%).
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D3: Synthetic data generator (`backend/src/mendro/detector/synthetic.py`) with seeded normal load and five fault shapes with labels.
+
+---
 
 ### Prompt D1 Summary: Plan, Gate, and Starting State
 
