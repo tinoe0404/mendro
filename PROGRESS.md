@@ -3,8 +3,9 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 10 of 10 complete. T1 complete, awaiting developer sign-off. Branch: `phase-T1-collector`.
-- **Next Step**: Awaiting developer sign-off for Phase T1; Objective 1 continues with T2 Detector (or VM Track V0/V1/V2).
+- **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D1 of 10 in progress (Planning and Gate). Branch: `phase-T2-detector`.
+- **Next Step**: Awaiting developer approval for Phase T2 Plan, Starting State, and Decision 0008, then proceed to Prompt D2.
 
 ## Build Order (Objectives)
 
@@ -12,13 +13,283 @@
 |---|---|---|---|
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
-| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 in progress) |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 DONE, T2 in progress) |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** Objective 3 must start by 11 January 2027.
+
+---
+
+## Phase T2: Detector
+
+### Prompt D1 Summary: Plan, Gate, and Starting State
+
+#### What Was Done
+1. **Gate Verification & Branch Creation**:
+   - Confirmed `T1-done` tag is present and pushed (`git tag -l "*T1*" -> T1-done`).
+   - Verified T1 collector changes are cleanly merged into `main` (commit `b1b8bdd`).
+   - Created short-lived branch `phase-T2-detector` from `main`.
+2. **Detector Design Document**:
+   - Applied developer-approved amendments to `docs/DETECTOR_DESIGN.md`:
+     - Section 6.2: Stated that `Retrainer` calls `training_window(since, exclude_flagged=False)`, while `exclude_flagged=True` remains available for other callers.
+     - Section 9: Documented that `select_training_samples(samples, margin_s)` is the single place in memory that excludes both flagged samples and unflagged samples within `exclusion_margin_s` before an incident run (because SQL exclusion strips incident onset markers).
+     - Section 13: Updated the margin selection unit test specification to test both exclusions in one function.
+   - Committed `docs/DETECTOR_DESIGN.md` alone as `docs: add detector design` (commit `27801d8`).
+3. **Evaluation Output Directory Ignore**:
+   - Added `evaluation/out/` to `.gitignore` in a dedicated commit (commit `ea656fa`).
+4. **Decision Record 0008**:
+   - Drafted `docs/decisions/0008-detector-design.md` detailing decisions D1 through D12 and recording the 5 approved conflict resolutions.
+5. **Carried-Forward Note Correction**:
+   - Updated the carried-forward note in `PROGRESS.md`: corrected the statement regarding `anomaly_score` ownership, noting that `anomaly_score` already exists in migration 1, and migration 2 adds `detection_level INTEGER`.
+
+---
+
+### T2 Starting State (Commands Actually Run)
+
+1. **`make check` Verification Suite**:
+   - *Command:* `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`
+   - *Ruff Lint & Format:* `All checks passed!` across `backend` (57 files formatted).
+   - *Mypy Strict Typecheck:* `Success: no issues found in 20 source files` (`models`, `verifier`, `collector`, `storage`).
+   - *Mypy Backend Typecheck:* `Success: no issues found in 57 source files`.
+   - *Import-Linter Contracts (`make arch`):* Analyzed 58 files, 118 dependencies. **7 kept, 0 broken**:
+     1. `Verifier independence KEPT`
+     2. `Planner independence from verifier KEPT`
+     3. `Models independence KEPT`
+     4. `Collector independence KEPT`
+     5. `Storage independence KEPT`
+     6. `OpenTelemetry isolation KEPT` (1 ignored import)
+     7. `Psutil isolation KEPT` (2 ignored imports)
+   - *Pytest Test Suite:* **317 passed, 7 deselected in 2.75s**. Overall line coverage **98%** (`src/mendro/collector/` at 99–100%).
+
+2. **Exact `Sample` Model Fields (`backend/src/mendro/models/core.py`)**:
+   ```python
+   class Sample(BaseModel):
+       model_config = ConfigDict(frozen=True)
+
+       timestamp: float
+       cpu_pct: float
+       ram_pct: float
+       disk_pct: float
+       disk_growth_pct_per_min: float
+       net_kbps: float
+       during_incident: bool
+       llm_running: bool
+   ```
+
+3. **Exact `CollectorSettings` Fields (`backend/src/mendro/config/settings.py`)**:
+   ```python
+   class CollectorSettings(BaseModel):
+       model_config = ConfigDict(frozen=True)
+
+       interval_s: float = Field(default=5.0)
+       growth_window_s: float = Field(default=60.0)
+       disk_path: str = Field(default="/")
+       db_path: str = Field(default=".local/mendro.db")
+       retention_days: int = Field(default=14)
+       prune_interval_s: float = Field(default=3600.0)
+       own_process_names: tuple[str, ...] = Field(default=())
+       otel_enabled: bool = Field(default=True)
+   ```
+
+4. **Existing Policy Thresholds & Loader**:
+   - *`backend/src/mendro/config/policy.yaml`*:
+     ```yaml
+     thresholds:
+       disk_pct: 90
+       ram_pct: 90
+       cpu_pct: 90
+       disk_growth_pct_per_min: 2
+     ```
+   - *`backend/src/mendro/models/core.py`*: `Policy.thresholds` typed as `dict[str, float]`.
+   - *`backend/src/mendro/config/loader.py`*: `load_policy()` extracts `raw_data.get("thresholds", {})` and casts to `{str(k): float(v)}`.
+
+5. **Current Storage Migrations (`backend/src/mendro/storage/schema.py`)**:
+   - `PRAGMA user_version`: 1.
+   - `TABLE_METRIC_SAMPLE` (`metric_sample`) columns from `_migration_v1`:
+     - `id`: INTEGER PRIMARY KEY AUTOINCREMENT
+     - `ts`: REAL NOT NULL
+     - `cpu_pct`: REAL NOT NULL
+     - `ram_pct`: REAL NOT NULL
+     - `disk_pct`: REAL NOT NULL
+     - `disk_growth_pct_per_min`: REAL NOT NULL
+     - `net_kbps`: REAL NOT NULL
+     - `during_incident`: INTEGER NOT NULL CHECK (during_incident IN (0,1))
+     - `llm_running`: INTEGER NOT NULL CHECK (llm_running IN (0,1))
+     - `anomaly_score`: REAL (nullable)
+     - Index: `CREATE INDEX idx_metric_sample_ts ON metric_sample(ts);`
+   - *Fact confirmed:* `anomaly_score` already exists in migration 1; migration 2 adds `detection_level INTEGER`.
+
+6. **Dependencies & Environment (`backend/requirements.txt` vs `pip freeze`)**:
+   - All 5 required detector libraries are pinned in `backend/requirements.txt` and match installed virtual environment versions exactly:
+     - `APScheduler==3.11.3`
+     - `matplotlib==3.11.2`
+     - `numpy==2.5.4`
+     - `pandas==3.1.1`
+     - `scikit-learn==1.9.1`
+   - *Exact install commands needed:* **NONE** (Decision D12).
+
+7. **Composition Root Wiring (`backend/src/mendro/main.py`)**:
+   - `build_collector_service(settings, stack, clock, flags)` manages resources via `ExitStack`:
+     - Validates settings and logs `settings.config_warnings()`.
+     - Initializes `OwnProcessSet(own_process_names=settings.own_process_names)`.
+     - Initializes `PsutilReader(disk_path=settings.disk_path, own=own_processes)`.
+     - Builds `Collector.from_settings(settings, reader, clock, flags)`.
+     - Opens and registers `SqliteSampleRepository(settings.db_path)` in `stack`.
+     - If `settings.otel_enabled`, registers `OtelSampleExporter()` in `stack`.
+     - Instantiates and returns `CollectorService(collector, store=repo, clock, settings, exporter=exporter, pruner=repo)`.
+
+8. **Git Ignore Configuration (`.gitignore`)**:
+   - `.local/` (line 26)
+   - `*.db` (line 27)
+   - `evaluation/out/` (line 35, committed in `ea656fa`)
+
+---
+
+### Five Approved Conflict Resolutions
+
+1. **Lead-In Margin Exclusion in `select_training_samples`**:
+   - *Conflict:* SQL filtering (`WHERE during_incident = 0`) in `SqliteSampleRepository.training_window` drops flagged rows in SQL, destroying the timestamp markers needed to identify when incident runs began and calculate the 300s pre-incident exclusion window.
+   - *Approved Resolution:* The `Retrainer` calls `training_window(since, exclude_flagged=False)`. A pure function `select_training_samples(samples, margin_s)` performs the single in-memory exclusion of (a) flagged samples (`during_incident=1` or `llm_running=1`) and (b) unflagged samples falling within `exclusion_margin_s` prior to any incident onset.
+2. **Collector Service Exporter Fan-Out**:
+   - *Conflict:* `CollectorService` expects a single `SampleExporter` instance, but telemetry and detection both need sample streams.
+   - *Approved Resolution:* Implement `FanOutExporter` in `backend/src/mendro/collector/fanout.py` implementing `SampleExporter`. It sequentially invokes child exporters (`OtelSampleExporter`, `DetectionStep`), isolates errors, and aggregates failures into a combined `ExportError`.
+3. **Evaluation Output Directory**:
+   - *Conflict:* `evaluation/out/` did not exist on disk and was missing from `.gitignore`.
+   - *Approved Resolution:* Added `evaluation/out/` to `.gitignore` in a dedicated commit.
+4. **Internal Detection Types**:
+   - *Conflict:* `Detection` and `DetectionLevel` enums did not exist in the codebase.
+   - *Approved Resolution:* Define `DetectionLevel`, `DetectionMode`, `DetectionSource`, `EventType`, `IncidentEvent`, and `Detection` in `backend/src/mendro/detector/types.py` as detector-internal types, preserving `models/` independence.
+5. **Frontend Cold-Start Type Seam**:
+   - *Conflict:* Frontend `ScoredSample.anomaly_score: number` and `Overview.thresholds: { lower, upper }` in `frontend/src/lib/types.ts` are non-nullable. In cold start, the detector emits `score = None` and has no fitted thresholds.
+   - *Approved Resolution:* Documented as a known API seam to be addressed in Decision 0007 (API reconciliation). The frontend code is not touched in T2.
+
+---
+
+### Section 15 Decisions Table (D1 – D12)
+
+| # | Decision | Recommended | Approved by developer |
+|---|---|---|---|
+| D1 | Threshold percentiles | 99.0 and 99.9, calibrated on training scores, checked on held-out run | |
+| D2 | Fixed limits stay as a hard floor after cold start | Yes (`level = max(model, limit)`) | |
+| D3 | Close rule | 5 consecutive normal samples | |
+| D4 | Gap rule | Gap over 30 s resets persistence and clear counters, keeps incident | |
+| D5 | Training exclusion margin before incident runs | 300 s lead-in margin excluded in memory | |
+| D6 | Cold start length and retraining | 1000 samples minimum, 24 h rolling window, check every 300 s, max model age 3600 s | |
+| D7 | Cold start output | `score = None`, level from fixed limits only | |
+| D8 | Storage and wiring | `FanOutExporter` plus `DetectionStep`, migration 2 adds `detection_level`, `write_detection` | |
+| D9 | Model persistence | None. No pickle. Retrain from SQLite upon restart | |
+| D10 | Flags | `DetectorFlags` supplies `during_incident`. `llm_running` stays `False` until T4 | |
+| D11 | Report pass criteria | Developer sets them after seeing real output of `make detector-report` | |
+| D12 | New dependencies | None. numpy, scikit-learn, pandas, matplotlib, APScheduler already pinned and installed | |
+
+---
+
+### Phase T2 Detailed Implementation Plan (Prompts D1 – D10)
+
+#### Prompt D1: Plan and Gate (This Prompt)
+- **Files Created/Changed:** `docs/DETECTOR_DESIGN.md`, `.gitignore`, `docs/decisions/0008-detector-design.md`, `PROGRESS.md`.
+- **Tests Written:** None (planning only).
+- **Commands Run:** `git tag --list`, `git branch --show-current`, `git status`, `git checkout -b phase-T2-detector`, `make check`, `pip freeze`.
+
+#### Prompt D2: Contracts, Settings, Features, Limits, and Arch
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/types.py` (`DetectionLevel`, `DetectionMode`, `DetectionSource`, `EventType`, `IncidentEvent`, `Detection`).
+  - `backend/src/mendro/detector/ports.py` (`TrainingSource`, `ScoreSink`).
+  - `backend/src/mendro/detector/features.py` (`FEATURE_NAMES`, `to_features(sample)`, `to_matrix(samples)`).
+  - `backend/src/mendro/detector/limits.py` (`FixedLimits` from `policy.thresholds`, `breached(sample)`).
+  - `backend/src/mendro/config/settings.py` (`DetectorSettings`).
+  - `backend/pyproject.toml` (import-linter contracts: Detector independence, Sklearn isolation, APScheduler isolation, No model serialization).
+  - `Makefile` (`typecheck` includes `backend/src/mendro/detector`).
+- **Tests to Write:**
+  - `backend/tests/detector/test_types.py` (immutability, ordering of `DetectionLevel`: UPPER > LOWER > NORMAL).
+  - `backend/tests/detector/test_features.py` (exact 5 feature values extracted, order preserved, non-finite guard raises ValueError, 2D matrix stacking).
+  - `backend/tests/detector/test_limits.py` (fixed limit breaches on 4 metrics: cpu, ram, disk, growth; boundary equality checks; normal samples pass).
+  - `backend/tests/config/test_detector_settings.py` (defaults, bounds validation: percentiles, persistence m <= n, gap > interval, min_train_samples >= 100).
+  - `backend/tests/test_arch.py` (test detector independence and isolation contracts).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D3: Synthetic Data Generator
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/synthetic.py` (`FaultLabel`, `SyntheticDataset`, `generate_synthetic_stream(seed, duration_s, interval_s, fault_shape)`).
+  - Normal load generator (CPU 15–35%, RAM 40–55% drift, disk slow linear climb, network log-normal bursts).
+  - Five fault shapes: `disk_temp_files` (fast ramp), `disk_logs` (slower ramp), `memory_leak` (monotonic RAM climb), `service_down` (service metrics drop), `config_error` (abnormal CPU/disk surge).
+- **Tests to Write:**
+  - `backend/tests/detector/test_synthetic.py` (determinism given seed, normal load bounds, fault shape ramps, onset/end labels, zero NaNs/infs, positive net_kbps, clamped percentages [0, 100]).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D4: Model and Thresholds
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/thresholds.py` (`calculate_thresholds(scores, lower_pct, upper_pct)` with strict `upper > lower` check).
+  - `backend/src/mendro/detector/model.py` (`ModelBundle` frozen model holding forest, lower, upper, trained_at, n_samples; `fit_bundle(samples, settings)`; `score_sample(bundle, sample)`; `sample_to_level(bundle, sample, limits)`).
+- **Tests to Write:**
+  - `backend/tests/detector/test_thresholds.py` (percentile calculations, strictly greater-than check, invalid percentile bounds rejected).
+  - `backend/tests/detector/test_model.py` (IsolationForest training, deterministic scoring for same seed, fault samples scored higher than normal median, rejection of constant features or too few samples, bundle immutability, thread-safe bundle reference swap).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D5: Persistence Window and Incident Tracker
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/persistence.py` (`PersistenceWindow(m=3, n=5)` sliding window).
+  - `backend/src/mendro/detector/tracker.py` (`IncidentTracker` tracking `IDLE` / `OPEN`, sequence counters, emitting `OPENED`, `READY_FOR_PLANNING`, `CLEARED`, gap resets).
+- **Tests to Write:**
+  - `backend/tests/detector/test_persistence.py` (unit tests: 3 of 5 rule, fewer than 5 samples window handling, reset).
+  - `backend/tests/detector/test_tracker.py` (unit tests: open transition, ready emitted at most once, 5 normal samples clear hysteresis, seq increment on reopen, gap > 30s counter reset preserving incident state).
+  - Property tests with Hypothesis (`derandomize=True`, `deadline=None`):
+    - `READY_FOR_PLANNING` emitted at most once per incident and never without prior `OPENED`.
+    - `CLEARED` only emitted after at least `clear_samples` consecutive `NORMAL` samples.
+    - Persistence never triggers ready with fewer than `m` upper samples.
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D6: Detector and DetectorFlags
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/detector.py` (`Detector(bundle, limits, tracker, settings)` implementing `observe(sample) -> Detection`, cold start mode when bundle is None, hard floor enforcement `level = max(model, limit)`, gap handling).
+  - `backend/src/mendro/detector/flags.py` (`DetectorFlags(tracker)` satisfying `FlagProvider` structurally).
+- **Tests to Write:**
+  - `backend/tests/detector/test_detector.py` (cold start returns `score=None` and `mode=COLD_START`, fixed limits hard floor, tie-breaking `LIMIT` over `MODEL`, bundle atomic swap, end-to-end sample observation to Detection output).
+  - `backend/tests/detector/test_flags.py` (`during_incident()` reflects tracker state, `llm_running()` returns `False`).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D7: Retraining (Selection, Retrainer, DetectorService)
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/retrain.py` (`select_training_samples(samples, margin_s)` pure function excluding flagged samples and lead-in margin; `Retrainer(source, settings)`).
+  - `backend/src/mendro/detector/service.py` (`DetectorService` using APScheduler background job `detector-retrain`, single-use start/stop, graceful error isolation with documented catch-all).
+- **Tests to Write:**
+  - `backend/tests/detector/test_retrain.py` (pure selection drops during_incident/llm_running samples, drops unflagged samples within margin_s before incident start, preserves unrelated samples; property test asserting selection never returns a flagged sample; Retrainer returns None on insufficient data without raising; successful retrain produces valid bundle).
+  - `backend/tests/detector/test_service.py` (recording scheduler verifies job configuration `max_instances=1`, `coalesce=True`; leaves cold start when data is ready; retains old bundle on retrain failure; counts failures; idempotent stop; real scheduler test bounded by `threading.Event`).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D8: Storage Migration 2, FanOutExporter, DetectionStep, main.py
+- **Files to Create/Change:**
+  - `backend/src/mendro/storage/schema.py` (`_migration_v2` adding `detection_level INTEGER` to `metric_sample`).
+  - `backend/src/mendro/storage/sample_repository.py` (`write_detection(timestamp, score, level)`).
+  - `backend/src/mendro/collector/fanout.py` (`FanOutExporter(*exporters)` implementing `SampleExporter`, aggregated `ExportError`).
+  - `backend/src/mendro/detector/step.py` (`DetectionStep(detector, sink)` implementing `SampleExporter`).
+  - `backend/src/mendro/main.py` (`build_detector_service(...)` factory, wiring `FanOutExporter` and `DetectorFlags`).
+- **Tests to Write:**
+  - `backend/tests/storage/test_schema_v2.py` (migration 2 applies cleanly to v1 database, PRAGMA user_version becomes 2, detection_level nullable column added).
+  - `backend/tests/storage/test_sample_repository_detection.py` (`write_detection` updates correct row by timestamp, missing timestamp raises StorageError).
+  - `backend/tests/collector/test_fanout.py` (each child called independently, raises one ExportError if any child fails, does not starve other exporters).
+  - `backend/tests/detector/test_step.py` (`DetectionStep.export` calls `Detector.observe` and `ScoreSink.write_detection`).
+  - `backend/tests/test_main.py` (composition root integration test with fakes wiring collector, fanout exporter, detector step, and flags).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D9: Detector Report and Live Smoke Test
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/report.py` (`run_detector_report(seeds, out_dir)`, command-line entry point).
+  - `Makefile` (`detector-report` target runs `python -m mendro.detector.report`).
+- **Tests to Write:**
+  - `backend/tests/detector/test_report.py` (runs synthetic simulation across 5 seeds, verifies output table generation, CSV generation `evaluation/out/detector_report.csv`, and figure generation per fault shape).
+  - Live opt-in test (`backend/tests/detector/test_live_detector.py` marked `@pytest.mark.live` with real collector + `DetectorFlags` on macOS).
+- **Commands to Run:** `make detector-report`, `make test-live`, `make check`.
+
+#### Prompt D10: Standards Audit, Review, Gate, and Sign-off
+- **Files to Create/Change:**
+  - `PROGRESS.md` (standards audit against the 10 engineering standards, unused code review, design "as built" record, report results table, threshold gate sign-off request).
+- **Tests to Write:**
+  - Final full suite verification, zero skipped tests, strict coverage check (>= 90% on `detector/`).
+- **Commands to Run:** `make check`.
 
 ---
 
@@ -554,7 +825,7 @@ The following constraints, design details, and operational notes are carried for
 - **T2 (Detector)**:
   - Must tolerate timestamp gaps (caused by failed collection ticks or suspended machines) when assembling scoring windows.
   - Must read training samples via `SqliteSampleRepository.training_window(since, exclude_flagged=True)`, not raw queries.
-  - Owns the `anomaly_score` column and must define its own migration 2 for indexing or score population.
+  - The `anomaly_score` column already exists from migration 1; migration 2 adds `detection_level`.
 - **V2 (Live Collection on Linux VM)**:
   - Re-verify CPU, RAM, disk, and network readings against Linux OS tools (`top`, `free -m`, `df -h`).
   - Verify that the 2 GB loopback sandbox mount operates cleanly as `disk_path`.
@@ -568,9 +839,9 @@ The following constraints, design details, and operational notes are carried for
 ---
 
 ### Phase T1 Completion & Sign-Off Status
-- **Status**: **Phase T1 complete, awaiting developer sign-off**.
+- **Status**: **Phase T1 COMPLETE & SIGNED OFF** — merged to `main`, tagged `T1-done`.
 - **Done-When Criteria**: All 4 acceptance items from `docs/COLLECTOR_DESIGN.md` Section 14 verified and ticked.
-- **Branch**: `phase-T1-collector` (ready for merge to `main` upon approval).
+- **Tag**: `T1-done`.
 
 ### T1 Starting State
 
