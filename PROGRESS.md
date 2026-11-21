@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D2 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D3 (synthetic data generator: seeded normal load plus five fault shapes with labels).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D3 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D4 (model and thresholds: ModelBundle, fit_bundle, score_sample, percentile thresholds).
 
 ## Build Order (Objectives)
 
@@ -83,7 +83,59 @@
 - Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
 
 #### What is Next
-- Prompt D3: Synthetic data generator (`backend/src/mendro/detector/synthetic.py`) with seeded normal load and five fault shapes with labels.
+- Prompt D4: Model and thresholds (`thresholds.py`, `model.py`: `ModelBundle`, `fit_bundle`, `score_sample`, percentile calculation).
+
+---
+
+### Prompt D3 Summary: Synthetic Data Generator
+
+#### What Passed
+1. **Synthetic Generator (`backend/src/mendro/detector/synthetic.py`)**:
+   - `SyntheticConfig`: frozen Pydantic model (`seed`, `interval_s`, `growth_window_s`, `start_ts`).
+     Defaults sourced from `CollectorSettings()` for interval and growth window (single source of truth).
+     Validation: `interval_s > 0`, `growth_window_s >= 3 * interval_s`, finite values.
+   - `FaultLabel`: frozen model (`fault_type`, `onset_ts`, `end_ts`), half-open `[onset_ts, end_ts)`.
+     Rejects `FaultType.UNKNOWN`, non-finite timestamps, and `end_ts <= onset_ts`.
+   - `LabelledSeries`: frozen model (`samples: list[Sample]`, `label: FaultLabel | None`).
+   - `generate_normal(n_samples, config)` → `list[Sample]`: seeded normal load with
+     CPU (mean 25, daily sine cycle, AR(1) noise φ=0.9 sd=3, rare bursts),
+     RAM (mean-reverting walk around 48), disk (start 55, slow drift), net (log-normal median 150, rare spikes).
+   - `generate_faulty(fault_type, n_samples, onset_index, duration_samples, config)` → `LabelledSeries`:
+     applies one of five fault transforms to base arrays, then recomputes growth.
+   - Five fault transforms in `TRANSFORMS` dict (no if/elif chain):
+     `disk_temp_files` (0.6 %/min ramp), `disk_logs` (0.12 %/min ramp),
+     `memory_leak` (0.25 %/min RAM climb), `service_down` (CPU×0.15, net×0.1),
+     `config_error` (CPU+45).
+   - Seven independent child RNG streams via `SeedSequence.spawn(7)` for prefix stability.
+   - Growth rate computed as trailing difference over `growth_window_s`.
+   - All named constants exported for test assertions.
+2. **Tests (`backend/tests/detector/test_synthetic.py`)** — 44 tests:
+   - Config and label validation (defaults, frozen, invalid intervals, bad windows, unknown fault, non-finite timestamps).
+   - Input validation errors (`n_samples < 1`, negative onset, bad duration, window overflow).
+   - Determinism and seed sensitivity (identical seeds → identical output, different seeds → different output).
+   - Timestamps increase by exact interval from start_ts.
+   - Sample validity (all finite, clamped to [0,100] for percentages, non-negative net_kbps, flags False).
+   - Normal sanity (loose bounds on means and ranges for 20K samples).
+   - Prefix stability (first 1000 of a 5000-sample run equal a 1000-sample run, same seed).
+   - Fault shape invariance outside the injection window (before onset and after onset+duration+growth_window).
+   - Exact fault effect tests for all five shapes (disk ramp rate, logs slower than temp, RAM climb, service down multipliers, config error addition).
+   - Cap enforcement on long ramps (disk ≤ 99, RAM ≤ 99).
+   - Hypothesis property test (`derandomize=True`, `deadline=None`): arbitrary seeds, fault types, and window positions always produce valid labelled output.
+3. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, format clean, mypy strict 27 source files, mypy backend 69 files, 10 arch contracts kept, **479 tests passed**, 7 deselected).
+   - `synthetic.py`: **99%** line coverage (184 stmts, 2 miss on SyntheticConfig validation edge branches).
+   - Overall backend: **98%** coverage.
+4. **Generation Timing**:
+   - `generate_normal(120_960)` (7 sim-days at 5 s): **~0.7 s**.
+   - `generate_faulty(120_960)`: **~0.75 s**.
+5. **Design Doc Update**:
+   - Added "As built (D3)" paragraph to `docs/DETECTOR_DESIGN.md` section 12.1 listing exact constants, the half-open label window, seven independent RNG streams, and generation timing.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D4: Model and thresholds (`thresholds.py`, `model.py`: `ModelBundle`, `fit_bundle`, `score_sample`, percentile calculation).
 
 ---
 
