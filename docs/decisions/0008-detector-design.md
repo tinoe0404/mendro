@@ -98,3 +98,11 @@ During Prompt D1, five technical conflicts between `docs/DETECTOR_DESIGN.md` and
 5. **Frontend Cold-Start Type Seam:**
    - *Conflict:* Frontend `ScoredSample.anomaly_score: number` and `Overview.thresholds: { lower, upper }` in `frontend/src/lib/types.ts` are non-nullable. During cold start, the detector produces `score = None` and no fitted thresholds.
    - *Resolution:* Identified as a known API seam documented for Decision 0007 (API reconciliation). The frontend remains untouched during T2.
+
+---
+
+## Developer Sign-off and Gate Status
+- **Status:** Approved by developer on 2026-11-21.
+- **Approval Scope:** The T2 implementation plan (Prompts D2 through D10) and decisions D1 through D12 are approved as recommended.
+- **Gate Note:** Decision D11 (report pass criteria) and the final operational percentiles remain subject to confirmation at the T2 gate following review of empirical results from `make detector-report`.
+

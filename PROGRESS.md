@@ -172,18 +172,20 @@
 
 | # | Decision | Recommended | Approved by developer |
 |---|---|---|---|
-| D1 | Threshold percentiles | 99.0 and 99.9, calibrated on training scores, checked on held-out run | |
-| D2 | Fixed limits stay as a hard floor after cold start | Yes (`level = max(model, limit)`) | |
-| D3 | Close rule | 5 consecutive normal samples | |
-| D4 | Gap rule | Gap over 30 s resets persistence and clear counters, keeps incident | |
-| D5 | Training exclusion margin before incident runs | 300 s lead-in margin excluded in memory | |
-| D6 | Cold start length and retraining | 1000 samples minimum, 24 h rolling window, check every 300 s, max model age 3600 s | |
-| D7 | Cold start output | `score = None`, level from fixed limits only | |
-| D8 | Storage and wiring | `FanOutExporter` plus `DetectionStep`, migration 2 adds `detection_level`, `write_detection` | |
-| D9 | Model persistence | None. No pickle. Retrain from SQLite upon restart | |
-| D10 | Flags | `DetectorFlags` supplies `during_incident`. `llm_running` stays `False` until T4 | |
-| D11 | Report pass criteria | Developer sets them after seeing real output of `make detector-report` | |
-| D12 | New dependencies | None. numpy, scikit-learn, pandas, matplotlib, APScheduler already pinned and installed | |
+| D1 | Threshold percentiles | 99.0 and 99.9, calibrated on training scores, checked on held-out run | approved (2026-11-21) |
+| D2 | Fixed limits stay as a hard floor after cold start | Yes (`level = max(model, limit)`) | approved (2026-11-21) |
+| D3 | Close rule | 5 consecutive normal samples | approved (2026-11-21) |
+| D4 | Gap rule | Gap over 30 s resets persistence and clear counters, keeps incident | approved (2026-11-21) |
+| D5 | Training exclusion margin before incident runs | 300 s lead-in margin excluded in memory | approved (2026-11-21) |
+| D6 | Cold start length and retraining | 1000 samples minimum, 24 h rolling window, check every 300 s, max model age 3600 s | approved (2026-11-21) |
+| D7 | Cold start output | `score = None`, level from fixed limits only | approved (2026-11-21) |
+| D8 | Storage and wiring | `FanOutExporter` plus `DetectionStep`, migration 2 adds `detection_level`, `write_detection` | approved (2026-11-21) |
+| D9 | Model persistence | None. No pickle. Retrain from SQLite upon restart | approved (2026-11-21) |
+| D10 | Flags | `DetectorFlags` supplies `during_incident`. `llm_running` stays `False` until T4 | approved (2026-11-21) |
+| D11 | Report pass criteria | Developer sets them after seeing real output of `make detector-report` | approved (2026-11-21; criteria set at T2 gate) |
+| D12 | New dependencies | None. numpy, scikit-learn, pandas, matplotlib, APScheduler already pinned and installed | approved (2026-11-21) |
+
+*Note: The T2 plan (D2 to D10) and decisions D1 to D12 were approved by the developer on 2026-11-21. D11 (report pass criteria) and the final percentiles remain to be confirmed at the T2 gate.*
 
 ---
 
