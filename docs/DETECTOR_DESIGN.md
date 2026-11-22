@@ -192,6 +192,8 @@ Decisions use sample timestamps only, never the wall clock, so the tracker is de
 
 **Noise warning (tuning at the gate).** With a 99th percentile lower threshold, about 1 in 100 normal samples is above it, so incidents may open often on a healthy machine (they clear by themselves, like scenario S6 in the dashboard). Planning is protected by the stricter upper threshold and persistence. The report prints both rates (false opens per hour, false ready per hour). If the open rate is unacceptable, the gate may raise the lower percentile or add an `open_consecutive` setting. That setting is **not built** unless the report shows it is needed (YAGNI).
 
+**As built (D5).** A backwards or repeated timestamp is treated like a gap; every sample since opening (including NORMAL ones) goes into the persistence window; events can only share an update as described (OPENED and READY can come from the same update only when m == 1; CLEARED and READY never come from the same update).
+
 ## 9. Retraining (`retrain.py`, `service.py`)
 
 - The `Retrainer` calls `training_window(since, exclude_flagged=False)`. `select_training_samples(samples, margin_s)` is the SINGLE place that excludes, in memory: (a) samples with `during_incident` or `llm_running` set, and (b) unflagged samples within `exclusion_margin_s` (default 300 s) before the start of any `during_incident` run. Reason: exclusion inside SQL hides where an incident started, so the margin could not be applied. This stops the quiet start of a fault, which looked normal before the incident opened, from being learned as normal. A slow fault whose onset is longer than the margin can still leak a little. That limit is stated in the report, and the hard floor in 7.4 covers the worst case.
