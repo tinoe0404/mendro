@@ -239,6 +239,45 @@
 
 ---
 
+### T2 Standards Audit D2-D6
+
+Audit of detector code from Prompts D2 to D5 (`detector/`, `DetectorSettings` in `config/settings.py`, the detector import-linter contracts, and their tests) against the 10 engineering standards:
+
+| # | Standard | Specific Check / Findings | Classification | Action / Reasoning |
+|---|---|---|---|---|
+| 1 | DRY | Finite checks (`math.isfinite`): called across Pydantic models (`types.py:53,73,76`, `limits.py:33`, `synthetic.py:72,74,80,98`, `model.py:43,49`) and functions (`features.py:34`, `thresholds.py:35,55`, `tracker.py:78,121`). | **LEAVE** | Justified difference: Pydantic custom validators enforce exact domain error messages asserted by tests, while boundary functions use standard library `math.isfinite`. A wrapper would add indirection without value. |
+| 1 | DRY | `make_sample` builder: defined once in `mendro.collector.fakes` (L13) and reused across `test_features.py`, `test_limits.py`, and `test_ports.py`. | **LEAVE** | Single definition reused across test packages. |
+| 1 | DRY | `feed` test helper: defined once in `backend/tests/conftest.py` (L13) and imported by `test_tracker.py`. | **LEAVE** | Single definition compliant with Prompt D5. |
+| 1 | DRY | Score-to-level mapping: exists in exactly one function (`model.py:69` `score_to_level`). No test, fake, or production code compares scores to thresholds by hand. | **No findings** | Compliant. |
+| 2 | KISS / YAGNI | Unused properties/methods: audited `PersistenceWindow` (only `update`, `reset`, `size`, `upper_count`), `IncidentTracker`, `FixedLimits`, `ModelBundle`. No dead properties or methods exist. | **No findings** | Compliant. |
+| 2 | KISS / YAGNI | Public names with future non-test callers: `FixedLimits.from_thresholds` (used in D8 composition root), `IncidentTracker.from_settings` (used in D6), `model.score_samples` (used in D9 report), `model.fit_bundle` (used in D7 Retrainer), `DetectionMode` / `DetectionSource` / `Detection` (used in D6 / D8). | **LEAVE** | Planned architectural contracts for upcoming prompts D6–D9. |
+| 2 | KISS / YAGNI | Constants & defaults: global defaults live solely in `DetectorSettings` (`config/settings.py`). Feature names in `features.py:10` (`FEATURE_NAMES`). Limits keys in `limits.py:11` (`_REQUIRED_KEYS`). Synthetic generation constants in `synthetic.py:20-57` exported and imported directly by `test_synthetic.py`. | **No findings** | Compliant. |
+| 3 | SOLID | Single responsibility per class (`features`, `limits`, `thresholds`, `model`, `persistence`, `tracker`, `synthetic`). Protocols in `ports.py` (`TrainingSource`, `ScoreSink`) decouple consumers from storage. | **No findings** | Compliant. |
+| 4 | Separation of concerns | Pure maths, state machine, and synthetic generators isolated from I/O, storage, clock, and scheduling. Scikit-learn isolated strictly to `model.py` (enforced by import-linter). APScheduler not imported in `detector/`. | **No findings** | Compliant. |
+| 5 | Clean architecture | Dependencies point inward to `models` and `config.settings`. `make arch` passes with all 11 contracts kept. Zero imports of forbidden layers (`collector`, `storage`, `verifier`, `planners`, `matcher`, etc.) in `src/mendro/detector/`. | **No findings** | Compliant. |
+| 6 | Low coupling, high cohesion | Small public surface per module. No module reaches into private `_` attributes of another module. | **No findings** | Compliant. |
+| 7 | Security by design | Read-only towards host, zero model serialization (no pickle/joblib/shelve, enforced by contract), zero shell strings, zero bare excepts, inputs validated at boundaries. | **No findings** | Compliant. |
+| 8 | Design patterns | Frozen immutable models (`ModelBundle`, `Detection`, `FixedLimits`), state machine (`IncidentTracker`), sliding window (`PersistenceWindow`), test doubles (`InMemoryTrainingSource`, `RecordingScoreSink`, `NaiveReferenceTracker`). No pattern added for show. | **No findings** | Compliant. |
+| 9 | Tests | Tests verify behaviour, not implementation. Hypothesis property tests cover invariants and monotonicity. Differential testing against `NaiveReferenceTracker` oracle proves state machine equivalence. No tests weakened. | **No findings** | Compliant. |
+| 10 | Refactoring | All code from D2 to D5 was built incrementally in small steps with verified tests. | **No findings** | Zero FIX NOW items. No code changes required. |
+
+#### Coverage Summary (D2–D5 Detector Modules)
+- `backend/src/mendro/detector/persistence.py`: **100%** (23 stmts)
+- `backend/src/mendro/detector/tracker.py`: **100%** (72 stmts)
+- `backend/src/mendro/detector/types.py`: **100%** (54 stmts)
+- `backend/src/mendro/detector/ports.py`: **100%** (9 stmts)
+- `backend/src/mendro/detector/fakes.py`: **100%** (19 stmts)
+- `backend/src/mendro/detector/features.py`: **100%** (17 stmts)
+- `backend/src/mendro/detector/limits.py`: **100%** (33 stmts)
+- `backend/src/mendro/detector/thresholds.py`: **100%** (25 stmts)
+- `backend/src/mendro/detector/model.py`: **100%** (82 stmts)
+- `backend/src/mendro/detector/synthetic.py`: **99%** (184 stmts, 2 miss on `SyntheticConfig` edge branches)
+- **Total `detector/` coverage**: **99%** (518 stmts, 2 miss)
+- **Overall backend coverage**: **99%** (1783 stmts, 26 miss)
+- **All tests passing**: 584 passed, 7 deselected. 11 architectural contracts kept, 0 broken.
+
+---
+
 ### Prompt D1 Summary: Plan, Gate, and Starting State
 
 #### What Was Done
