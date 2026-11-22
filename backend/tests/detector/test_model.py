@@ -64,6 +64,11 @@ class TestModelBundleValidation:
         assert trained_bundle.trained_at == 1_700_000_000.0
         assert trained_bundle.n_samples == 300
 
+    def test_bundle_thresholds_property(self, trained_bundle: ModelBundle) -> None:
+        thresholds = trained_bundle.thresholds
+        assert thresholds.lower == trained_bundle.lower
+        assert thresholds.upper == trained_bundle.upper
+
     def test_rejects_none_forest(self) -> None:
         with pytest.raises(ValidationError, match="forest must not be None"):
             ModelBundle(

@@ -4,6 +4,26 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
+from pydantic import BaseModel, ConfigDict, model_validator
+
+
+class Thresholds(BaseModel):
+    """Frozen pair of calibrated lower and upper anomaly score thresholds."""
+
+    model_config = ConfigDict(frozen=True)
+
+    lower: float
+    upper: float
+
+    @model_validator(mode="after")
+    def validate_thresholds(self) -> "Thresholds":
+        if not math.isfinite(self.lower) or not math.isfinite(self.upper):
+            raise ValueError("thresholds must be finite numbers")
+        if self.upper <= self.lower:
+            raise ValueError(
+                f"upper ({self.upper}) must be strictly greater than lower ({self.lower})"
+            )
+        return self
 
 
 def calculate_thresholds(

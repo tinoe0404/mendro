@@ -14,7 +14,7 @@ from sklearn.ensemble import (  # type: ignore[import-untyped]  # scikit-learn h
 from mendro.config.settings import DetectorSettings
 from mendro.detector.features import to_features, to_matrix
 from mendro.detector.limits import FixedLimits
-from mendro.detector.thresholds import calculate_thresholds
+from mendro.detector.thresholds import Thresholds, calculate_thresholds
 from mendro.detector.types import DetectionLevel, DetectionSource
 from mendro.models import Sample
 from mendro.models.clock import Clock
@@ -51,6 +51,11 @@ class ModelBundle(BaseModel):
         if self.n_samples < 1:
             raise ValueError("n_samples must be at least 1")
         return self
+
+    @property
+    def thresholds(self) -> Thresholds:
+        """Return calibrated lower and upper anomaly thresholds."""
+        return Thresholds(lower=self.lower, upper=self.upper)
 
     def score_sample(self, sample: Sample) -> float:
         """Score a single sample using this bundle."""

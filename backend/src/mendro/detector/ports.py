@@ -2,8 +2,37 @@
 
 from typing import Protocol, runtime_checkable
 
+from mendro.detector.thresholds import Thresholds
 from mendro.detector.types import DetectionLevel
 from mendro.models import Sample
+
+
+class ModelError(Exception):
+    """Raised when an anomaly scorer cannot produce a finite score."""
+
+
+@runtime_checkable
+class Scorer(Protocol):
+    """Protocol for anomaly scorers evaluating metric samples."""
+
+    def score_sample(self, sample: Sample) -> float:
+        """Score a single sample, returning continuous anomaly score.
+
+        Raises:
+            ModelError: If scoring fails or cannot produce a finite result.
+        """
+        ...
+
+    @property
+    def thresholds(self) -> Thresholds:
+        """Return calibrated lower and upper anomaly thresholds."""
+        ...
+
+    @property
+    def trained_at(self) -> float:
+        """Return timestamp when model was trained."""
+        ...
+
 
 
 @runtime_checkable
