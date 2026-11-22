@@ -47,7 +47,6 @@ class FakeScorer(Scorer):
         return float(val)
 
 
-
 class InMemoryTrainingSource(TrainingSource):
     """In-memory training source replaying samples."""
 

@@ -34,7 +34,6 @@ class Scorer(Protocol):
         ...
 
 
-
 @runtime_checkable
 class TrainingSource(Protocol):
     """Protocol for querying historical samples for model retraining."""

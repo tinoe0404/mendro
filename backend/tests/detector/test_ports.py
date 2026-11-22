@@ -26,6 +26,7 @@ class TestPorts:
 
     def test_model_bundle_satisfies_scorer_protocol(self) -> None:
         from mendro.detector.model import ModelBundle
+
         # Create a dummy bundle to test runtime checkable protocol satisfaction
         bundle = ModelBundle(
             forest=object(),
@@ -35,7 +36,6 @@ class TestPorts:
             n_samples=10,
         )
         assert isinstance(bundle, Scorer)
-
 
     def test_fake_scorer_with_list_and_callable(self) -> None:
         t = Thresholds(lower=1.0, upper=2.0)
@@ -48,6 +48,7 @@ class TestPorts:
         assert scorer1.trained_at == 100.0
         assert scorer1.score_sample(s1) == 0.5
         import pytest
+
         with pytest.raises(ModelError, match="failed"):
             scorer1.score_sample(s2)
         assert scorer1.scored == [s1, s2]

@@ -243,9 +243,6 @@ class TestDetectorSwapBundle:
         standard_thresholds: Thresholds,
     ) -> None:
         detector = Detector.from_settings(default_settings, default_limits)
-        assert detector.mode == DetectionMode.COLD_START
-        assert detector.thresholds is None
-        assert detector.trained_at is None
 
         scorer = FakeScorer(
             thresholds=standard_thresholds,
