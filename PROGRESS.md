@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D5 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D6 (Detector orchestration and DetectorFlags: `Detector`, `DetectorFlags`, cold start, hard floor).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D6 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D7 (Retraining: `select_training_samples`, `Retrainer`, `DetectorService`).
 
 ## Build Order (Objectives)
 
@@ -236,6 +236,56 @@
 
 #### What is Next
 - Prompt D6: Detector and DetectorFlags (`backend/src/mendro/detector/detector.py`, `backend/src/mendro/detector/flags.py`).
+
+---
+
+### Prompt D6 Summary: Detector Orchestration and Flags
+
+#### What Passed
+1. **Scorer Protocol and Fakes (`backend/src/mendro/detector/ports.py`, `backend/src/mendro/detector/thresholds.py`, `backend/src/mendro/detector/fakes.py`, `backend/src/mendro/detector/model.py`)**:
+   - `Thresholds`: frozen Pydantic model with finite `lower` and `upper` where `upper > lower` strictly.
+   - `ModelError`: exception raised when an anomaly scorer cannot produce a finite score.
+   - `Scorer`: `@runtime_checkable` protocol with `score_sample(sample) -> float`, `@property thresholds -> Thresholds`, `@property trained_at -> float`.
+   - `ModelBundle`: satisfies `Scorer` structurally with a single approved derived `@property thresholds -> Thresholds(self.lower, self.upper)`.
+   - `FakeScorer`: test double accepting scripted scores/callable/exceptions, tracking scored samples.
+   - Tested in `tests/detector/test_ports.py` and `test_model.py`.
+2. **Detector (`backend/src/mendro/detector/detector.py`)**:
+   - `Detector(limits, tracker, scorer=None)` with `classmethod from_settings(settings, limits, scorer=None)`.
+   - `observe(sample) -> Detection`:
+     - Reads scorer reference under `threading.RLock`, scores sample outside the lock.
+     - Evaluates fixed limits as hard safety floor (`max(model_level, limit_level)`). Ties broken in favor of `LIMIT`.
+     - Degraded scoring: `ModelError` degrades gracefully to cold-start mode for that sample (`mode=COLD_START`, `score=None`, `model_level=NORMAL`), increments `scoring_failures`, limits still apply. Non-`ModelError` exceptions propagate.
+     - Rule D13: `sample.llm_running=True` produces scored detection with `level=NORMAL`, `source=NONE`, `events=()`, and `incident_open` unchanged; incident tracker is completely bypassed.
+     - Thread-safe `swap_bundle(scorer)` swaps scorer reference atomically under `threading.RLock`.
+     - Read-only properties: `incident_open`, `mode`, `thresholds`, `trained_at`, `scoring_failures`.
+   - Tested in `tests/detector/test_detector.py` (27 tests: cold start, parametrized level/source table, hard floor, state transitions, bundle swap, degraded scoring, D13 bypass, thread safety, determinism, Hypothesis property tests).
+3. **Detector Flags (`backend/src/mendro/detector/flags.py`)**:
+   - `DetectorFlags(detector)`: structurally satisfies `mendro.collector.ports.FlagProvider` without importing `mendro.collector`.
+   - `during_incident()` returns `detector.incident_open`. `llm_running()` returns `False`.
+   - Tested in `tests/detector/test_flags.py` (3 tests, including timing integration with real `Collector.from_settings`, `FakeReader`, and `FakeClock`).
+4. **Real-Model Integration & Empirical Observations (Synthetic, Mac, not final)**:
+   - Evaluated `fit_bundle` with `seed=1234` on 5000 normal samples against synthetic faults and a 24-hour normal run.
+   - Fault Episodes (3000 samples, onset 1000, duration 1000):
+     - `disk_temp_files`: First `READY_FOR_PLANNING` emitted at sample index 1495, second at 1701. Incident closed at sample 2004 (4 samples after fault window ends at 2000).
+     - `memory_leak`: First `READY_FOR_PLANNING` emitted at sample index 1495. Incident closed after fault window ends.
+   - 24-Hour Baseline Normal Run (17,280 samples at 5s interval):
+     - `OPENED count: 392` (~16.3 opens/hour, expected with 99.0th percentile lower threshold).
+     - `READY count: 8` (~0.33 ready/hour, suppressed by persistence window 3-of-5).
+     - `READY indices: [14996, 15284, 15610, 15719, 15807, 16168, 16610, 16938]`.
+5. **Coverage & Quality Checks**:
+   - Line coverage: `detector/` maintained at **99%** (579 stmts, 2 miss).
+   - `detector.py`: **100%** line coverage.
+   - `flags.py`: **100%** line coverage.
+   - `make arch` passes: 11 architectural contracts kept, 0 broken.
+
+#### What Failed
+- None.
+
+#### What Is Next
+- **Prompt D7: Retraining**:
+  - `select_training_samples(samples: Sequence[Sample], margin_s: float) -> list[Sample]` in `retrain.py` (excluding `during_incident`, `llm_running`, and `exclusion_margin_s` lead-in).
+  - `Retrainer` class orchestrating queries from `TrainingSource` and bundle fitting.
+  - `DetectorService` in `service.py` with APScheduler periodic retraining job.
 
 ---
 

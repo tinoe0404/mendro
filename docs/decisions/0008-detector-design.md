@@ -77,6 +77,18 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
 - **Why:** Keeps the runtime lean, predictable, and compliant with VM-free track constraints.
 - **Alternatives considered:** Adding specialized anomaly detection libraries like PyOD (heavy, redundant with scikit-learn).
 
+### D13. LLM Running Bypasses Incident Tracker
+- **Decision:** When `sample.llm_running` is `True`, the sample is scored and returned in `Detection` for historical/observability records, but does not drive the incident tracker (`level=NORMAL`, `source=NONE`, `events=()`, and `incident_open` unchanged). The incident tracker is bypassed entirely (its persistence window, clear counter, and previous timestamp are untouched).
+- **Why:** Local LLM inference during remediation or planning generates substantial CPU and memory load that would otherwise trigger false anomaly detections or reset incident clearing counters.
+- **Approval:** Approved by Prompt D6 (to be confirmed at the T2 gate).
+- **API Name Map & Real Signatures:**
+  - `level_for_score -> score_to_level(score, lower, upper) -> DetectionLevel`
+  - `score(sample) -> score_sample(sample) -> float`
+  - `score_many(...) -> score_samples(samples) -> np.ndarray`
+  - `thresholds_from_scores -> calculate_thresholds(scores, lower_pct, upper_pct) -> tuple[float, float]`
+  - `ModelBundle.thresholds -> Thresholds(lower, upper)`
+
+
 ---
 
 ## Approved Technical Conflict Resolutions (Prompt D1)

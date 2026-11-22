@@ -144,6 +144,16 @@ Dependency rule: `detector` imports `models` and `config.settings` only (plus nu
 ### 6.2 Ports (`detector/ports.py`)
 
 ```python
+class ModelError(Exception):
+    """Raised when an anomaly scorer cannot produce a finite score."""
+
+class Scorer(Protocol):
+    def score_sample(self, sample: Sample) -> float: ...
+    @property
+    def thresholds(self) -> Thresholds: ...
+    @property
+    def trained_at(self) -> float: ...
+
 class TrainingSource(Protocol):
     def training_window(self, since: float, exclude_flagged: bool = True) -> list[Sample]: ...
 
@@ -171,6 +181,15 @@ scikit-learn `IsolationForest(n_estimators=200, random_state=seed, n_jobs=1, con
 - `source` records which side decided (`LIMIT` wins ties).
 
 The fixed limits come from the `thresholds` section of `policy.yaml` (90 / 90 / 90 / 2). They stay active after cold start as a **hard floor**, so a model that has slowly learned a nearly full disk as normal still cannot hide it. This is approved decision D2.
+
+**As built (D6).**
+- Real API names: `score_to_level(score, lower, upper)`, `score_sample(bundle, sample)`, `score_samples(bundle, samples)`, `calculate_thresholds(scores, lower_pct, upper_pct)`.
+- `Scorer` protocol defined around `ModelBundle` API (`score_sample(sample) -> float`, `@property thresholds -> Thresholds(lower, upper)`, `@property trained_at -> float`).
+- `Detector.observe(sample)` reads scorer reference under `threading.RLock` and performs scoring outside the lock so inference latency does not block bundle swaps or state queries.
+- Degraded scoring: if `scorer.score_sample` raises `ModelError` (and only `ModelError`), the sample is handled in cold-start mode (`score=None`, `model_level=NORMAL`, `mode=COLD_START`), `scoring_failures` is incremented, and fixed limits still apply. Non-`ModelError` exceptions propagate.
+- Rule D13: if `sample.llm_running` is True, the sample is scored for observability records but does not drive the tracker (`level=NORMAL`, `source=NONE`, `events=()`, `incident_open` unchanged). The incident tracker is bypassed.
+- Read-only properties (thread-safe): `incident_open`, `mode`, `thresholds`, `trained_at`, `scoring_failures`.
+- `DetectorFlags(detector)` satisfies collector's `FlagProvider` protocol structurally without importing `mendro.collector`: `during_incident()` returns `detector.incident_open`, `llm_running()` returns `False`.
 
 ### 7.5 Cold start
 Until a valid `ModelBundle` exists (fewer than `min_train_samples` usable samples, or the first fit failed), `mode = COLD_START`, `score = None`, and the level comes from the fixed limits only. Persistence and the incident state machine behave exactly the same. Cold start also applies to a restarted agent until it has retrained from the database. Models are never saved to disk (D9).
@@ -293,6 +312,7 @@ Objective 1 is **not** complete at T2. It completes at V2, when the detector fla
 | D10 | Flags | `DetectorFlags` supplies `during_incident`. `llm_running` stays `False` until T4. |
 | D11 | Report pass criteria | Developer sets them after seeing real output |
 | D12 | New dependencies | None. numpy, scikit-learn, pandas, matplotlib and APScheduler are already in `requirements.txt`. |
+| D13 | LLM running bypasses tracker | Yes: scored for record, level NORMAL, source NONE, events (), tracker untouched |
 
 ## 16. Risks and honest limits
 
