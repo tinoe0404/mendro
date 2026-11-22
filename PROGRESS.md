@@ -289,6 +289,64 @@
 
 ---
 
+### D6c Diagnostic (Synthetic, Mac)
+
+Bundle: `fit_bundle(generate_normal(5000, seed=1234), DetectorSettings(seed=1234))`.
+Thresholds: lower=0.1056, upper=0.1523. Limits: cpu 90, ram 90, disk 90, growth 1.0.
+
+#### (a) Control: `generate_normal(3000, seed=1234)` through a fresh Detector
+
+| Metric | Count |
+|---|---|
+| OPENED | 26 |
+| READY | **0** |
+| CLEARED | 26 |
+
+The control run produces zero READY events. Every incident opens on a noise spike and clears within a few samples — the persistence window (3-of-5 UPPER) is never satisfied.
+
+#### (b) All five faults (3000 samples, onset 1000, duration 1000)
+
+| Fault | OPENED | READY indices | Source at READY | Control READY in [1000,2000) | Attributable to fault? |
+|---|---|---|---|---|---|
+| disk_temp_files | 57 | 1495, 1701 | MODEL, LIMIT | none | **Yes** |
+| disk_logs | 76 | 1495, 1706 | MODEL, MODEL | none | **Yes** |
+| memory_leak | 41 | 1495 | MODEL | none | **Yes** |
+| service_down | 20 | _(none)_ | — | none | Not detected |
+| config_error | 69 | 1495, 1706 | LIMIT, LIMIT | none | **Yes** |
+
+All READY events fall inside the fault window and none appear in the control. The shared index 1495 across four faults is not a base-series coincidence: the control has zero READY anywhere, so the fault-shifted score distribution is necessary for persistence to fill. The mechanism is: the fault raises baseline scores enough that occasional base-noise spikes now cross the upper threshold and persist 3-of-5 instead of clearing immediately.
+
+`service_down` produces no READY because its signature (low CPU + low net) lowers scores rather than raising them, so the model sees it as quieter-than-normal. This is a known limitation documented in DETECTOR_DESIGN.md §16 ("metric-blind faults").
+
+#### (c) Anomaly scores at key offsets (disk_temp_files, memory_leak)
+
+| Offset | disk_temp fault | disk_temp ctrl | mem_leak fault | mem_leak ctrl | vs lower | vs upper |
+|---|---|---|---|---|---|---|
+| +0 | 0.0666 | −0.0191 | −0.0191 | −0.0191 | below | below |
+| +100 | 0.0647 | −0.1032 | −0.0352 | −0.1032 | below | below |
+| +250 | 0.0727 | −0.1085 | −0.0000 | −0.1085 | below | below |
+| +500 | 0.0877 | −0.0994 | 0.0119 | −0.0994 | below | below |
+| +900 | −0.0141 | −0.0992 | 0.0084 | −0.0992 | below | below |
+
+No individual sample at these offsets exceeds even the lower threshold. The fault raises the score from ~−0.10 (control) to ~0.01–0.09 (fault), but detection requires a base-noise spike on top of the fault-shifted baseline to push a sample above upper (0.1523). This confirms that READY depends on the intersection of fault shift + noise spike, not on fault magnitude alone. The disk_temp_files ramp initially raises scores but the effect saturates and even reverses at +900 (disk is capped at 99%).
+
+#### (d) 24h normal run: 8 READY events (17,280 samples)
+
+| READY idx | Score | Incident start | Burst len | Driver | Extreme feature at READY |
+|---|---|---|---|---|---|
+| 14996 | 0.1528 | 14972 | 3 | net_spike | net=836.9 |
+| 15284 | 0.1628 | 15072 | 57 | net_spike | net=698.3 |
+| 15610 | 0.1542 | 15501 | 45 | net_spike | (window max_net=2947.8) |
+| 15719 | 0.1661 | 15679 | 34 | net_spike | (window max_net=1847.0) |
+| 15807 | 0.1527 | 15786 | 10 | net_spike | net=535.9 |
+| 16168 | 0.1886 | 15882 | 4 | cpu_burst | cpu=60.1 |
+| 16610 | 0.1769 | 16238 | 6 | cpu_burst | cpu=56.5 |
+| 16938 | 0.1619 | 16901 | 6 | cpu_burst | cpu=54.5 |
+
+All 8 false READY events are genuine noise — 5 driven by network log-normal spikes (max_net up to 4945 kbps), 3 by CPU bursts (cpu 54–60%). All occur in the second half of the 24h run (indices 14996–16938). All are source=MODEL. The clustering in the second half is consistent with the synthetic generator's diurnal CPU cycle and burst process: the last third of the series corresponds to evening/night hours when the daily mean is lower but burst probability stays constant, so bursts stand out more against the quieter baseline. The false-ready rate of ~0.33/hr (8 in 24h) is documented in the D6 summary; whether this is acceptable is a gate question (§15, D11).
+
+---
+
 ### T2 Standards Audit D2-D6
 
 Audit of detector code from Prompts D2 to D5 (`detector/`, `DetectorSettings` in `config/settings.py`, the detector import-linter contracts, and their tests) against the 10 engineering standards:
