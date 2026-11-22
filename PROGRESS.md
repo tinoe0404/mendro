@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D4 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D5 (persistence window and incident tracker: PersistenceWindow, IncidentTracker, property tests).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D5 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D6 (Detector orchestration and DetectorFlags: `Detector`, `DetectorFlags`, cold start, hard floor).
 
 ## Build Order (Objectives)
 
@@ -190,6 +190,52 @@
 
 #### What is Next
 - Prompt D5: Persistence window and incident tracker (`backend/src/mendro/detector/persistence.py`, `backend/src/mendro/detector/tracker.py`, with Hypothesis property tests).
+
+---
+
+### Prompt D5 Summary: Persistence Window and Incident Tracker
+
+#### What Passed
+1. **Persistence Window (`backend/src/mendro/detector/persistence.py`)**:
+   - `PersistenceWindow(m: int, n: int)`: standard library only, pure counter.
+   - Validation: `1 <= m <= n` enforced, rejecting non-integers, booleans, `m < 1`, and `n < m`.
+   - `update(is_upper: bool) -> bool`: appends flag, retains last `n` samples, returns True when at least `m` held flags are True.
+   - `reset() -> None`: clears window.
+   - Read-only properties `size` (flags held) and `upper_count` (number of True flags).
+   - Tested in `backend/tests/detector/test_persistence.py` (21 tests, 100% line coverage).
+2. **Incident Tracker (`backend/src/mendro/detector/tracker.py`)**:
+   - `IncidentTracker(persistence_m: int, persistence_n: int, clear_samples: int, max_gap_s: float)`:
+     pure, deterministic state machine tracking `IDLE` / `OPEN` states and emitting lifecycle events (`OPENED`, `READY_FOR_PLANNING`, `CLEARED`).
+   - Single convenience constructor `from_settings(settings: DetectorSettings) -> IncidentTracker`.
+   - Validation: `clear_samples >= 1`, `max_gap_s > 0` and finite, `1 <= m <= n`.
+   - Non-finite timestamp raises `ValueError` and leaves internal state unchanged.
+   - Discontinuity: `timestamp - previous > max_gap_s` or `timestamp <= previous` resets window and clear counter, while preserving incident state, sequence counter, and ready flag.
+   - Idle transition: level above `NORMAL` increments `seq`, emits `OPENED`, enters `OPEN` state, resets window/counter, and records opening sample. `NORMAL` sample while idle is a no-op.
+   - Open transitions: records every sample in the window (is_upper = `level == UPPER`).
+     - If `NORMAL`: increments `clear_count`; if `clear_count >= clear_samples` emits `CLEARED`, transitions to `IDLE`, resets window/counter, and clears ready flag.
+     - If `LOWER` or `UPPER`: resets `clear_count` to 0.
+     - If open and not ready, and window has at least `m` uppers: emits `READY_FOR_PLANNING` once and sets ready flag.
+   - All events carry current `seq` and sample `timestamp`.
+   - Read-only properties: `incident_open`, `seq`, `ready`, `last_timestamp`.
+   - Documented as not thread-safe by design (invoked sequentially by Detector D6). Full states and rules docstring table included.
+   - Tested in `backend/tests/detector/test_tracker.py` (36 tests, 100% line coverage):
+     - All 9 exact table-driven scenarios (a through i).
+     - Gaps and discontinuities (gap > max_gap_s resets window, mid-clear reset, idle gap, boundary gap == max_gap_s is not a gap, backwards/repeated timestamps behave as gaps, ready persists across gap).
+     - Hypothesis property-based tests (`derandomize=True, deadline=None`): lifecycle sequence invariants, all-normal stream silence, ready invariants without gaps, cleared requiring consecutive normals.
+     - Differential oracle testing against `NaiveReferenceTracker`: proven bit-for-bit equivalence on arbitrary sequences without gaps.
+3. **Shared Test Helper (`backend/tests/conftest.py`)**:
+   - `feed(tracker, levels, start=0.0, step=5.0)` returning `list[tuple[int, IncidentEvent]]`.
+4. **Detector Design Document (`docs/DETECTOR_DESIGN.md`)**:
+   - Added section 8 "As built (D5)" note documenting gap handling for backwards/repeated timestamps, window recording of all samples since opening, and event co-occurrence rules.
+5. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, format clean, mypy strict clean across 31 source files, mypy backend clean across 77 source files, 11 arch contracts kept, **584 tests passed**, 7 deselected).
+   - Line coverage: `persistence.py` at **100%**, `tracker.py` at **100%**, overall backend at **99%**.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D6: Detector and DetectorFlags (`backend/src/mendro/detector/detector.py`, `backend/src/mendro/detector/flags.py`).
 
 ---
 
