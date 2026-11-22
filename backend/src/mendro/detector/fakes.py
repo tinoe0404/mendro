@@ -52,9 +52,11 @@ class InMemoryTrainingSource(TrainingSource):
 
     def __init__(self, samples: list[Sample] | None = None) -> None:
         self.samples: list[Sample] = list(samples) if samples is not None else []
+        self.calls: list[tuple[float, bool]] = []
 
     def training_window(self, since: float, exclude_flagged: bool = True) -> list[Sample]:
         """Return matching samples since timestamp in chronological order."""
+        self.calls.append((since, exclude_flagged))
         result: list[Sample] = []
         for s in self.samples:
             if s.timestamp >= since:
