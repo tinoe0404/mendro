@@ -27,6 +27,7 @@ from mendro.collector.service import (
 )
 from mendro.config.settings import CollectorSettings
 from mendro.models.clock import FakeClock
+from tests.conftest import RecordingScheduler
 
 # ---------------------------------------------------------------------------
 # Test helpers (local to this test file)
@@ -47,30 +48,6 @@ class RecordingPruner:
             raise RuntimeError("pruner down")
         self.calls.append(older_than)
         return self.rows_to_return
-
-
-class RecordingScheduler:
-    """Fake scheduler recording add_job, start, shutdown calls."""
-
-    def __init__(self) -> None:
-        self.jobs: list[dict[str, Any]] = []
-        self.started: bool = False
-        self.shut_down: bool = False
-        self.shutdown_wait: bool | None = None
-
-    def add_job(self, func: Any, trigger: str = "", **kwargs: Any) -> None:
-        self.jobs.append({"func": func, "trigger": trigger, **kwargs})
-
-    def start(self) -> None:
-        self.started = True
-
-    def shutdown(self, wait: bool = True) -> None:
-        self.shut_down = True
-        self.shutdown_wait = wait
-
-    @property
-    def running(self) -> bool:
-        return self.started and not self.shut_down
 
 
 # ---------------------------------------------------------------------------

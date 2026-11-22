@@ -23,16 +23,15 @@ from mendro.collector.ports import SampleExporter, SamplePruner, SampleStore
 from mendro.config.settings import CollectorSettings
 from mendro.models.clock import Clock
 from mendro.models.core import Sample
+from mendro.support.guard import (
+    CONSECUTIVE_FAILURE_WARNING,
+    MISFIRE_GRACE_FRACTION,
+    StepGuard,
+)
 
 __all__ = ["CONSECUTIVE_FAILURE_WARNING", "CollectorService", "CollectorStats"]
 
 logger = logging.getLogger(__name__)
-
-# After this many consecutive failures in a guarded step, log one WARNING.
-CONSECUTIVE_FAILURE_WARNING: int = 3
-
-# Misfire grace time is half the collection interval.
-MISFIRE_GRACE_FRACTION: float = 0.5
 
 _T = TypeVar("_T")
 
@@ -94,19 +93,19 @@ class CollectorService:
         self._pruner = pruner
         self._scheduler: Any = scheduler if scheduler is not None else BackgroundScheduler()
 
+        # Step guards for failure isolation and threshold logging.
+        self._guards: dict[str, StepGuard] = {
+            "collect": StepGuard("collect", logger=logger),
+            "store": StepGuard("store", logger=logger),
+            "export": StepGuard("export", logger=logger),
+            "prune": StepGuard("prune", logger=logger),
+        }
+
         # Mutable counters, guarded by _lock.
         self._lock = threading.Lock()
         self._ticks: int = 0
         self._stored: int = 0
-        self._collect_failures: int = 0
-        self._store_failures: int = 0
-        self._export_failures: int = 0
-        self._prune_failures: int = 0
         self._pruned_rows: int = 0
-        self._consecutive_collect: int = 0
-        self._consecutive_store: int = 0
-        self._consecutive_export: int = 0
-        self._consecutive_prune: int = 0
         self._last_success_at: float | None = None
 
         # Lifecycle flags (also guarded by _lock).
@@ -121,12 +120,12 @@ class CollectorService:
             return CollectorStats(
                 ticks=self._ticks,
                 stored=self._stored,
-                collect_failures=self._collect_failures,
-                store_failures=self._store_failures,
-                export_failures=self._export_failures,
-                prune_failures=self._prune_failures,
+                collect_failures=self._guards["collect"].failures,
+                store_failures=self._guards["store"].failures,
+                export_failures=self._guards["export"].failures,
+                prune_failures=self._guards["prune"].failures,
                 pruned_rows=self._pruned_rows,
-                consecutive_collect_failures=self._consecutive_collect,
+                consecutive_collect_failures=self._guards["collect"].consecutive_failures,
                 last_success_at=self._last_success_at,
             )
 
@@ -265,91 +264,13 @@ class CollectorService:
     # -- Internal -----------------------------------------------------------
 
     def _guarded(self, step: str, fn: Callable[[], _T]) -> tuple[bool, _T | None]:
-        """Run *fn* inside a single exception boundary.
+        """Run *fn* inside a single exception boundary via StepGuard.
 
-        Catches ``Exception`` only (never ``BaseException``) so that
-        ``KeyboardInterrupt`` and ``SystemExit`` propagate immediately.
-        Each step ("collect", "store", "export", "prune") has its own
-        failure counter and consecutive-failure tracker.
-
-        Returns:
-            (True, result) on success, (False, None) on failure.
+        Catches Exception only (never BaseException) so that KeyboardInterrupt
+        and SystemExit propagate immediately.
         """
-        try:
-            result = fn()
-            self._on_success(step)
-            return True, result
-        except Exception:
-            self._on_failure(step)
-            return False, None
-
-    def _on_success(self, step: str) -> None:
-        """Reset consecutive counter for *step* and log recovery if needed."""
-        with self._lock:
-            prev = self._get_consecutive(step)
-            self._set_consecutive(step, 0)
-
-        if prev >= CONSECUTIVE_FAILURE_WARNING:
-            logger.info("%s recovered after %d consecutive failures", step, prev)
-
-    def _on_failure(self, step: str) -> None:
-        """Increment failure counters for *step* and log on threshold."""
-        with self._lock:
-            self._inc_failure(step)
-            consecutive = self._inc_consecutive(step)
-
-        if consecutive == CONSECUTIVE_FAILURE_WARNING:
-            logger.warning(
-                "%s has failed %d consecutive times",
-                step,
-                CONSECUTIVE_FAILURE_WARNING,
-            )
-
-    # -- Counter helpers (must be called under self._lock) ------------------
-
-    def _inc_failure(self, step: str) -> None:
-        if step == "collect":
-            self._collect_failures += 1
-        elif step == "store":
-            self._store_failures += 1
-        elif step == "export":
-            self._export_failures += 1
-        elif step == "prune":
-            self._prune_failures += 1
-
-    def _get_consecutive(self, step: str) -> int:
-        if step == "collect":
-            return self._consecutive_collect
-        if step == "store":
-            return self._consecutive_store
-        if step == "export":
-            return self._consecutive_export
-        if step == "prune":
-            return self._consecutive_prune
-        return 0
-
-    def _set_consecutive(self, step: str, value: int) -> None:
-        if step == "collect":
-            self._consecutive_collect = value
-        elif step == "store":
-            self._consecutive_store = value
-        elif step == "export":
-            self._consecutive_export = value
-        elif step == "prune":
-            self._consecutive_prune = value
-
-    def _inc_consecutive(self, step: str) -> int:
-        """Increment and return the new consecutive count."""
-        if step == "collect":
-            self._consecutive_collect += 1
-            return self._consecutive_collect
-        if step == "store":
-            self._consecutive_store += 1
-            return self._consecutive_store
-        if step == "export":
-            self._consecutive_export += 1
-            return self._consecutive_export
-        if step == "prune":
-            self._consecutive_prune += 1
-            return self._consecutive_prune
-        return 0
+        guard = self._guards.get(step)
+        if guard is None:
+            guard = StepGuard(step, logger=logger)
+            self._guards[step] = guard
+        return guard.run(fn)
