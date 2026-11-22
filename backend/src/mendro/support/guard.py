@@ -1,0 +1,107 @@
+"""StepGuard: exception boundary, failure counting, and threshold logging.
+
+Leaf support module: standard library only. Catches Exception only (never BaseException)
+so third-party adapters and scheduled ticks do not terminate the process on transient
+failures while critical system signals (KeyboardInterrupt, SystemExit) propagate.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+__all__ = ["CONSECUTIVE_FAILURE_WARNING", "MISFIRE_GRACE_FRACTION", "StepGuard"]
+
+logger = logging.getLogger(__name__)
+
+# After this many consecutive failures in a guarded step, log one WARNING.
+CONSECUTIVE_FAILURE_WARNING: int = 3
+
+# Misfire grace time as a fraction of the scheduling interval.
+MISFIRE_GRACE_FRACTION: float = 0.5
+
+_T = TypeVar("_T")
+
+
+class StepGuard:
+    """Guards execution of a named step with failure counting and threshold logging.
+
+    Runs a callable inside a try/except Exception boundary, counts total failures,
+    tracks consecutive failures, and applies the logging policy:
+      - Log WARNING once per failure run at the consecutive failure threshold.
+      - Log INFO once upon recovery after reaching or exceeding the threshold.
+      - Include exception type and message in the warning; do not log stack traces.
+      - Never catch BaseException (e.g. KeyboardInterrupt, SystemExit).
+    """
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        logger: logging.Logger | None = None,
+        consecutive_warning: int = CONSECUTIVE_FAILURE_WARNING,
+    ) -> None:
+        self.name = name
+        self.logger = logger or logging.getLogger(__name__)
+        self.consecutive_warning = consecutive_warning
+
+        self._lock = threading.Lock()
+        self._failures: int = 0
+        self._consecutive_failures: int = 0
+
+    @property
+    def failures(self) -> int:
+        """Total number of caught failures."""
+        with self._lock:
+            return self._failures
+
+    @property
+    def consecutive_failures(self) -> int:
+        """Current run of consecutive failures."""
+        with self._lock:
+            return self._consecutive_failures
+
+    def run(self, fn: Callable[..., _T], *args: Any, **kwargs: Any) -> tuple[bool, _T | None]:
+        """Execute *fn* inside the guarded boundary.
+
+        Args:
+            fn: Callable to execute.
+            *args: Positional arguments for *fn*.
+            **kwargs: Keyword arguments for *fn*.
+
+        Returns:
+            tuple[bool, _T | None]: (True, result) on success, (False, None) on failure.
+        """
+        try:
+            result = fn(*args, **kwargs)
+        except Exception as exc:
+            with self._lock:
+                self._failures += 1
+                self._consecutive_failures += 1
+                consecutive = self._consecutive_failures
+
+            if consecutive == self.consecutive_warning:
+                exc_detail = (
+                    f" ({type(exc).__name__}: {exc})" if str(exc) else f" ({type(exc).__name__})"
+                )
+                self.logger.warning(
+                    "%s has failed %d consecutive times%s",
+                    self.name,
+                    self.consecutive_warning,
+                    exc_detail,
+                )
+            return False, None
+
+        with self._lock:
+            prev = self._consecutive_failures
+            self._consecutive_failures = 0
+
+        if prev >= self.consecutive_warning:
+            self.logger.info(
+                "%s recovered after %d consecutive failures",
+                self.name,
+                prev,
+            )
+        return True, result

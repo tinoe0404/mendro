@@ -125,3 +125,34 @@ def test_sklearn_only_imported_by_detector_model() -> None:
     # If sklearn was not imported before, it should not be imported by thresholds
     if "sklearn" not in modules_before:
         assert not loaded_sklearn, f"thresholds loaded sklearn: {loaded_sklearn}"
+
+
+def test_support_has_no_dependencies_on_other_mendro_layers() -> None:
+    # Ensure mendro.support imports only standard library
+    modules_before = set(sys.modules.keys())
+    importlib.import_module("mendro.support")
+    importlib.import_module("mendro.support.guard")
+
+    forbidden_prefixes = [
+        "mendro.config",
+        "mendro.evidence",
+        "mendro.verifier",
+        "mendro.planners",
+        "mendro.matcher",
+        "mendro.explain",
+        "mendro.executor",
+        "mendro.detector",
+        "mendro.collector",
+        "mendro.notify",
+        "mendro.storage",
+        "mendro.api",
+        "mendro.models",
+    ]
+
+    loaded_forbidden = [
+        mod
+        for mod in sys.modules
+        if any(mod == p or mod.startswith(p + ".") for p in forbidden_prefixes)
+        and mod not in modules_before
+    ]
+    assert not loaded_forbidden, f"mendro.support loaded forbidden modules: {loaded_forbidden}"

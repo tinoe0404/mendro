@@ -159,6 +159,26 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Support independence"
+type = "forbidden"
+source_modules = ["mendro.support"]
+forbidden_modules = [
+    "mendro.collector",
+    "mendro.config",
+    "mendro.detector",
+    "mendro.evidence",
+    "mendro.executor",
+    "mendro.explain",
+    "mendro.matcher",
+    "mendro.models",
+    "mendro.notify",
+    "mendro.planners",
+    "mendro.storage",
+    "mendro.verifier",
+    "mendro.api",
+]
+
+[[tool.importlinter.contracts]]
 name = "No model serialization"
 type = "forbidden"
 source_modules = ["mendro"]
