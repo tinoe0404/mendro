@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D7 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D8 (Storage Migration 2, write_detection, FanOutExporter, DetectionStep, main.py).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D8 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D9 (The detection report, `make detector-report`, evaluation on normal and 5 fault shapes).
 
 ## Build Order (Objectives)
 
@@ -431,6 +431,129 @@ The following structural duplications between `CollectorService` and `DetectorSe
    Both classes manage identical state flags and methods: `self._started: bool`, `self._stopped: bool`, `self._lock = threading.RLock()`, initialization of `BackgroundScheduler()`, computation of `misfire_grace_time = int(interval_s * MISFIRE_GRACE_FRACTION)`, `start()` with start-once check, `stop(wait=True)` with idempotent shutdown, `running` property (`self._started and not self._stopped`), and `__enter__` / `__exit__` context manager protocol.
 2. **Stats snapshot pattern**:
    Both services build an immutable frozen Pydantic stats model (`CollectorStats` / `DetectorStats`) under an internal `threading.RLock()` reading private counters, timestamps, and delegate `StepGuard` consecutive failure stats.
+
+---
+
+### Prompt D8: Step 0 Dependency Signatures
+
+The exact public signatures depended on for Prompt D8:
+- **`Detector`** (`mendro.detector.detector`):
+  - `__init__(self, limits: FixedLimits, tracker: IncidentTracker, scorer: Scorer | None = None) -> None`
+  - `classmethod from_settings(cls, settings: DetectorSettings, limits: FixedLimits, scorer: Scorer | None = None) -> Detector`
+  - `observe(self, sample: Sample) -> Detection`
+  - `swap_bundle(self, scorer: Scorer | None) -> None`
+  - Properties: `incident_open -> bool`, `mode -> DetectionMode`, `thresholds -> Thresholds | None`, `trained_at -> float | None`, `scoring_failures -> int`
+- **`Detection`** (`mendro.detector.types`):
+  - Frozen model: `timestamp: float`, `score: float | None`, `level: DetectionLevel`, `source: DetectionSource`, `mode: DetectionMode`, `events: tuple[IncidentEvent, ...]`, `incident_open: bool`
+- **`DetectionLevel`** (`mendro.detector.types`):
+  - `IntEnum`: `NORMAL = 0`, `LOWER = 1`, `UPPER = 2`
+- **`FixedLimits.from_thresholds`** (`mendro.detector.limits`):
+  - `@classmethod from_thresholds(cls, thresholds: Mapping[str, float]) -> FixedLimits`
+- **`IncidentTracker.from_settings`** (`mendro.detector.tracker`):
+  - `@classmethod from_settings(cls, settings: DetectorSettings) -> IncidentTracker`
+- **`DetectorFlags`** (`mendro.detector.flags`):
+  - `__init__(self, detector: Detector) -> None`
+  - `during_incident(self) -> bool`
+  - `llm_running(self) -> bool`
+- **`Retrainer`** (`mendro.detector.retrain`):
+  - `__init__(self, source: TrainingSource, settings: DetectorSettings, clock: Clock) -> None`
+  - `retrain(self) -> ModelBundle | None`
+- **`DetectorService`** (`mendro.detector.service`):
+  - `__init__(self, detector: Detector, retrainer: Any, clock: Clock, settings: DetectorSettings, scheduler: Any = None) -> None`
+  - `start(self) -> None`
+  - `stop(self, wait: bool = True) -> None`
+  - `check(self) -> bool`
+  - `stats(self) -> DetectorStats`
+  - `@property running(self) -> bool`
+  - `__enter__(self) -> Self`
+  - `__exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None) -> None`
+- **`StepGuard`** (`mendro.support.guard`):
+  - `__init__(self, name: str, *, logger: logging.Logger | None = None, consecutive_warning: int = CONSECUTIVE_FAILURE_WARNING) -> None`
+  - `run(self, fn: Callable[[], _T]) -> _T | None`
+  - `@property failures(self) -> int`
+  - `@property consecutive_failures(self) -> int`
+- **`SqliteSampleRepository`** (`mendro.storage.sample_repository`):
+  - `__init__(self, db_path: str | Path) -> None`
+  - Existing methods: `close() -> None`, `add(sample: Sample) -> None`, `count() -> int`, `prune(older_than: float) -> int`, `latest(n: int = 1) -> list[Sample]`, `range(start: float, end: float) -> list[Sample]`, `training_window(since: float, exclude_flagged: bool = True) -> list[Sample]`, `__enter__() -> Self`, `__exit__(...) -> None`
+- **`CollectorService`** (`mendro.collector.service`):
+  - `__init__(self, collector: Collector, store: SampleStore, clock: Clock, settings: CollectorSettings, exporter: SampleExporter | None = None, pruner: SamplePruner | None = None, scheduler: Any = None) -> None`
+- **`build_collector_service`** (`mendro.main`):
+  - `build_collector_service(settings: CollectorSettings, stack: contextlib.ExitStack, clock: Clock | None = None, flags: FlagProvider | None = None) -> CollectorService`
+- **Policy loader thresholds mapping exposure** (`mendro.config.loader` & `mendro.models.core`):
+  - `load_policy(path: Path | str | None = None) -> Policy` returns frozen `Policy` where `policy.thresholds: dict[str, float]` maps `{cpu_pct, ram_pct, disk_pct, disk_growth_pct_per_min}`. Helper `thresholds_from_policy(policy: Policy) -> Mapping[str, float]` exposes `policy.thresholds`.
+
+---
+
+### Prompt D8 Summary: Storage Migration 2, write_detection, FanOutExporter, DetectionStep, and main.py
+
+#### What Passed
+1. **Part A: Storage Migration 2 and `write_detection` (`backend/src/mendro/storage/`)**:
+   - `storage/schema.py`: Added constant `COL_DETECTION_LEVEL = "detection_level"`, `LATEST_VERSION = len(MIGRATIONS)`, and migration 2:
+     `ALTER TABLE metric_sample ADD COLUMN detection_level INTEGER CHECK (detection_level IN (0, 1, 2))`.
+     Migrations run in transactions updating `PRAGMA user_version`; databases newer than `LATEST_VERSION` raise `StorageError` and are left untouched.
+     Exported `LATEST_VERSION` from `storage/__init__.py`.
+   - `storage/sample_repository.py`: Added `write_detection(timestamp: float, score: float | None, level: int) -> None` using bound parameters under `_lock`.
+     Validates finite timestamp and score (or `None`), and level in `0..2` rejecting booleans.
+     Raises `StorageError("no sample at that timestamp")` if zero rows matched.
+     Satisfies detector `ScoreSink` protocol structurally with a plain `int` (no detector imports in storage layer).
+     No score read methods added (deferred to V6).
+   - T1 storage tests updated: only version literals replaced (`1` -> `LATEST_VERSION`). Added `test_v1_database_migrates_to_latest_and_preserves_rows`,
+     `test_check_constraints_reject_invalid_detection_level`, and `TestWriteDetection` with 11 tests. All 50 storage tests pass.
+2. **Part B: FanOutExporter (`backend/src/mendro/collector/fanout.py`)**:
+   - Implements `SampleExporter` protocol; validates non-empty exporters sequence; preserves given order.
+   - Executes all child exporters even if earlier ones raise an exception, isolating independent consumers (e.g. OTel vs Detection).
+   - Documented catch-all for `Exception` (never `BaseException`) recorded for D10 audit; raises chained `ExportError` summarizing all failures from the first failure.
+   - Tested in `backend/tests/collector/test_fanout.py` (9 tests including Hypothesis property test, 100% line coverage).
+3. **Part C: DetectionStep (`backend/src/mendro/detector/step.py`)**:
+   - Implements `SampleExporter` structurally without importing `mendro.collector`.
+   - Invokes `detector.observe(sample)` first to update incident state, logs emitted events at INFO (`event.type.name`), then invokes `sink.write_detection(...)`.
+   - Sink exceptions propagate unchanged without unwinding detector state.
+   - Tested in `backend/tests/detector/test_step.py` (6 tests, 100% line coverage).
+4. **Part D: Composition Root & Pipeline Factory (`backend/src/mendro/main.py`)**:
+   - Private shared helpers: `_resolve_clock`, `_log_collector_warnings`, `_log_detector_warnings`, `_open_repository`, `_build_otel_exporter`, `_build_collector`.
+   - `thresholds_from_policy(policy) -> Mapping[str, float]`: extracts threshold dict from Policy.
+   - `build_pipeline(collector_settings, detector_settings, thresholds, stack, clock=None) -> Pipeline`:
+     Wires repository (ExitStack-managed), fixed limits, cold-start detector, `DetectorFlags`, optional `OtelSampleExporter`, `DetectionStep`, `FanOutExporter`, `Collector`, `CollectorService`, `Retrainer`, and `DetectorService`.
+     Returns frozen dataclass `Pipeline(collector_service, detector_service, detector)`.
+     Start order documented in docstring: `DetectorService` first (synchronous check exits cold start immediately if DB has historical data), `CollectorService` second; stop in reverse.
+     Neither scheduler is started at import or build time.
+   - Tested in `backend/tests/test_main.py` (11 tests, 100% line coverage).
+5. **Integration Tests (`backend/tests/test_pipeline_integration.py`)**:
+   - 6 end-to-end integration scenarios using `FakeReader`, `FakeClock`, and a file-backed repository without schedulers:
+     - *Cold start phase*: 150 ticks in cold start produce rows with `anomaly_score NULL` and `detection_level 0`.
+     - *Model transition*: `detector_service.check()` transitions detector to `MODEL` mode; next 100 ticks produce non-NULL anomaly scores and valid levels.
+     - *Limit breach*: burst of breaches at `cpu_pct=90` opens incident, logs `OPENED` and `READY_FOR_PLANNING`, flags next stored sample `during_incident=True`, and 5 normal ticks clear the incident.
+     - *Isolation*: failing exporter placed first in fan-out does not block detection writes; `export_failures` recorded.
+     - *Restart*: closing and reopening pipeline on same database leaves cold start immediately on `check()`.
+     - *Flagged sample exclusion*: samples flagged `during_incident` in first run are excluded from the second run's training window.
+6. **Performance Measurements (Synthetic, Mac, not final — information only)**:
+   - Model fitted on 5000 normal samples (`generate_normal(5000, config=SyntheticConfig(seed=42))`).
+   - `DetectionStep.export` over 2,000 calls against file-based repository:
+     - **Mean**: 6.155 ms
+     - **99th percentile**: 6.558 ms
+   - Full fan-out tick over 1,999 ticks (Collector collect -> store -> fanout export):
+     - **Mean**: 6.159 ms
+     - **99th percentile**: 7.180 ms
+7. **Coverage & Quality Verification**:
+   - `src/mendro/collector/fanout.py`: **100%** (25 stmts)
+   - `src/mendro/detector/step.py`: **100%** (16 stmts)
+   - `src/mendro/storage/schema.py`: **100%** (48 stmts)
+   - `src/mendro/storage/sample_repository.py`: **99%** (157 stmts, 1 miss on line 390 SQLite error re-raise)
+   - `src/mendro/main.py`: **100%** (81 stmts)
+   - Full backend coverage: **99%** (2166 stmts, 30 miss)
+   - Pytest: **707 passed, 7 deselected** in 231.98s.
+   - Linters & Type checks: `ruff check` clean, `ruff format --check` clean (93 files), `mypy --strict` clean (37 source files), full `mypy` clean (93 source files).
+   - Architecture: 12 contracts kept, 0 broken (`make arch`).
+
+#### Catch-Alls Recorded for Prompt D10 Audit
+1. **`FanOutExporter.export` (`backend/src/mendro/collector/fanout.py:62`)**:
+   - `except Exception as exc:`: documented consumer failure isolation boundary. A broken exporter (e.g. network drop in OpenTelemetry or database issue in DetectionStep) must not starve subsequent exporters. Never catches `BaseException` (`KeyboardInterrupt`, `SystemExit` propagate immediately). Combined `ExportError` raised after all children have executed.
+
+#### What Failed
+- Nothing. All gates, linters, strict mypy type checks, architecture contracts, and unit/integration tests passed cleanly.
+
+#### What Is Next
+- **Prompt D9**: The detection report (`make detector-report`, evaluation on normal run and 5 fault shapes).
 
 ---
 
