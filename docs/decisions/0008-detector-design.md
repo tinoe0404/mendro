@@ -44,10 +44,12 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
 - **Why:** 1000 samples provides sufficient statistical support to reliably calibrate a 99.9th percentile upper threshold (at least 1 expected sample in the tail). A 24-hour window captures diurnal workload cycles.
 - **Alternatives considered:** 100 samples (insufficient tail support for 99.9th percentile estimation); retraining on every sample tick (prohibitive CPU overhead on SME host).
 
-### D7. Cold Start Output (`score = None`, Fixed Limits Only)
-- **Decision:** During cold start (when fewer than 1000 clean samples exist or model fitting fails), `Detection` output sets `score = None`, `mode = COLD_START`, and derives `DetectionLevel` strictly from fixed policy limits. The `IncidentTracker` and persistence window operate normally.
-- **Why:** Avoids emitting meaningless or fabricated anomaly scores before sufficient baseline data is collected. Safety is maintained via the hard policy floor.
-- **Alternatives considered:** Emitting dummy scores like `0.0` (misleading; masks cold-start state from consumers); blocking collection until trained (delays agent startup and leaves host unmonitored).
+### D7. Cold Start Output (`score = None`, Fixed Limits Only) and Scorer Protocol
+- **Decision:**
+  - During cold start (when fewer than 1000 clean samples exist or model fitting fails), `Detection` output sets `score = None`, `mode = COLD_START`, and derives `DetectionLevel` strictly from fixed policy limits. The `IncidentTracker` and persistence window operate normally.
+  - The `Detector` depends on the `Scorer` protocol (`score_sample`, `score_to_level`, `thresholds`, `trained_at`) rather than a concrete `ModelBundle`. If an active scorer raises `ModelError`, the detector degrades gracefully to `mode = COLD_START`, `score = None`, evaluates level strictly from fixed limits, and increments `scoring_failures`.
+- **Why:** Avoids emitting meaningless or fabricated anomaly scores before sufficient baseline data is collected or during evaluation faults. Safety is maintained via the hard policy floor. Decoupling scoring via a protocol enables zero-cost test doubles and offline batch scorers.
+- **Alternatives considered:** Emitting dummy scores like `0.0` (misleading; masks cold-start state from consumers); blocking collection until trained (delays agent startup and leaves host unmonitored); coupling `Detector` directly to `ModelBundle` (prevents lightweight test mocking and alternate scorer implementations).
 
 ### D8. Storage Migration 2, `write_detection`, and `FanOutExporter` Wiring
 - **Decision:**
@@ -115,6 +117,7 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
   - `detector/__main__.py` exposes a single entry point (`python -m mendro.detector`, no subcommands) with optional acceptance criteria evaluation flags.
   - Added `Matplotlib isolation` contract in `pyproject.toml` ensuring `matplotlib` is imported strictly by `report_figures.py`.
 - **Why:** Delivers empirical evidence for the T2 threshold gate without leaking plotting libraries into core detector logic or agent services.
+- **Alternatives considered:** Running report as a subcommand like `python -m mendro detector report` (unnecessary complexity; the detector daemon has only one CLI entry point, this diagnostic report); relying on `matplotlib.pyplot` global state (causes thread hazards, display server coupling, and leaks across tests); raw detection counting without control run (masks noise bursts in the base series as false detections).
 - **Approval:** Implemented and verified in Prompt D9.
 
 

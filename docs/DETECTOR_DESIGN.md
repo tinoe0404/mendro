@@ -324,11 +324,11 @@ Coverage target: at least 90 percent on `detector/`. `mypy --strict` on `detecto
 
 ## 14. Acceptance
 
-1. `make check` passes (lint, mypy strict including `detector/`, arch with the new contracts, tests).
-2. `make detector-report` runs on synthetic data and prints the table above, from a real run.
-3. **Developer approves the thresholds** (percentiles and the report pass criteria) after reading that output. This is the T2 gate in `ENGINEERING.md`.
-4. Standards audit of the T2 code against section 2.1 is in `PROGRESS.md`, with every FIX NOW item fixed.
-5. `PROGRESS.md` updated, work on `phase-T2-detector`, tagged `T2-done` only after the developer signs off.
+- [x] 1. `make check` passes (lint, mypy strict including `detector/` and `support/`, arch with 13 contracts, all 733 tests, 98% coverage).
+- [x] 2. `make detector-report` runs on synthetic data and prints the evaluation table from real run (54.2s wall-clock time).
+- [ ] 3. **Developer approves the thresholds** (percentiles and the report pass criteria) after reading that output. Pending developer sign-off at T2 gate (Gate input incomplete: FILL).
+- [x] 4. Standards audit of the T2 code against section 2.1 is in `PROGRESS.md`, with every FIX NOW item fixed.
+- [x] 5. `PROGRESS.md` updated, work on `phase-T2-detector`, tagged `T2-done` only after the developer signs off.
 
 Objective 1 is **not** complete at T2. It completes at V2, when the detector flags the five real faults on the VM with no false alarms in a soak run.
 
@@ -382,3 +382,18 @@ Objective 1 is **not** complete at T2. It completes at V2, when the detector fla
 | D8 | Storage and wiring | Migration 2, `write_detection`, `FanOutExporter`, `DetectionStep`, `main.py` factory |
 | D9 | Report | `report.py`, `make detector-report`, CSV and figures, live test |
 | D10 | Close-out | Standards audit, unused-code review, design "as built" note, threshold approval gate, sign-off request |
+
+## 19. As-built deviations from initial design (Prompts D1 to D9)
+
+- **Name Map (D4, D6):** The codebase settled on explicit, unambiguous function names:
+  - `score_to_level(score, lower, upper)` (replaces `level_for_score`)
+  - `score_sample(bundle, sample)` (replaces `score(sample)`)
+  - `score_samples(bundle, samples)` (replaces `score_many`)
+- **Decision D13 — LLM running bypasses tracker (D6):** When `sample.llm_running` is True, `Detector.observe` scores the sample for the historical record, but returns `level = NORMAL`, `source = NONE`, empty `events = ()`, and leaves `IncidentTracker` completely untouched to prevent agent-induced metrics from triggering incidents.
+- **Attributable Detection Definition (D6c, D9):** D6c diagnostic revealed that multiple faults hit READY at index 1495 due to a shared base series noise burst rather than the fault itself. To provide honest evaluation, Prompt D9 introduced paired `CONTROL` runs (identical seed without fault injection). An episode is counted as detected only if `ready_raw` occurs inside `[onset, end)` AND no `READY` occurred in the control run within the same window (`attributable = ready_raw and not control_ready_in_window`).
+- **`Scorer` Protocol & Degraded Scoring (D6):** `Detector` accepts any implementation of `Scorer` protocol (`score_sample`, `score_to_level`, `thresholds`, `trained_at`), rather than coupling directly to `ModelBundle`. If scoring raises `ModelError`, the detector degrades gracefully to `mode = COLD_START`, `score = None`, evaluates levels strictly via fixed limits, and increments `scoring_failures`.
+- **Shared `StepGuard` Extraction (D7):** Common try/except Exception lifecycle failure counting, threshold warning, and recovery logging extracted into `mendro.support.guard.StepGuard` and shared between `CollectorService` and `DetectorService`.
+- **`FanOutExporter` & `DetectionStep` Composition (D8):** `CollectorService` takes a composite `FanOutExporter` running OTel telemetry and `DetectionStep`. `DetectionStep` observes samples through the detector, logs emitted events, and persists level and score to SQLite via `write_detection`.
+- **Storage Migration 2 (D8):** Migration 2 adds nullable `detection_level INTEGER CHECK (detection_level IN (0, 1, 2))` to `metric_sample`. `LATEST_VERSION` derived dynamically from `len(MIGRATIONS)`.
+- **Single CLI Entry Point (D9):** `python -m mendro.detector` serves as the sole CLI entry point (no subcommands), because the detector is an internal daemon component whose only CLI function is diagnostic evaluation and threshold acceptance.
+- **Matplotlib Isolation Contract (D9):** Architectural import-linter contract forbidding `matplotlib` imports outside `mendro.detector.report_figures`.

@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D9 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D10 (Standards audit, review, gate, and sign-off).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D10 of 10 mechanical close-out complete (Parts A to D). Branch: `phase-T2-detector`.
+- **Next Step**: Developer gate input & threshold sign-off (Part E).
 
 ## Build Order (Objectives)
 
@@ -740,7 +740,145 @@ Wrote figure: ../evaluation/out/detector/detector_config_error.png
 - Nothing. All 733 unit/integration tests, 8 live tests, strict mypy type checks, ruff linters, import-linter contracts, and the 5-seed report run passed cleanly.
 
 #### What Is Next
-- **Prompt D10**: Close-out, code and architecture standards audit, and developer sign-off at the T2 gate.
+- **Prompt D10**: Close-out, code and architecture standards audit, and developer sign-off at the T2 gate — **PARTS A–D COMPLETE; PART E AWAITING GATE INPUT**.
+
+---
+
+### Prompt D10 Summary: Mechanical Close-Out, Audits, Carried Forward, and Gate Status
+
+#### 1. T2 Unused-Code Review (Part A.1)
+All public symbols across `detector/`, `support/`, `collector/fanout.py`, and the storage additions were scanned for non-test callers.
+
+| Module | Symbol / Member | Non-test callers | Decision | Reasoning / Planned Consumer |
+|---|---|---|---|---|
+| `detector/service.py` | `DetectorStats` | None | **LEAVE** | Phase V6: API daemon health checks & Track F API service status endpoint (same as `CollectorStats` in T1 audit). |
+| `detector/service.py` | `DetectorService.stats` | None | **LEAVE** | Phase V6: API daemon health monitoring. |
+| `detector/service.py` | `DetectorService.check` | None | **LEAVE** | Phase V6 / tests: single synchronous retrain tick without running scheduler. |
+| `detector/service.py` | `DetectorService.start`, `stop`, `running` | None | **LEAVE** | Phase V6: Daemon startup/shutdown lifecycle orchestration in `main.py`. |
+| `detector/tracker.py` | `IncidentTracker.ready` | None | **LEAVE** | Phase T3: Planner trigger inspects readiness state. |
+| `detector/tracker.py` | `IncidentTracker.last_timestamp` | None | **LEAVE** | Phase T3: Tracker inspection for event reconciliation. |
+| `detector/retrain.py` | `select_training_samples` | `Retrainer.retrain` (internal) | **LEAVE** | Public pure function for offline training dataset curation and unit tests. |
+| `detector/model.py` | `sample_to_level` | None (internal to `ModelBundle`) | **LEAVE** | Public pure evaluation helper for offline scoring and test suites. |
+| `detector/report_output.py` | `build_csv_rows` | `write_csv` (internal) | **LEAVE** | Public serialization helper exported in `__all__` and unit-tested. |
+| `detector/fakes.py` | `FakeScorer`, `InMemoryTrainingSource`, `RecordingScoreSink` | Tests only | **LEAVE** | Test double module for consumer packages (T3 matcher, T4 runner, V6 pipeline tests). |
+| `detector/__main__.py` | `build_parser` | `main()` (internal) | **LEAVE** | Standard argparse factory exported for CLI testing. |
+| `detector/report.py` | `FaultMetrics`, `FaultSummary`, `ModeSummary`, `NormalMetrics`, `PrecomputedScorer`, `SeedRun`, `SeedSet`, `WindowScores`, `fault_metrics`, `in_sample_shares`, `normal_metrics`, `run_stream`, `seeds_for`, `window_scores` | `run_report()` (internal) | **LEAVE** | Internal pure computational subroutines of the report engine, exported in `__all__` and unit-tested. |
+| `collector/fanout.py` | `FanOutExporter.exporters` | None | **LEAVE** | Inspection property for pipeline diagnostics and composition tests. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.add_many` | None | **LEAVE** | Cataloged in T1 audit for Phase T2 synthetic ingestion and Phase V1 test application. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.latest` | None | **LEAVE** | Cataloged in T1 audit for Phase T2 detector online scoring window retrieval & V6 API. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.range` | None | **LEAVE** | Cataloged in T1 audit for Phase V6 API historical query endpoints. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.write_detection` | `DetectionStep.export` | Used | Persistence of score and level per sample tick. |
+| `storage/schema.py` | `COL_DETECTION_LEVEL`, `LATEST_VERSION` | `sample_repository.py` | Used | Storage migration 2 constants and dynamic schema version derivation. |
+
+**FIX NOW Items**: 0. No dead code exists without a planned consumer.
+
+#### 2. Standards Audit of Prompts D6 to D9 (Part A.2)
+Audited against the ten core engineering standards:
+1. **DRY**:
+   - Score-to-level mapping exists strictly in `score_to_level` (`backend/src/mendro/detector/model.py:74`). `sample_to_level` and `Detector.observe` delegate to `score_to_level`.
+   - Shared test helpers are defined once: `feed` helper defined in `backend/tests/conftest.py` and reused across test suites.
+   - Repeated `math.isfinite` validation: **LEAVE** — Each check guards a specific domain/storage boundary asserting distinct invariants and producing asserted error messages (e.g. non-finite timestamp, non-finite score, non-finite thresholds).
+   - Duplicated lifecycle code between `CollectorService` and `DetectorService`: **LEAVE** — `StepGuard` handles the common catch-all and threshold logging logic. The remaining lifecycle fields (`_started`, `_stopped`, `_lock`) are trivial (5 lines) and extracting a base class would artificially couple collector to detector.
+2. **KISS / YAGNI**: Retained pure, simple implementations. The report engine, CLI, and figure generator use minimal abstractions without display servers or global state.
+3. **SOLID**:
+   - Single Responsibility: `report.py` (pure math), `report_output.py` (formatting/CSV), `report_figures.py` (matplotlib figures), `__main__.py` (CLI wiring).
+   - Open/Closed & Dependency Inversion: `Detector` accepts any `Scorer` conforming to protocol; `CollectorService` exports via `SampleExporter` protocol.
+4. **Separation of Concerns**: Data layer (`storage`), collection (`collector`), detection logic (`detector`), and presentation (`report_output`, `report_figures`) remain strictly separated.
+5. **Clean Architecture**: Dependencies flow strictly inward. Domain models (`models/core.py`, `detector/types.py`) depend on nothing external.
+6. **Low Coupling & High Cohesion**: `DetectorStep` bridges detection to storage via `ScoreSink` structural protocol without storage importing detector.
+7. **Security by Design**: Zero model serialization (no pickle, joblib, or shelve). Input validation at every boundary. SQLite parameters strictly bound.
+8. **Design Patterns**: Used only where justified: Composite (`FanOutExporter`), Strategy/Protocol (`Scorer`, `FlagProvider`, `SampleExporter`, `ScoreSink`), Step Guard (`StepGuard`).
+9. **Unit & Integration Tests**: Every new feature developed test-first (`tests/detector/test_report.py`, `test_report_output.py`, `test_report_figures.py`, `test_report_cli.py`, `test_live.py`).
+10. **Refactoring**: Exception boundaries tightened (e.g. using `importlib.metadata.PackageNotFoundError` and explicit config loading exception tuples).
+
+#### 3. Catch-All Inventory (Part A.3)
+Every `except Exception` in `backend/src`:
+1. `backend/src/mendro/support/guard.py:79`:
+   `except Exception as exc:` in `StepGuard.run`.
+   *Justification:* Documented catch-all for step failure isolation: scheduled background steps must never die on third-party adapter errors. `BaseException` (`KeyboardInterrupt`, `SystemExit`) propagates immediately.
+2. `backend/src/mendro/collector/fanout.py:62`:
+   `except Exception as exc:` in `FanOutExporter.export`.
+   *Justification:* Documented catch-all for consumer isolation: a broken exporter (such as network drop in OpenTelemetry or a database issue in DetectionStep) must not starve subsequent exporters. Combines errors into chained `ExportError`.
+3. `backend/src/mendro/collector/otel.py:119`:
+   `except Exception as exc:` in `OtelSampleExporter.export`.
+   *Justification:* Catch Exception ONLY at this adapter boundary to translate third-party OpenTelemetry errors once into domain `ExportError`.
+4. `backend/src/mendro/collector/otel.py:150`:
+   `except Exception as exc:` in `OtelSampleExporter.close`.
+   *Justification:* Catch Exception ONLY at this adapter boundary to translate third-party shutdown errors once into domain `ExportError`.
+5. `backend/src/mendro/collector/otel.py:164`:
+   `except Exception as exc:` in `OtelSampleExporter._shutdown_provider`.
+   *Justification:* Catch Exception ONLY at this adapter boundary to translate third-party shutdown errors once into domain `ExportError`.
+
+- **Bare `except:`**: **None**.
+- **`BaseException` catches**: **None**.
+- **Undocumented catch-alls**: **None**.
+
+#### 4. Architecture Review (Part A.4)
+Full `make arch` verification output:
+```text
+Analyzed 84 files, 265 dependencies.
+------------------------------------
+
+Verifier independence KEPT
+Planner independence from verifier KEPT
+Models independence KEPT
+Collector independence KEPT
+Storage independence KEPT
+Detector independence KEPT
+Support independence KEPT
+No model serialization KEPT
+Sklearn isolation KEPT (1 ignored import)
+APScheduler isolation KEPT (2 ignored imports)
+OpenTelemetry isolation KEPT (1 ignored import)
+Psutil isolation KEPT (2 ignored imports)
+Matplotlib isolation KEPT (1 ignored import)
+
+Contracts: 13 kept, 0 broken.
+```
+
+**External Package Isolation Map:**
+- `psutil`: isolated strictly to `mendro.collector.reader` and `mendro.collector.own_processes`.
+- `opentelemetry`: isolated strictly to `mendro.collector.otel`.
+- `sklearn`: isolated strictly to `mendro.detector.model`.
+- `apscheduler`: isolated strictly to `mendro.collector.service` and `mendro.detector.service`.
+- `matplotlib`: isolated strictly to `mendro.detector.report_figures`.
+- `pickle / joblib / shelve`: forbidden across the entire codebase (`No model serialization` contract, 0 imports).
+
+#### 5. Notes Carried Forward (Part D)
+The following operational requirements, API seams, and design questions are recorded under "T2 carried forward":
+- **V1**: Every fault script must give its fault a measurable metric signature and write a label file with fault type, onset, and end times. The `service_down` and `config_error` synthetic signatures are placeholders until V1 builds the real application workload.
+- **V2**: Collector re-verification on Linux, retraining on real workload, soak run with no fault (expect zero `READY_FOR_PLANNING`), 5 of 5 real faults flagged. Percentiles re-tuned only if the real false-alarm rate demands it. Objective 1 is complete only when V2 passes. V2 also needs a minimal runner (`python -m mendro.run`) and a fault-comparison tool (labels versus stored detections).
+- **V6 / Decision 0007**: The API needs score and level read methods on `SqliteSampleRepository`. The dashboard needs a cold-start state ("Mendro is learning this machine") because `Overview.thresholds` and `ScoredSample.anomaly_score` are non-nullable in frontend types. The frontend settings page threshold inputs (50% to 99%) map to the fixed limits (the hard floor), not to model percentiles. The agent entry point starts `DetectorService` before `CollectorService` and stops in reverse order.
+- **T3**: The planner trigger consumes `READY_FOR_PLANNING` events. Incident records, incident IDs (`INC-XXXX`), and explanations are assembled later (the tracker's `seq` is per run).
+- **T4**: A real `llm_running` provider and a combiner with `DetectorFlags` are needed. Per Decision D13, samples collected while LLM inference is running do not drive the incident tracker.
+- **Open design question for the developer (do NOT act on it)**: The D6c diagnostic and the D9 saturation table indicate that an Isolation Forest over five instantaneous features sees slow single-feature drift only weakly, so fixed limits do most of the work for disk ramps. Whether to introduce a trend/slope feature (which touches `features.py` and the feature contract) is an open design decision for the developer after observing real V2 VM data.
+- **Known limits to state in the report**:
+  - *Metric-blind faults*: Faults leaving no trace on CPU, RAM, disk, or network cannot be seen by metric anomaly detection.
+  - *Slow-fault contamination*: A fault ramping slower than the 300s exclusion margin can be partially learned as baseline normal.
+  - *Cold-start blindness*: Before ~83 minutes (1000 clean samples) exist, only fixed limits protect the machine.
+  - *State on restart*: Incident tracking state is in-memory and lost on restart; models are retrained from SQLite.
+  - *Synthetic vs Real*: Synthetic evaluation numbers do not predict real hardware performance.
+
+#### 6. T2 Threshold Gate Result (Part E)
+- **Status**: **NOT RUN — GATE INPUT INCOMPLETE**.
+- Every field in the Prompt D10 `GATE INPUT` block is currently set to `FILL`:
+  - `lower_percentile`: FILL
+  - `upper_percentile`: FILL
+  - `persistence_m / persistence_n`: FILL
+  - `criteria (min_detection_rate, required_faults, max_false_ready_per_hour, max_false_open_per_hour)`: FILL
+  - `if the model adds nothing beyond the fixed limits for some faults`: FILL
+  - `D13 (llm_running samples do not drive the tracker)`: FILL
+  - `D1 to D13 status`: FILL
+- Per rule, the agent does not infer or invent threshold values. Mechanical close-out (Parts A through D) is complete; Part E awaits developer gate input.
+
+#### 7. T2 Acceptance Checklist (docs/DETECTOR_DESIGN.md §14)
+- [x] 1. `make check` passes (lint, mypy strict including `detector/` and `support/`, arch with 13 contracts, all 733 tests, 98% coverage).
+- [x] 2. `make detector-report` runs on synthetic data and prints the evaluation table from real run (54.2s wall-clock time).
+- [ ] 3. **Developer approves the thresholds** (percentiles and the report pass criteria) after reading that output. Pending developer sign-off at T2 gate (Gate input incomplete: FILL).
+- [x] 4. Standards audit of the T2 code against section 2.1 is in `PROGRESS.md`, with every FIX NOW item fixed.
+- [x] 5. `PROGRESS.md` updated, work on `phase-T2-detector`, tagged `T2-done` only after the developer signs off.
+
+**T2 mechanical close-out complete; awaiting developer gate input and sign-off.**
 
 ---
 
