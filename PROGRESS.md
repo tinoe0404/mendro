@@ -3,8 +3,9 @@
 ## Current Status
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
-- **Current Phase**: **T1 Collector** (Objective 1: Collect and detect) — Prompt 10 of 10 complete. T1 complete, awaiting developer sign-off. Branch: `phase-T1-collector`.
-- **Next Step**: Awaiting developer sign-off for Phase T1; Objective 1 continues with T2 Detector (or VM Track V0/V1/V2).
+- **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D10 completed (Parts A to E green; Decision 0009 drafted). Branch: `phase-T2-detector`.
+- **Next Step**: Developer sign-off of Phase T2 and Decision 0009.
 
 ## Build Order (Objectives)
 
@@ -12,13 +13,1571 @@
 |---|---|---|---|
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
-| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 in progress) |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 DONE, T2 in progress) |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** Objective 3 must start by 11 January 2027.
+
+---
+
+## Phase T2: Detector
+
+### Prompt D2 Summary: Contracts, Settings, Features, Limits, and Arch
+
+#### What Passed
+1. **Detector Settings (`backend/src/mendro/config/settings.py`)**:
+   - Implemented `DetectorSettings` frozen Pydantic model with design defaults:
+     `n_estimators=200`, `seed=42`, `lower_percentile=99.0`, `upper_percentile=99.9`,
+     `persistence_m=3`, `persistence_n=5`, `clear_samples=5`, `max_gap_s=30.0`, `min_train_samples=1000`,
+     `train_window_s=86400.0`, `exclusion_margin_s=300.0`, `retrain_check_interval_s=300.0`,
+     `retrain_interval_s=3600.0`.
+   - Comprehensive validation rules enforced with clear error messages:
+     `n_estimators >= 1`, `0 < lower_percentile < upper_percentile < 100`, `1 <= persistence_m <= persistence_n`,
+     `clear_samples >= 1`, `max_gap_s > 0`, `min_train_samples >= 100`, `train_window_s > 0`,
+     `exclusion_margin_s >= 0`, `retrain_check_interval_s > 0`, `retrain_check_interval_s <= retrain_interval_s`.
+   - `config_warnings(sample_interval_s: float) -> list[str]` emitting operational warnings if `max_gap_s <= sample_interval_s`
+     or if `train_window_s` cannot hold `min_train_samples` at the sample interval.
+   - Wired `settings.detector` in application `Settings`.
+   - Tested in `tests/config/test_detector_settings.py` (45 tests passing).
+2. **Detector Types (`backend/src/mendro/detector/types.py`)**:
+   - `DetectionLevel`: `IntEnum` with `NORMAL=0`, `LOWER=1`, `UPPER=2` (ordered, `max()` works, matching migration 2 column values).
+   - Enums: `DetectionMode` (`COLD_START`, `MODEL`), `DetectionSource` (`NONE`, `MODEL`, `LIMIT`), `EventType` (`OPENED`, `READY_FOR_PLANNING`, `CLEARED`).
+   - `IncidentEvent`: frozen Pydantic model (`type`, `seq >= 1`, `timestamp` finite float).
+   - `Detection`: frozen Pydantic model (`timestamp`, `score: float | None`, `level`, `source`, `mode`, `events`, `incident_open`).
+     Enforces strict validation: finite scores when present, `mode=COLD_START` requires `score is None`, `mode=MODEL` requires finite score,
+     `level=NORMAL` requires `source=NONE`, and `level > NORMAL` requires `source in (MODEL, LIMIT)`.
+   - Tested in `tests/detector/test_types.py` (30 tests passing).
+3. **Detector Ports & Fakes (`backend/src/mendro/detector/ports.py`, `backend/src/mendro/detector/fakes.py`)**:
+   - `@runtime_checkable` `TrainingSource` protocol defining `training_window(since: float, exclude_flagged: bool = True) -> list[Sample]`.
+   - `@runtime_checkable` `ScoreSink` protocol defining `write_detection(timestamp: float, score: float | None, level: DetectionLevel) -> None`.
+   - Reusable test doubles: `InMemoryTrainingSource` and `RecordingScoreSink`.
+   - Tested in `tests/detector/test_ports.py` (4 tests passing).
+4. **Feature Extraction (`backend/src/mendro/detector/features.py`)**:
+   - `FEATURE_NAMES`: exact tuple `("cpu_pct", "ram_pct", "disk_pct", "disk_growth_pct_per_min", "net_kbps")`.
+   - `to_features(sample)` reads directly by name and verifies finite values.
+   - `to_matrix(samples)` stacks samples into `np.ndarray` of shape `(n, 5)` float64, returning shape `(0, 5)` on empty input.
+   - Tested in `tests/detector/test_features.py` (20 tests passing).
+5. **Fixed Limits (`backend/src/mendro/detector/limits.py`)**:
+   - `FixedLimits`: frozen Pydantic model with strictly positive finite bounds (`cpu_pct`, `ram_pct`, `disk_pct`, `disk_growth_pct_per_min`).
+   - `FixedLimits.from_thresholds(thresholds)` classmethod validating against `_REQUIRED_KEYS` and rejecting unknown or missing keys.
+   - `level(sample) -> DetectionLevel`: returns `UPPER` if any metric is at or above its limit, else `NORMAL` (signed growth protects falling disks).
+   - Hypothesis property test (`derandomize=True`, `deadline=None`) proving monotonicity and binary `NORMAL` / `UPPER` output.
+   - Tested in `tests/detector/test_limits.py` (19 tests passing).
+6. **Architecture Contracts & Tooling (`backend/pyproject.toml`, `Makefile`)**:
+   - Added `Detector independence` contract forbidding `mendro.detector` from importing collector, storage, verifier, planners, matcher, explain, api, notify, executor, evidence.
+   - Updated `Collector independence` and `Storage independence` contracts to also forbid `mendro.detector`.
+   - Added `No model serialization` contract (confirmed 0 existing imports of `pickle`, `joblib`, or `shelve`).
+   - Added `APScheduler isolation` contract allowing only `mendro.collector.service` to import `apscheduler`.
+   - Extended `Makefile` `typecheck` target so `mypy --strict` covers `backend/src/mendro/detector/`.
+   - Demonstrated contract enforcement via deliberate violation test (`mendro.detector.limits` temporarily importing `SqliteSampleRepository` failed with `Detector independence BROKEN` and cleanly reverted).
+   - Added `test_detector_has_no_dependencies_on_forbidden_mendro_layers` in `tests/test_arch.py`.
+   - `make arch` passes: 10 contracts analyzed (64 files, 136 dependencies), **10 kept, 0 broken**.
+7. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, Ruff format clean, Mypy strict clean across 26 source files, Mypy backend clean across 67 source files, 10 arch contracts kept, 435 tests passed).
+   - Line coverage: `detector/` at **100%** line coverage across all files; `config/settings.py` new code at 100% line coverage (overall backend 98%).
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D3: Synthetic data generator (`backend/src/mendro/detector/synthetic.py`) with seeded normal load and five fault shapes with labels.
+
+---
+
+### Prompt D3 Summary: Synthetic Data Generator
+
+#### What Passed
+1. **Synthetic Generator (`backend/src/mendro/detector/synthetic.py`)**:
+   - `SyntheticConfig`: frozen Pydantic model (`seed`, `interval_s`, `growth_window_s`, `start_ts`).
+     Defaults sourced from `CollectorSettings()` for interval and growth window (single source of truth).
+     Validation: `interval_s > 0`, `growth_window_s >= 3 * interval_s`, finite values.
+   - `FaultLabel`: frozen model (`fault_type`, `onset_ts`, `end_ts`), half-open `[onset_ts, end_ts)`.
+     Rejects `FaultType.UNKNOWN`, non-finite timestamps, and `end_ts <= onset_ts`.
+   - `LabelledSeries`: frozen model (`samples: list[Sample]`, `label: FaultLabel | None`).
+   - `generate_normal(n_samples, config)` → `list[Sample]`: seeded normal load with
+     CPU (mean 25, daily sine cycle, AR(1) noise φ=0.9 sd=3, rare bursts),
+     RAM (mean-reverting walk around 48), disk (start 55, slow drift), net (log-normal median 150, rare spikes).
+   - `generate_faulty(fault_type, n_samples, onset_index, duration_samples, config)` → `LabelledSeries`:
+     applies one of five fault transforms to base arrays, then recomputes growth.
+   - Five fault transforms in `TRANSFORMS` dict (no if/elif chain):
+     `disk_temp_files` (0.6 %/min ramp), `disk_logs` (0.12 %/min ramp),
+     `memory_leak` (0.25 %/min RAM climb), `service_down` (CPU×0.15, net×0.1),
+     `config_error` (CPU+45).
+   - Seven independent child RNG streams via `SeedSequence.spawn(7)` for prefix stability.
+   - Growth rate computed as trailing difference over `growth_window_s`.
+   - All named constants exported for test assertions.
+2. **Tests (`backend/tests/detector/test_synthetic.py`)** — 44 tests:
+   - Config and label validation (defaults, frozen, invalid intervals, bad windows, unknown fault, non-finite timestamps).
+   - Input validation errors (`n_samples < 1`, negative onset, bad duration, window overflow).
+   - Determinism and seed sensitivity (identical seeds → identical output, different seeds → different output).
+   - Timestamps increase by exact interval from start_ts.
+   - Sample validity (all finite, clamped to [0,100] for percentages, non-negative net_kbps, flags False).
+   - Normal sanity (loose bounds on means and ranges for 20K samples).
+   - Prefix stability (first 1000 of a 5000-sample run equal a 1000-sample run, same seed).
+   - Fault shape invariance outside the injection window (before onset and after onset+duration+growth_window).
+   - Exact fault effect tests for all five shapes (disk ramp rate, logs slower than temp, RAM climb, service down multipliers, config error addition).
+   - Cap enforcement on long ramps (disk ≤ 99, RAM ≤ 99).
+   - Hypothesis property test (`derandomize=True`, `deadline=None`): arbitrary seeds, fault types, and window positions always produce valid labelled output.
+3. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, format clean, mypy strict 27 source files, mypy backend 69 files, 10 arch contracts kept, **479 tests passed**, 7 deselected).
+   - `synthetic.py`: **99%** line coverage (184 stmts, 2 miss on SyntheticConfig validation edge branches).
+   - Overall backend: **98%** coverage.
+4. **Generation Timing**:
+   - `generate_normal(120_960)` (7 sim-days at 5 s): **~0.7 s**.
+   - `generate_faulty(120_960)`: **~0.75 s**.
+5. **Design Doc Update**:
+   - Added "As built (D3)" paragraph to `docs/DETECTOR_DESIGN.md` section 12.1 listing exact constants, the half-open label window, seven independent RNG streams, and generation timing.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D4: Model and thresholds (`thresholds.py`, `model.py`: `ModelBundle`, `fit_bundle`, `score_sample`, percentile calculation).
+
+---
+
+### Prompt D4 Summary: Model and Thresholds
+
+#### What Passed
+1. **Thresholds (`backend/src/mendro/detector/thresholds.py`)**:
+   - `calculate_thresholds(scores, lower_pct, upper_pct) -> tuple[float, float]`:
+     Computes percentiles using linear interpolation (numpy default).
+     Validates bounds `0 < lower_pct < upper_pct < 100` and finite values.
+     Rejects empty input, non-finite scores, and non-finite calculated thresholds.
+     Enforces strict `upper > lower` rule, rejecting constant datasets where thresholds coincide.
+   - Tested in `backend/tests/detector/test_thresholds.py` (22 tests, including Hypothesis property test, 100% line coverage).
+2. **Model Bundle and Scoring (`backend/src/mendro/detector/model.py`)**:
+   - `ModelBundle`: Frozen Pydantic model (`forest`, `lower`, `upper`, `trained_at`, `n_samples`).
+     Forest object is opaque (`Any` type annotation), preventing sklearn types from leaking into public signatures.
+     Validates non-None forest, finite thresholds with `upper > lower`, finite timestamp, and `n_samples >= 1`.
+     Convenience methods `score_sample` and `sample_to_level`.
+   - `fit_bundle(samples, settings, trained_at=None, clock=None) -> ModelBundle`:
+     Trains `IsolationForest(n_estimators=settings.n_estimators, random_state=settings.seed, n_jobs=1, contamination="auto")`.
+     Enforces sample floor `len(samples) >= settings.min_train_samples`.
+     Rejects constant-feature datasets (`np.all(np.ptp(matrix, axis=0) == 0.0)`).
+     Calculates in-sample thresholds from training scores via `calculate_thresholds`.
+     Supports injected `Clock` or explicit `trained_at` timestamp.
+   - `score_sample(bundle, sample) -> float`:
+     Returns negated decision function (`-decision_function(x)`), ensuring higher scores indicate more anomalous readings.
+   - `score_samples(bundle, samples) -> np.ndarray`:
+     Vectorised batch scoring returning 1D float64 array of shape `(len(samples),)`.
+   - `score_to_level(score, lower, upper) -> DetectionLevel`:
+     Strict mapping: `UPPER` if `score > upper`, `LOWER` if `score > lower`, else `NORMAL`.
+   - `sample_to_level(bundle, sample, limits, score=None) -> tuple[DetectionLevel, DetectionSource]`:
+     Enforces policy hard floor: `level = max(model_level, limit_level)`.
+     When limits are breached (`limit_level == UPPER`), level is `UPPER` and source is `LIMIT`.
+     Ties at `UPPER` are broken in favor of `LIMIT`.
+     Level `NORMAL` strictly maps to source `NONE`.
+   - Tested in `backend/tests/detector/test_model.py` (25 tests, 100% line coverage):
+     - Determinism: same seed produces bit-for-bit identical thresholds and scores; different seed produces different results.
+     - Outlier sensitivity: samples from all 5 fault shapes score higher than held-out normal median score.
+     - Hard floor enforcement and tie-breaking verified for all level combinations.
+     - Concurrency: thread-safe bundle reference swapping verified across 4 reader threads with zero torn state.
+     - Hypothesis property test verifying monotonicity of `score_to_level`.
+3. **Architecture Contracts (`backend/pyproject.toml`, `backend/tests/test_arch.py`)**:
+   - Added `Sklearn isolation` contract (`include_external_packages = true`): forbids any mendro module from importing `sklearn`, with `ignore_imports = ["mendro.detector.model -> sklearn"]`.
+   - Extended `test_arch.py` with `test_sklearn_only_imported_by_detector_model` and added `thresholds`, `model`, `synthetic` to detector contract test.
+   - `make arch` passes: 11 contracts analyzed (68 files, 159 dependencies), **11 kept, 0 broken**.
+4. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, format clean, mypy strict clean across 29 source files, mypy backend clean across 73 source files, 11 arch contracts kept, **527 tests passed**, 7 deselected).
+   - Line coverage: `thresholds.py` at **100%**, `model.py` at **100%**, overall backend at **98%**.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D5: Persistence window and incident tracker (`backend/src/mendro/detector/persistence.py`, `backend/src/mendro/detector/tracker.py`, with Hypothesis property tests).
+
+---
+
+### Prompt D5 Summary: Persistence Window and Incident Tracker
+
+#### What Passed
+1. **Persistence Window (`backend/src/mendro/detector/persistence.py`)**:
+   - `PersistenceWindow(m: int, n: int)`: standard library only, pure counter.
+   - Validation: `1 <= m <= n` enforced, rejecting non-integers, booleans, `m < 1`, and `n < m`.
+   - `update(is_upper: bool) -> bool`: appends flag, retains last `n` samples, returns True when at least `m` held flags are True.
+   - `reset() -> None`: clears window.
+   - Read-only properties `size` (flags held) and `upper_count` (number of True flags).
+   - Tested in `backend/tests/detector/test_persistence.py` (21 tests, 100% line coverage).
+2. **Incident Tracker (`backend/src/mendro/detector/tracker.py`)**:
+   - `IncidentTracker(persistence_m: int, persistence_n: int, clear_samples: int, max_gap_s: float)`:
+     pure, deterministic state machine tracking `IDLE` / `OPEN` states and emitting lifecycle events (`OPENED`, `READY_FOR_PLANNING`, `CLEARED`).
+   - Single convenience constructor `from_settings(settings: DetectorSettings) -> IncidentTracker`.
+   - Validation: `clear_samples >= 1`, `max_gap_s > 0` and finite, `1 <= m <= n`.
+   - Non-finite timestamp raises `ValueError` and leaves internal state unchanged.
+   - Discontinuity: `timestamp - previous > max_gap_s` or `timestamp <= previous` resets window and clear counter, while preserving incident state, sequence counter, and ready flag.
+   - Idle transition: level above `NORMAL` increments `seq`, emits `OPENED`, enters `OPEN` state, resets window/counter, and records opening sample. `NORMAL` sample while idle is a no-op.
+   - Open transitions: records every sample in the window (is_upper = `level == UPPER`).
+     - If `NORMAL`: increments `clear_count`; if `clear_count >= clear_samples` emits `CLEARED`, transitions to `IDLE`, resets window/counter, and clears ready flag.
+     - If `LOWER` or `UPPER`: resets `clear_count` to 0.
+     - If open and not ready, and window has at least `m` uppers: emits `READY_FOR_PLANNING` once and sets ready flag.
+   - All events carry current `seq` and sample `timestamp`.
+   - Read-only properties: `incident_open`, `seq`, `ready`, `last_timestamp`.
+   - Documented as not thread-safe by design (invoked sequentially by Detector D6). Full states and rules docstring table included.
+   - Tested in `backend/tests/detector/test_tracker.py` (36 tests, 100% line coverage):
+     - All 9 exact table-driven scenarios (a through i).
+     - Gaps and discontinuities (gap > max_gap_s resets window, mid-clear reset, idle gap, boundary gap == max_gap_s is not a gap, backwards/repeated timestamps behave as gaps, ready persists across gap).
+     - Hypothesis property-based tests (`derandomize=True, deadline=None`): lifecycle sequence invariants, all-normal stream silence, ready invariants without gaps, cleared requiring consecutive normals.
+     - Differential oracle testing against `NaiveReferenceTracker`: proven bit-for-bit equivalence on arbitrary sequences without gaps.
+3. **Shared Test Helper (`backend/tests/conftest.py`)**:
+   - `feed(tracker, levels, start=0.0, step=5.0)` returning `list[tuple[int, IncidentEvent]]`.
+4. **Detector Design Document (`docs/DETECTOR_DESIGN.md`)**:
+   - Added section 8 "As built (D5)" note documenting gap handling for backwards/repeated timestamps, window recording of all samples since opening, and event co-occurrence rules.
+5. **Verification & Coverage**:
+   - `make check`: PASSED (Ruff clean, format clean, mypy strict clean across 31 source files, mypy backend clean across 77 source files, 11 arch contracts kept, **584 tests passed**, 7 deselected).
+   - Line coverage: `persistence.py` at **100%**, `tracker.py` at **100%**, overall backend at **99%**.
+
+#### What Failed
+- Nothing. All gates, linters, strict type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What is Next
+- Prompt D6: Detector and DetectorFlags (`backend/src/mendro/detector/detector.py`, `backend/src/mendro/detector/flags.py`).
+
+---
+
+### Prompt D6 Summary: Detector Orchestration and Flags
+
+#### What Passed
+1. **Scorer Protocol and Fakes (`backend/src/mendro/detector/ports.py`, `backend/src/mendro/detector/thresholds.py`, `backend/src/mendro/detector/fakes.py`, `backend/src/mendro/detector/model.py`)**:
+   - `Thresholds`: frozen Pydantic model with finite `lower` and `upper` where `upper > lower` strictly.
+   - `ModelError`: exception raised when an anomaly scorer cannot produce a finite score.
+   - `Scorer`: `@runtime_checkable` protocol with `score_sample(sample) -> float`, `@property thresholds -> Thresholds`, `@property trained_at -> float`.
+   - `ModelBundle`: satisfies `Scorer` structurally with a single approved derived `@property thresholds -> Thresholds(self.lower, self.upper)`.
+   - `FakeScorer`: test double accepting scripted scores/callable/exceptions, tracking scored samples.
+   - Tested in `tests/detector/test_ports.py` and `test_model.py`.
+2. **Detector (`backend/src/mendro/detector/detector.py`)**:
+   - `Detector(limits, tracker, scorer=None)` with `classmethod from_settings(settings, limits, scorer=None)`.
+   - `observe(sample) -> Detection`:
+     - Reads scorer reference under `threading.RLock`, scores sample outside the lock.
+     - Evaluates fixed limits as hard safety floor (`max(model_level, limit_level)`). Ties broken in favor of `LIMIT`.
+     - Degraded scoring: `ModelError` degrades gracefully to cold-start mode for that sample (`mode=COLD_START`, `score=None`, `model_level=NORMAL`), increments `scoring_failures`, limits still apply. Non-`ModelError` exceptions propagate.
+     - Rule D13: `sample.llm_running=True` produces scored detection with `level=NORMAL`, `source=NONE`, `events=()`, and `incident_open` unchanged; incident tracker is completely bypassed.
+     - Thread-safe `swap_bundle(scorer)` swaps scorer reference atomically under `threading.RLock`.
+     - Read-only properties: `incident_open`, `mode`, `thresholds`, `trained_at`, `scoring_failures`.
+   - Tested in `tests/detector/test_detector.py` (27 tests: cold start, parametrized level/source table, hard floor, state transitions, bundle swap, degraded scoring, D13 bypass, thread safety, determinism, Hypothesis property tests).
+3. **Detector Flags (`backend/src/mendro/detector/flags.py`)**:
+   - `DetectorFlags(detector)`: structurally satisfies `mendro.collector.ports.FlagProvider` without importing `mendro.collector`.
+   - `during_incident()` returns `detector.incident_open`. `llm_running()` returns `False`.
+   - Tested in `tests/detector/test_flags.py` (3 tests, including timing integration with real `Collector.from_settings`, `FakeReader`, and `FakeClock`).
+4. **Real-Model Integration & Empirical Observations (Synthetic, Mac, not final)**:
+   - Evaluated `fit_bundle` with `seed=1234` on 5000 normal samples against synthetic faults and a 24-hour normal run.
+   - Fault Episodes (3000 samples, onset 1000, duration 1000):
+     - `disk_temp_files`: First `READY_FOR_PLANNING` emitted at sample index 1495, second at 1701. Incident closed at sample 2004 (4 samples after fault window ends at 2000).
+     - `memory_leak`: First `READY_FOR_PLANNING` emitted at sample index 1495. Incident closed after fault window ends.
+   - 24-Hour Baseline Normal Run (17,280 samples at 5s interval):
+     - `OPENED count: 392` (~16.3 opens/hour, expected with 99.0th percentile lower threshold).
+     - `READY count: 8` (~0.33 ready/hour, suppressed by persistence window 3-of-5).
+     - `READY indices: [14996, 15284, 15610, 15719, 15807, 16168, 16610, 16938]`.
+5. **Coverage & Quality Checks**:
+   - Line coverage: `detector/` maintained at **99%** (579 stmts, 2 miss).
+   - `detector.py`: **100%** line coverage.
+   - `flags.py`: **100%** line coverage.
+   - `make arch` passes: 11 architectural contracts kept, 0 broken.
+
+#### What Failed
+- None.
+
+#### What Is Next
+- **Prompt D7: Retraining** (complete).
+- **Prompt D8: Storage Migration 2, `write_detection`, `FanOutExporter`, `DetectionStep`, `main.py` factory**.
+
+---
+
+### D6c Diagnostic (Synthetic, Mac)
+
+Bundle: `fit_bundle(generate_normal(5000, seed=1234), DetectorSettings(seed=1234))`.
+Thresholds: lower=0.1056, upper=0.1523. Limits: cpu 90, ram 90, disk 90, growth 1.0.
+
+#### (a) Control: `generate_normal(3000, seed=1234)` through a fresh Detector
+
+| Metric | Count |
+|---|---|
+| OPENED | 26 |
+| READY | **0** |
+| CLEARED | 26 |
+
+The control run produces zero READY events. Every incident opens on a noise spike and clears within a few samples — the persistence window (3-of-5 UPPER) is never satisfied.
+
+#### (b) All five faults (3000 samples, onset 1000, duration 1000)
+
+| Fault | OPENED | READY indices | Source at READY | Control READY in [1000,2000) | Attributable to fault? |
+|---|---|---|---|---|---|
+| disk_temp_files | 57 | 1495, 1701 | MODEL, LIMIT | none | **Yes** |
+| disk_logs | 76 | 1495, 1706 | MODEL, MODEL | none | **Yes** |
+| memory_leak | 41 | 1495 | MODEL | none | **Yes** |
+| service_down | 20 | _(none)_ | — | none | Not detected |
+| config_error | 69 | 1495, 1706 | LIMIT, LIMIT | none | **Yes** |
+
+All READY events fall inside the fault window and none appear in the control. The shared index 1495 across four faults is not a base-series coincidence: the control has zero READY anywhere, so the fault-shifted score distribution is necessary for persistence to fill. The mechanism is: the fault raises baseline scores enough that occasional base-noise spikes now cross the upper threshold and persist 3-of-5 instead of clearing immediately.
+
+`service_down` produces no READY because its signature (low CPU + low net) lowers scores rather than raising them, so the model sees it as quieter-than-normal. This is a known limitation documented in DETECTOR_DESIGN.md §16 ("metric-blind faults").
+
+#### (c) Anomaly scores at key offsets (disk_temp_files, memory_leak)
+
+| Offset | disk_temp fault | disk_temp ctrl | mem_leak fault | mem_leak ctrl | vs lower | vs upper |
+|---|---|---|---|---|---|---|
+| +0 | 0.0666 | −0.0191 | −0.0191 | −0.0191 | below | below |
+| +100 | 0.0647 | −0.1032 | −0.0352 | −0.1032 | below | below |
+| +250 | 0.0727 | −0.1085 | −0.0000 | −0.1085 | below | below |
+| +500 | 0.0877 | −0.0994 | 0.0119 | −0.0994 | below | below |
+| +900 | −0.0141 | −0.0992 | 0.0084 | −0.0992 | below | below |
+
+No individual sample at these offsets exceeds even the lower threshold. The fault raises the score from ~−0.10 (control) to ~0.01–0.09 (fault), but detection requires a base-noise spike on top of the fault-shifted baseline to push a sample above upper (0.1523). This confirms that READY depends on the intersection of fault shift + noise spike, not on fault magnitude alone. The disk_temp_files ramp initially raises scores but the effect saturates and even reverses at +900 (disk is capped at 99%).
+
+#### (d) 24h normal run: 8 READY events (17,280 samples)
+
+| READY idx | Score | Incident start | Burst len | Driver | Extreme feature at READY |
+|---|---|---|---|---|---|
+| 14996 | 0.1528 | 14972 | 3 | net_spike | net=836.9 |
+| 15284 | 0.1628 | 15072 | 57 | net_spike | net=698.3 |
+| 15610 | 0.1542 | 15501 | 45 | net_spike | (window max_net=2947.8) |
+| 15719 | 0.1661 | 15679 | 34 | net_spike | (window max_net=1847.0) |
+| 15807 | 0.1527 | 15786 | 10 | net_spike | net=535.9 |
+| 16168 | 0.1886 | 15882 | 4 | cpu_burst | cpu=60.1 |
+| 16610 | 0.1769 | 16238 | 6 | cpu_burst | cpu=56.5 |
+| 16938 | 0.1619 | 16901 | 6 | cpu_burst | cpu=54.5 |
+
+All 8 false READY events are genuine noise — 5 driven by network log-normal spikes (max_net up to 4945 kbps), 3 by CPU bursts (cpu 54–60%). All occur in the second half of the 24h run (indices 14996–16938). All are source=MODEL. The clustering in the second half is consistent with the synthetic generator's diurnal CPU cycle and burst process: the last third of the series corresponds to evening/night hours when the daily mean is lower but burst probability stays constant, so bursts stand out more against the quieter baseline. The false-ready rate of ~0.33/hr (8 in 24h) is documented in the D6 summary; whether this is acceptable is a gate question (§15, D11).
+
+---
+
+### T2 Standards Audit D2-D6
+
+Audit of detector code from Prompts D2 to D5 (`detector/`, `DetectorSettings` in `config/settings.py`, the detector import-linter contracts, and their tests) against the 10 engineering standards:
+
+| # | Standard | Specific Check / Findings | Classification | Action / Reasoning |
+|---|---|---|---|---|
+| 1 | DRY | Finite checks (`math.isfinite`): called across Pydantic models (`types.py:53,73,76`, `limits.py:33`, `synthetic.py:72,74,80,98`, `model.py:43,49`) and functions (`features.py:34`, `thresholds.py:35,55`, `tracker.py:78,121`). | **LEAVE** | Justified difference: Pydantic custom validators enforce exact domain error messages asserted by tests, while boundary functions use standard library `math.isfinite`. A wrapper would add indirection without value. |
+| 1 | DRY | `make_sample` builder: defined once in `mendro.collector.fakes` (L13) and reused across `test_features.py`, `test_limits.py`, and `test_ports.py`. | **LEAVE** | Single definition reused across test packages. |
+| 1 | DRY | `feed` test helper: defined once in `backend/tests/conftest.py` (L13) and imported by `test_tracker.py`. | **LEAVE** | Single definition compliant with Prompt D5. |
+| 1 | DRY | Score-to-level mapping: exists in exactly one function (`model.py:69` `score_to_level`). No test, fake, or production code compares scores to thresholds by hand. | **No findings** | Compliant. |
+| 2 | KISS / YAGNI | Unused properties/methods: audited `PersistenceWindow` (only `update`, `reset`, `size`, `upper_count`), `IncidentTracker`, `FixedLimits`, `ModelBundle`. No dead properties or methods exist. | **No findings** | Compliant. |
+| 2 | KISS / YAGNI | Public names with future non-test callers: `FixedLimits.from_thresholds` (used in D8 composition root), `IncidentTracker.from_settings` (used in D6), `model.score_samples` (used in D9 report), `model.fit_bundle` (used in D7 Retrainer), `DetectionMode` / `DetectionSource` / `Detection` (used in D6 / D8). | **LEAVE** | Planned architectural contracts for upcoming prompts D6–D9. |
+| 2 | KISS / YAGNI | Constants & defaults: global defaults live solely in `DetectorSettings` (`config/settings.py`). Feature names in `features.py:10` (`FEATURE_NAMES`). Limits keys in `limits.py:11` (`_REQUIRED_KEYS`). Synthetic generation constants in `synthetic.py:20-57` exported and imported directly by `test_synthetic.py`. | **No findings** | Compliant. |
+| 3 | SOLID | Single responsibility per class (`features`, `limits`, `thresholds`, `model`, `persistence`, `tracker`, `synthetic`). Protocols in `ports.py` (`TrainingSource`, `ScoreSink`) decouple consumers from storage. | **No findings** | Compliant. |
+| 4 | Separation of concerns | Pure maths, state machine, and synthetic generators isolated from I/O, storage, clock, and scheduling. Scikit-learn isolated strictly to `model.py` (enforced by import-linter). APScheduler not imported in `detector/`. | **No findings** | Compliant. |
+| 5 | Clean architecture | Dependencies point inward to `models` and `config.settings`. `make arch` passes with all 11 contracts kept. Zero imports of forbidden layers (`collector`, `storage`, `verifier`, `planners`, `matcher`, etc.) in `src/mendro/detector/`. | **No findings** | Compliant. |
+| 6 | Low coupling, high cohesion | Small public surface per module. No module reaches into private `_` attributes of another module. | **No findings** | Compliant. |
+| 7 | Security by design | Read-only towards host, zero model serialization (no pickle/joblib/shelve, enforced by contract), zero shell strings, zero bare excepts, inputs validated at boundaries. | **No findings** | Compliant. |
+| 8 | Design patterns | Frozen immutable models (`ModelBundle`, `Detection`, `FixedLimits`), state machine (`IncidentTracker`), sliding window (`PersistenceWindow`), test doubles (`InMemoryTrainingSource`, `RecordingScoreSink`, `NaiveReferenceTracker`). No pattern added for show. | **No findings** | Compliant. |
+| 9 | Tests | Tests verify behaviour, not implementation. Hypothesis property tests cover invariants and monotonicity. Differential testing against `NaiveReferenceTracker` oracle proves state machine equivalence. No tests weakened. | **No findings** | Compliant. |
+| 10 | Refactoring | All code from D2 to D5 was built incrementally in small steps with verified tests. | **No findings** | Zero FIX NOW items. No code changes required. |
+
+#### Coverage Summary (D2–D5 Detector Modules)
+- `backend/src/mendro/detector/persistence.py`: **100%** (23 stmts)
+- `backend/src/mendro/detector/tracker.py`: **100%** (72 stmts)
+- `backend/src/mendro/detector/types.py`: **100%** (54 stmts)
+- `backend/src/mendro/detector/ports.py`: **100%** (9 stmts)
+- `backend/src/mendro/detector/fakes.py`: **100%** (19 stmts)
+- `backend/src/mendro/detector/features.py`: **100%** (17 stmts)
+- `backend/src/mendro/detector/limits.py`: **100%** (33 stmts)
+- `backend/src/mendro/detector/thresholds.py`: **100%** (25 stmts)
+- `backend/src/mendro/detector/model.py`: **100%** (82 stmts)
+- `backend/src/mendro/detector/synthetic.py`: **99%** (184 stmts, 2 miss on `SyntheticConfig` edge branches)
+- **Total `detector/` coverage**: **99%** (518 stmts, 2 miss)
+- **Overall backend coverage**: **99%** (1783 stmts, 26 miss)
+- **All tests passing**: 584 passed, 7 deselected. 11 architectural contracts kept, 0 broken.
+
+---
+
+### Prompt D7 Summary: Retraining and DetectorService
+
+#### What Passed
+1. **Part A: Shared StepGuard (`backend/src/mendro/support/guard.py`)**:
+   - Extracted `StepGuard` and `MISFIRE_GRACE_FRACTION` from `collector/service.py` into leaf package `backend/src/mendro/support/guard.py` (and `support/__init__.py`).
+   - Standard library only (no other mendro module imported). Catches `Exception`, never `BaseException`.
+   - Logging contract: logs `WARNING` at the consecutive failure threshold (default 3) with exception type and message without traceback, and logs `INFO` on recovery with count of succeeded ticks since last failure.
+   - Refactored `collector/service.py` to use `StepGuard`. Zero collector test assertions modified (`git show --stat dde01ba backend/tests/collector/` confirmed only moving `RecordingScheduler` to `backend/tests/conftest.py`).
+   - Enforced by import-linter contract 12: `mendro.support` imports no other `mendro` module (`tests/test_arch.py` and `pyproject.toml`).
+   - Tested in `backend/tests/support/test_guard.py` (100% line coverage).
+2. **Part B: Sample Selection and Retrainer (`backend/src/mendro/detector/retrain.py`)**:
+   - `select_training_samples(samples, margin_s)` pure function: single exclusion point in memory running in $O(N)$ time via a two-pointer sweep over sorted samples. Drops (a) samples with `during_incident=True` or `llm_running=True`, and (b) unflagged samples within $[run\_start - margin\_s, run\_start)$ for any `during_incident` run (with inclusive lead-in boundary). `llm_running` samples create no margin and do not form incident runs.
+   - `Retrainer(source, settings, clock)`: queries `source.training_window(now - train_window_s, exclude_flagged=False)`, filters clean samples with `select_training_samples`, returns `None` if clean samples are fewer than `min_train_samples` (treating cold-start / sparse data as normal state rather than error), and fits `ModelBundle` via `fit_bundle`. Constant/degenerate datasets raise `ModelError` (wrapping `fit_bundle`'s `ValueError`), while repository errors propagate unchanged.
+   - Test double `InMemoryTrainingSource` in `backend/src/mendro/detector/fakes.py` recording calls (`calls` list of `(since, exclude_flagged)`).
+   - Tested in `backend/tests/detector/test_retrain.py` (22 unit, edge-case, and Hypothesis property tests, 100% line coverage).
+3. **Part C: DetectorService (`backend/src/mendro/detector/service.py`)**:
+   - `DetectorStats`: frozen Pydantic model (`checks`, `retrain_successes`, `insufficient_data`, `retrain_failures`, `consecutive_retrain_failures`, `scoring_failures`, `last_trained_at`, `mode`).
+   - `DetectorService(detector, retrainer, clock, settings, scheduler=None)`:
+     - Schedules periodic retraining job via APScheduler `IntervalTrigger(seconds=retrain_check_interval_s)`.
+     - Executes synchronous `check()` at `start()`, enabling restarted agents with sufficient historical data to leave cold start immediately.
+     - Single-use lifecycle (`start()` and `stop(wait=True)`), idempotent stop, context manager support.
+     - Guarded `check()`: runs `retrainer.retrain()` via `StepGuard`. If returns bundle, atomically calls `detector.swap_bundle(bundle)` under lock and logs `INFO` with sample count and thresholds. If returns `None`, increments `insufficient_data` counter without error.
+   - Extended APScheduler isolation contract in `pyproject.toml` to permit `mendro.detector.service`.
+   - Verified architecture enforcement: deliberate violation (adding `import apscheduler` to `detector/detector.py`) confirmed `make arch` reported `APScheduler isolation BROKEN`, cleanly reverted.
+   - Tested in `backend/tests/detector/test_detector_service.py` (19 tests, 100% line coverage).
+4. **Coverage & Quality Verification**:
+   - `src/mendro/support/guard.py`: **100%** (44 stmts)
+   - `src/mendro/detector/retrain.py`: **100%** (60 stmts)
+   - `src/mendro/detector/service.py`: **100%** (89 stmts)
+   - Full `detector/` coverage: **99%** (771 stmts, 5 miss)
+   - Full backend coverage: **99%** (2051 stmts, 29 miss)
+   - Pytest: **668 passed, 7 deselected** in 171.29s.
+   - Linters & Type checks: `ruff check` clean, `ruff format --check` clean (88 files), `mypy --strict` clean (35 source files), full `mypy` clean (88 source files).
+   - Architecture: 12 contracts kept, 0 broken (`make arch`).
+
+#### What Failed
+- Nothing. All gates, linters, strict mypy type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What Is Next
+- **Prompt D8: Storage Migration 2, `write_detection`, `FanOutExporter`, `DetectionStep`, `main.py` factory**.
+
+#### Duplications Between CollectorService and DetectorService (for D10 Audit)
+The following structural duplications between `CollectorService` and `DetectorService` were identified during Prompt D7 and catalogued for the Prompt D10 standards audit (kept as-is for now per KISS / YAGNI):
+1. **Scheduler lifecycle boilerplate**:
+   Both classes manage identical state flags and methods: `self._started: bool`, `self._stopped: bool`, `self._lock = threading.RLock()`, initialization of `BackgroundScheduler()`, computation of `misfire_grace_time = int(interval_s * MISFIRE_GRACE_FRACTION)`, `start()` with start-once check, `stop(wait=True)` with idempotent shutdown, `running` property (`self._started and not self._stopped`), and `__enter__` / `__exit__` context manager protocol.
+2. **Stats snapshot pattern**:
+   Both services build an immutable frozen Pydantic stats model (`CollectorStats` / `DetectorStats`) under an internal `threading.RLock()` reading private counters, timestamps, and delegate `StepGuard` consecutive failure stats.
+
+---
+
+### Prompt D8: Step 0 Dependency Signatures
+
+The exact public signatures depended on for Prompt D8:
+- **`Detector`** (`mendro.detector.detector`):
+  - `__init__(self, limits: FixedLimits, tracker: IncidentTracker, scorer: Scorer | None = None) -> None`
+  - `classmethod from_settings(cls, settings: DetectorSettings, limits: FixedLimits, scorer: Scorer | None = None) -> Detector`
+  - `observe(self, sample: Sample) -> Detection`
+  - `swap_bundle(self, scorer: Scorer | None) -> None`
+  - Properties: `incident_open -> bool`, `mode -> DetectionMode`, `thresholds -> Thresholds | None`, `trained_at -> float | None`, `scoring_failures -> int`
+- **`Detection`** (`mendro.detector.types`):
+  - Frozen model: `timestamp: float`, `score: float | None`, `level: DetectionLevel`, `source: DetectionSource`, `mode: DetectionMode`, `events: tuple[IncidentEvent, ...]`, `incident_open: bool`
+- **`DetectionLevel`** (`mendro.detector.types`):
+  - `IntEnum`: `NORMAL = 0`, `LOWER = 1`, `UPPER = 2`
+- **`FixedLimits.from_thresholds`** (`mendro.detector.limits`):
+  - `@classmethod from_thresholds(cls, thresholds: Mapping[str, float]) -> FixedLimits`
+- **`IncidentTracker.from_settings`** (`mendro.detector.tracker`):
+  - `@classmethod from_settings(cls, settings: DetectorSettings) -> IncidentTracker`
+- **`DetectorFlags`** (`mendro.detector.flags`):
+  - `__init__(self, detector: Detector) -> None`
+  - `during_incident(self) -> bool`
+  - `llm_running(self) -> bool`
+- **`Retrainer`** (`mendro.detector.retrain`):
+  - `__init__(self, source: TrainingSource, settings: DetectorSettings, clock: Clock) -> None`
+  - `retrain(self) -> ModelBundle | None`
+- **`DetectorService`** (`mendro.detector.service`):
+  - `__init__(self, detector: Detector, retrainer: Any, clock: Clock, settings: DetectorSettings, scheduler: Any = None) -> None`
+  - `start(self) -> None`
+  - `stop(self, wait: bool = True) -> None`
+  - `check(self) -> bool`
+  - `stats(self) -> DetectorStats`
+  - `@property running(self) -> bool`
+  - `__enter__(self) -> Self`
+  - `__exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None) -> None`
+- **`StepGuard`** (`mendro.support.guard`):
+  - `__init__(self, name: str, *, logger: logging.Logger | None = None, consecutive_warning: int = CONSECUTIVE_FAILURE_WARNING) -> None`
+  - `run(self, fn: Callable[[], _T]) -> _T | None`
+  - `@property failures(self) -> int`
+  - `@property consecutive_failures(self) -> int`
+- **`SqliteSampleRepository`** (`mendro.storage.sample_repository`):
+  - `__init__(self, db_path: str | Path) -> None`
+  - Existing methods: `close() -> None`, `add(sample: Sample) -> None`, `count() -> int`, `prune(older_than: float) -> int`, `latest(n: int = 1) -> list[Sample]`, `range(start: float, end: float) -> list[Sample]`, `training_window(since: float, exclude_flagged: bool = True) -> list[Sample]`, `__enter__() -> Self`, `__exit__(...) -> None`
+- **`CollectorService`** (`mendro.collector.service`):
+  - `__init__(self, collector: Collector, store: SampleStore, clock: Clock, settings: CollectorSettings, exporter: SampleExporter | None = None, pruner: SamplePruner | None = None, scheduler: Any = None) -> None`
+- **`build_collector_service`** (`mendro.main`):
+  - `build_collector_service(settings: CollectorSettings, stack: contextlib.ExitStack, clock: Clock | None = None, flags: FlagProvider | None = None) -> CollectorService`
+- **Policy loader thresholds mapping exposure** (`mendro.config.loader` & `mendro.models.core`):
+  - `load_policy(path: Path | str | None = None) -> Policy` returns frozen `Policy` where `policy.thresholds: dict[str, float]` maps `{cpu_pct, ram_pct, disk_pct, disk_growth_pct_per_min}`. Helper `thresholds_from_policy(policy: Policy) -> Mapping[str, float]` exposes `policy.thresholds`.
+
+---
+
+### Prompt D8 Summary: Storage Migration 2, write_detection, FanOutExporter, DetectionStep, and main.py
+
+#### What Passed
+1. **Part A: Storage Migration 2 and `write_detection` (`backend/src/mendro/storage/`)**:
+   - `storage/schema.py`: Added constant `COL_DETECTION_LEVEL = "detection_level"`, `LATEST_VERSION = len(MIGRATIONS)`, and migration 2:
+     `ALTER TABLE metric_sample ADD COLUMN detection_level INTEGER CHECK (detection_level IN (0, 1, 2))`.
+     Migrations run in transactions updating `PRAGMA user_version`; databases newer than `LATEST_VERSION` raise `StorageError` and are left untouched.
+     Exported `LATEST_VERSION` from `storage/__init__.py`.
+   - `storage/sample_repository.py`: Added `write_detection(timestamp: float, score: float | None, level: int) -> None` using bound parameters under `_lock`.
+     Validates finite timestamp and score (or `None`), and level in `0..2` rejecting booleans.
+     Raises `StorageError("no sample at that timestamp")` if zero rows matched.
+     Satisfies detector `ScoreSink` protocol structurally with a plain `int` (no detector imports in storage layer).
+     No score read methods added (deferred to V6).
+   - T1 storage tests updated: only version literals replaced (`1` -> `LATEST_VERSION`). Added `test_v1_database_migrates_to_latest_and_preserves_rows`,
+     `test_check_constraints_reject_invalid_detection_level`, and `TestWriteDetection` with 11 tests. All 50 storage tests pass.
+2. **Part B: FanOutExporter (`backend/src/mendro/collector/fanout.py`)**:
+   - Implements `SampleExporter` protocol; validates non-empty exporters sequence; preserves given order.
+   - Executes all child exporters even if earlier ones raise an exception, isolating independent consumers (e.g. OTel vs Detection).
+   - Documented catch-all for `Exception` (never `BaseException`) recorded for D10 audit; raises chained `ExportError` summarizing all failures from the first failure.
+   - Tested in `backend/tests/collector/test_fanout.py` (9 tests including Hypothesis property test, 100% line coverage).
+3. **Part C: DetectionStep (`backend/src/mendro/detector/step.py`)**:
+   - Implements `SampleExporter` structurally without importing `mendro.collector`.
+   - Invokes `detector.observe(sample)` first to update incident state, logs emitted events at INFO (`event.type.name`), then invokes `sink.write_detection(...)`.
+   - Sink exceptions propagate unchanged without unwinding detector state.
+   - Tested in `backend/tests/detector/test_step.py` (6 tests, 100% line coverage).
+4. **Part D: Composition Root & Pipeline Factory (`backend/src/mendro/main.py`)**:
+   - Private shared helpers: `_resolve_clock`, `_log_collector_warnings`, `_log_detector_warnings`, `_open_repository`, `_build_otel_exporter`, `_build_collector`.
+   - `thresholds_from_policy(policy) -> Mapping[str, float]`: extracts threshold dict from Policy.
+   - `build_pipeline(collector_settings, detector_settings, thresholds, stack, clock=None) -> Pipeline`:
+     Wires repository (ExitStack-managed), fixed limits, cold-start detector, `DetectorFlags`, optional `OtelSampleExporter`, `DetectionStep`, `FanOutExporter`, `Collector`, `CollectorService`, `Retrainer`, and `DetectorService`.
+     Returns frozen dataclass `Pipeline(collector_service, detector_service, detector)`.
+     Start order documented in docstring: `DetectorService` first (synchronous check exits cold start immediately if DB has historical data), `CollectorService` second; stop in reverse.
+     Neither scheduler is started at import or build time.
+   - Tested in `backend/tests/test_main.py` (11 tests, 100% line coverage).
+5. **Integration Tests (`backend/tests/test_pipeline_integration.py`)**:
+   - 6 end-to-end integration scenarios using `FakeReader`, `FakeClock`, and a file-backed repository without schedulers:
+     - *Cold start phase*: 150 ticks in cold start produce rows with `anomaly_score NULL` and `detection_level 0`.
+     - *Model transition*: `detector_service.check()` transitions detector to `MODEL` mode; next 100 ticks produce non-NULL anomaly scores and valid levels.
+     - *Limit breach*: burst of breaches at `cpu_pct=90` opens incident, logs `OPENED` and `READY_FOR_PLANNING`, flags next stored sample `during_incident=True`, and 5 normal ticks clear the incident.
+     - *Isolation*: failing exporter placed first in fan-out does not block detection writes; `export_failures` recorded.
+     - *Restart*: closing and reopening pipeline on same database leaves cold start immediately on `check()`.
+     - *Flagged sample exclusion*: samples flagged `during_incident` in first run are excluded from the second run's training window.
+6. **Performance Measurements (Synthetic, Mac, not final — information only)**:
+   - Model fitted on 5000 normal samples (`generate_normal(5000, config=SyntheticConfig(seed=42))`).
+   - `DetectionStep.export` over 2,000 calls against file-based repository:
+     - **Mean**: 6.155 ms
+     - **99th percentile**: 6.558 ms
+   - Full fan-out tick over 1,999 ticks (Collector collect -> store -> fanout export):
+     - **Mean**: 6.159 ms
+     - **99th percentile**: 7.180 ms
+7. **Coverage & Quality Verification**:
+   - `src/mendro/collector/fanout.py`: **100%** (25 stmts)
+   - `src/mendro/detector/step.py`: **100%** (16 stmts)
+   - `src/mendro/storage/schema.py`: **100%** (48 stmts)
+   - `src/mendro/storage/sample_repository.py`: **99%** (157 stmts, 1 miss on line 390 SQLite error re-raise)
+   - `src/mendro/main.py`: **100%** (81 stmts)
+   - Full backend coverage: **99%** (2166 stmts, 30 miss)
+   - Pytest: **707 passed, 7 deselected** in 231.98s.
+   - Linters & Type checks: `ruff check` clean, `ruff format --check` clean (93 files), `mypy --strict` clean (37 source files), full `mypy` clean (93 source files).
+   - Architecture: 12 contracts kept, 0 broken (`make arch`).
+
+#### Catch-Alls Recorded for Prompt D10 Audit
+1. **`FanOutExporter.export` (`backend/src/mendro/collector/fanout.py:62`)**:
+   - `except Exception as exc:`: documented consumer failure isolation boundary. A broken exporter (e.g. network drop in OpenTelemetry or database issue in DetectionStep) must not starve subsequent exporters. Never catches `BaseException` (`KeyboardInterrupt`, `SystemExit` propagate immediately). Combined `ExportError` raised after all children have executed.
+
+#### What Failed
+- Nothing. All gates, linters, strict mypy type checks, architecture contracts, and unit/integration tests passed cleanly.
+
+#### What Is Next
+- **Prompt D9**: The detection report (`make detector-report`, evaluation on normal run and 5 fault shapes) — **DONE**.
+- **Prompt D10**: Standards audit, review, gate, and sign-off.
+
+---
+
+### Prompt D9 Summary: Detection Evaluation Report, Figures, CLI, and Live Test
+
+#### What Was Done
+1. **Architecture Isolation (`Matplotlib isolation`)**:
+   - Added `Matplotlib isolation` contract to `backend/pyproject.toml` (`forbidden_modules = ["matplotlib"]`, `ignore_imports = ["mendro.detector.report_figures -> matplotlib"]`).
+   - Added `test_matplotlib_only_imported_by_report_figures` to `backend/tests/test_arch.py`. Verified `make arch` passes (13 kept, 0 broken) and catches unauthorized imports.
+2. **Pure Report Domain Logic (`backend/src/mendro/detector/report.py`)**:
+   - Implemented `ReportConfig`, `SeedSet`, `seeds_for`, `PrecomputedScorer`, `run_stream`, `WindowScores`, `window_scores`, `FaultMetrics`, `fault_metrics`, `NormalMetrics`, `normal_metrics`, `in_sample_shares`, `SeedRun`, `FaultSummary`, `ModeSummary`, `Summary`, `FigureArtifact`, `Report`, `ReportCriteria`, `CriterionResult`, `evaluate_criteria`, and `run_report`.
+   - Compares every fault run against an exact paired `CONTROL` run (same seed with no fault injected) to measure attributable detections vs control coincidences.
+   - Evaluates both `model_plus_limits` and `limits_only` modes across multiple seeds.
+   - Tested in `backend/tests/detector/test_report.py` (12 unit and property tests).
+3. **Report Output Formatting and CSV Export (`backend/src/mendro/detector/report_output.py`)**:
+   - Implemented `format_text` for clean fixed-width console output with 4 sections: configuration header, detections per fault and mode, anomaly score saturation, false alarms/rates, and acceptance criteria.
+   - Implemented `build_csv_rows` and `write_csv` exporting machine-readable long-format data (`section, mode, subject, seed, metric, value`).
+   - Tested in `backend/tests/detector/test_report_output.py` (4 unit tests).
+4. **Diagnostic Figure Generation (`backend/src/mendro/detector/report_figures.py`)**:
+   - Implemented `write_figures(artifacts, out_dir)` rendering publication-quality two-subplot stacked figures.
+   - Matplotlib safety: strictly uses `matplotlib.figure.Figure` directly (zero `matplotlib.pyplot` imports, thread-safe, no global state, headless). Sets `MPLCONFIGDIR=/tmp/matplotlib` to operate cleanly within sandboxed environments.
+   - Two subplots: Top shows anomaly score trajectory with thresholds, shaded fault window, incident bands, and distinct markers for MODEL vs LIMIT. Bottom shows primary physical metric against fixed policy limits.
+   - Tested in `backend/tests/detector/test_report_figures.py` (verifies 5 PNG files, valid magic bytes, non-empty, and verifies `matplotlib.pyplot` is never imported).
+5. **CLI Entry Point & Acceptance Criteria Gates (`backend/src/mendro/detector/__main__.py`)**:
+   - Implemented `main(argv)` with single entry point `python -m mendro.detector` (no subcommands).
+   - Supports `--seeds`, `--train-samples`, `--normal-samples`, `--fault-samples`, `--fault-onset-index`, `--fault-duration-samples`, `--base-seed`, `--out-dir`, `--no-figures`, and acceptance criteria flags (`--min-detection-rate`, `--max-time-to-ready-s`, `--max-time-to-open-s`, `--max-false-ready-per-hour`, `--max-false-open-per-hour`, `--required-faults`).
+   - Dynamically loads policy thresholds via `load_policy()`.
+   - Tested in `backend/tests/detector/test_report_cli.py` (8 unit/bounded tests).
+6. **Makefile Targets**:
+   - Added `detector-report`: `cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector`
+   - Added `detector-report-quick`: `cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector --seeds 2 --train-samples 3000 --normal-samples 20000 --no-figures`
+7. **Live Hardware Pipeline Test (`backend/tests/test_live.py`)**:
+   - Added `@pytest.mark.live` integration test executing real `PsutilReader` and `OwnProcessSet` via `build_pipeline` with SQLite storage.
+   - Runs 8 ticks ~1s apart: verifies zero exceptions, cold-start rows record `detection_level` (evaluated by fixed limits) and `anomaly_score NULL`, and flag consistency (`during_incident == previous tick incident_open`).
+
+---
+
+### T2 detector report (synthetic, Mac, not final)
+
+**Run Environment & Execution Details:**
+- **Execution Command**: `make detector-report` (`cd backend && PYTHONPATH=src ../.venv/bin/python -m mendro.detector`)
+- **Wall-clock Time**: 54.2 seconds on Apple Silicon (Mac)
+- **Artifacts Written to `evaluation/out/detector/`**:
+  - `report.csv` (48,615 bytes)
+  - `detector_disk_temp_files.png` (262,202 bytes)
+  - `detector_disk_logs.png` (276,651 bytes)
+  - `detector_memory_leak.png` (289,005 bytes)
+  - `detector_service_down.png` (295,721 bytes)
+  - `detector_config_error.png` (303,326 bytes)
+
+```text
+================================================================================
+MENDRO DETECTION EVALUATION REPORT
+================================================================================
+SYNTHETIC DATA. Not final. service_down and config_error signatures are placeholders until V1.
+
+Configuration Summary:
+  Seeds: 5 (base_seed=1234)
+  Training: 17280 samples (24.0 h at 5.0s interval)
+  Held-out Normal: 120960 samples (168.0 h at 5.0s interval)
+  Fault Episodes: 3000 samples (onset: 1000, duration: 1000)
+  Threshold Percentiles: lower=99.0%, upper=99.9%
+  Persistence Window: 3-of-5 (clear: 5)
+  Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min
+  Mean thresholds: lower=0.1053, upper=0.1591
+  Versions: numpy=2.5.4, scikit-learn=1.9.1
+
+--------------------------------------------------------------------------------
+1. Detections per Fault and Mode
+--------------------------------------------------------------------------------
+Fault             Mode               Attrib.  Raw      Sources (M/L/None)   Time to Open       Time to Ready     
+-------------------------------------------------------------------------------------------------------------------
+disk_temp_files   model_plus_limits  1.000    1.000    5 / 0 / 0            55.0s/70.0s/140.0s 315.0s/955.0s/2120.0s
+disk_temp_files   limits_only        1.000    1.000    0 / 5 / 0            3495.0s/3495.0s/3495.0s 3505.0s/3505.0s/3505.0s
+disk_logs         model_plus_limits  1.000    1.000    5 / 0 / 0            15.0s/30.0s/110.0s 690.0s/925.0s/2500.0s
+disk_logs         limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+memory_leak       model_plus_limits  0.200    0.200    1 / 0 / 4            65.0s/515.0s/1700.0s 2590.0s/2590.0s/2590.0s
+memory_leak       limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+service_down      model_plus_limits  0.000    0.000    0 / 0 / 5            0.0s/20.0s/1850.0s n/a               
+service_down      limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+config_error      model_plus_limits  1.000    1.000    1 / 4 / 0            0.0s/0.0s/5.0s     55.0s/1035.0s/2580.0s
+config_error      limits_only        1.000    1.000    0 / 5 / 0            45.0s/1025.0s/4600.0s 55.0s/1035.0s/4610.0s
+
+--------------------------------------------------------------------------------
+2. Anomaly Score Saturation per Fault (Model Mode)
+--------------------------------------------------------------------------------
+Fault             Fault Med  Ctrl Med   Fault p95  Ctrl p95   F > Lower  C > Lower  F > Upper  C > Upper 
+-------------------------------------------------------------------------------------------------
+disk_temp_files   0.0801     -0.0580    0.1367     0.0507     15.1%      0.8%       3.3%       0.1%      
+disk_logs         0.0834     -0.0400    0.1422     0.0606     17.5%      1.8%       3.6%       0.0%      
+memory_leak       0.0129     -0.0292    0.0977     0.0571     3.9%       1.9%       0.5%       0.1%      
+service_down      0.0437     -0.0430    0.0909     0.0708     2.3%       2.3%       0.0%       0.3%      
+config_error      0.1087     -0.0460    0.1610     0.0544     41.7%      1.2%       5.5%       0.1%      
+  (Reference thresholds: lower=0.1053, upper=0.1591)
+
+--------------------------------------------------------------------------------
+3. False Alarms and Rate Statistics per Mode
+--------------------------------------------------------------------------------
+Mode               Opens/h (mean/max)   Ready/h (mean/max)   Ready (Lim/Mod)  In-sample (L/U)   Held-out (L/U)   
+--------------------------------------------------------------------------------------------------------------
+model_plus_limits  13.970 / 15.452      0.110 / 0.185        0 / 92           1.0% / 0.1%       3.4% / 0.5%      
+limits_only        0.000 / 0.000        0.000 / 0.000        0 / 0            1.0% / 0.1%       0.0% / 0.0%      
+
+--------------------------------------------------------------------------------
+4. Acceptance Criteria Evaluation
+--------------------------------------------------------------------------------
+No pass criteria set (decision D11).
+
+Wrote CSV report: ../evaluation/out/detector/report.csv
+Wrote figure: ../evaluation/out/detector/detector_disk_temp_files.png
+Wrote figure: ../evaluation/out/detector/detector_disk_logs.png
+Wrote figure: ../evaluation/out/detector/detector_memory_leak.png
+Wrote figure: ../evaluation/out/detector/detector_service_down.png
+Wrote figure: ../evaluation/out/detector/detector_config_error.png
+```
+
+#### Detailed Empirical Analysis
+
+1. **Attributable Detections vs Misses**:
+   - `disk_temp_files`: **100% attributable detection** (5 of 5 seeds reach READY). Mean time to open: 70.0s; mean time to ready: 955.0s.
+   - `disk_logs`: **100% attributable detection** (5 of 5 seeds reach READY). Mean time to open: 30.0s; mean time to ready: 925.0s.
+   - `config_error`: **100% attributable detection** (5 of 5 seeds reach READY). Fast detection: open in 0.0s (immediate first tick breach); ready in 1035.0s mean.
+   - `memory_leak`: **20% attributable detection** (1 of 5 seeds reach READY, 4 of 5 missed). Injected leak rate is 0.25%/min. Over the 1000-sample (5000s ≈ 83.3 min) fault window, total added RAM is only ~20.8 percentage points (starting from ~48% to ~69%). This remains well below the 90% fixed limit, and the Isolation Forest only weakly separates this gradual univariate drift from normal background variation (only 3.9% of fault samples exceed the lower threshold).
+   - `service_down`: **0% detection** (0 of 5 seeds reach READY, all 5 missed). Injected synthetic signature suppresses CPU and network activity (multipliers 0.15 and 0.1). Isolation Forest anomaly scores focus on multi-dimensional deviations, but quiet workloads have low scores, and fixed upper limits (90%) are never breached when activity drops. As anticipated in `VM_FREE_TRACK.md` §12.1, detecting service termination via metric absence requires active process monitoring or app-level probes (deferred to V1).
+
+2. **Raw vs Attributable Detection Rates**:
+   - In this 5-seed run, **raw detection rate equals attributable detection rate for all 5 fault shapes** (1.000 vs 1.000, 0.200 vs 0.200, 0.000 vs 0.000).
+   - Reason: Across the paired control runs (identical random seeds with zero fault injected), no control run experienced a READY event inside the fault onset window `[1000, 2000)`. Thus, every READY observed during the fault window was genuinely induced by the injected anomaly rather than background noise coincidence.
+
+3. **Model vs Limit Detection Sources**:
+   - In `model_plus_limits`:
+     - `disk_temp_files`: **5 of 5 from MODEL** (0 from LIMIT). The Isolation Forest catches the abnormal disk growth rate and score elevation hundreds of samples before disk usage hits 90%.
+     - `disk_logs`: **5 of 5 from MODEL** (0 from LIMIT). Disk reaches only ~65% at window end; the model makes the catch entirely on trailing growth and multi-feature patterns.
+     - `memory_leak`: **1 of 1 detected episode from MODEL** (0 from LIMIT).
+     - `config_error`: **1 from MODEL, 4 from LIMIT**. The massive CPU addition (+45% on top of 25-35% baseline with bursts) rapidly triggers the 90.0% CPU fixed limit, demonstrating the safety backstop.
+   - In `limits_only`:
+     - `disk_temp_files`: 5 of 5 from LIMIT, but takes **3495.0s** to open and **3505.0s** to reach ready (vs 70.0s / 955.0s for the model).
+     - `config_error`: 5 of 5 from LIMIT (mean time to ready: 1035.0s).
+     - `disk_logs`, `memory_leak`, `service_down`: 0 of 5 detected.
+
+4. **Anomaly Score Saturation**:
+   - Comparing median and p95 scores in the fault window vs control run:
+     - `disk_temp_files`: Median jumps from -0.0580 to +0.0801; p95 jumps from 0.0507 to 0.1367. 15.1% of samples exceed the lower threshold (vs 0.8% in control); 3.3% exceed the upper threshold (vs 0.1% in control). Clear, robust saturation.
+     - `disk_logs`: Median jumps from -0.0400 to +0.0834; p95 jumps from 0.0606 to 0.1422. 17.5% exceed lower; 3.6% exceed upper. Clear saturation.
+     - `config_error`: Median jumps from -0.0460 to +0.1087; p95 jumps from 0.0544 to 0.1610. 41.7% exceed lower; 5.5% exceed upper. Heavily saturated.
+     - `memory_leak`: Median shifts slightly from -0.0292 to +0.0129; p95 reaches 0.0977 (below the 0.1053 lower threshold). Only 3.9% exceed lower (vs 1.9% in control) and 0.5% exceed upper. Insufficient score saturation within 1000 samples.
+     - `service_down`: Median is +0.0437 vs -0.0430; p95 is 0.0909 vs 0.0708. 2.3% exceed lower in both fault and control! 0.0% exceed upper. Zero score saturation.
+
+5. **In-Sample vs Held-Out False Alarm Gap**:
+   - In-sample shares: Lower = 1.0%, Upper = 0.1% (exact calibrated percentiles on 17,280 training samples).
+   - Held-out shares: Lower = 3.4% (3.4× calibration), Upper = 0.5% (5× calibration).
+   - *Why this gap occurs:* The synthetic normal load includes non-stationary burst mechanisms: an AR(1) autoregressive noise process with temporal clustering (`CPU_AR_PHI=0.9`), plus discrete random burst episodes (`CPU_BURST_PROB=0.004` and `NET_SPIKE_PROB=0.002`). Over a 168-hour (7-day, 120,960 samples) held-out stream, compound multi-feature burst combinations occur that were not sampled in the 24-hour training window. This empirical distribution drift inflates raw upper-tail excursions.
+
+6. **Limits-Only Mode Comparison**:
+   - `limits_only` catches only 2 of the 5 faults: `disk_temp_files` and `config_error`.
+   - Detection speed: For `disk_temp_files`, `model_plus_limits` detects the fault in **70.0s** (time to open), whereas `limits_only` takes **3495.0s** (~58 minutes) — the model catches the fault **50× faster**.
+   - `limits_only` completely fails to catch `disk_logs` and `memory_leak` because neither breaches the arbitrary 90% threshold during the 83-minute fault window.
+
+7. **Normal Operation False Alarm Rate (Human Acceptability)**:
+   - On the 168-hour held-out normal run:
+     - `Opens/h`: mean 13.970, max 15.452.
+     - `Ready/h`: mean **0.110**, max **0.185**.
+     - Across the 5 seeds (840 total simulated hours), 92 false READY events occurred (all MODEL, 0 LIMIT).
+     - Rate in human terms: **~1 false ready event every 9.1 hours** (~2.6 per day).
+     - *Is it acceptable?* For an autonomous agent that proposes reversible, non-destructive investigations, 2–3 idle reviews per day is operationally viable. However, for fully automated remediations without supervision, 0.11/h is high. The persistence window (3-of-5 with 5-sample clear hysteresis) filters out ~99.2% of raw `OPENED` bursts (which occur 14 times per hour). Adjusting `upper_percentile` to 99.95% or requiring 4-of-5 persistence at the T2 developer gate could further suppress false alarms.
+
+8. **Are These Numbers Final?**:
+   - **No.** The report header states: *"SYNTHETIC DATA. Not final. service_down and config_error signatures are placeholders until V1."*
+   - Real system noise profiles, actual OS memory cache behaviors, real disk logging patterns, and true multi-process interactions will be measured on the Debian VM during Objective 1 VM validation (Phase V1 and V2).
+
+#### Test Suite and Verification Status
+- **Pytest**: **733 passed, 8 deselected** in 190.40s.
+- **Opt-in Live Tests (`make test-live`)**: **8 passed, 733 deselected** in 34.40s (real psutil and SQLite on macOS).
+- **Architecture Contracts (`make arch`)**: **13 kept, 0 broken**.
+- **Coverage of New Modules**:
+  - `backend/src/mendro/detector/report.py`: **98%** (432 stmts, 7 miss)
+  - `backend/src/mendro/detector/report_figures.py`: **100%** (59 stmts, 0 miss)
+  - `backend/src/mendro/detector/report_output.py`: **98%** (170 stmts, 4 miss)
+  - `backend/src/mendro/detector/__main__.py`: **82%** (135 stmts, 24 miss on CLI error paths)
+  - Full codebase coverage: **98%** (2962 stmts, 65 miss).
+
+#### What Failed
+- Nothing. All 733 unit/integration tests, 8 live tests, strict mypy type checks, ruff linters, import-linter contracts, and the 5-seed report run passed cleanly.
+
+#### What Is Next
+- **Prompt D10**: Close-out, code and architecture standards audit, and developer sign-off at the T2 gate — **PARTS A–D COMPLETE; PART E AWAITING GATE INPUT**.
+
+---
+
+### Prompt D10 Summary: Mechanical Close-Out, Audits, Carried Forward, and Gate Status
+
+#### 1. T2 Unused-Code Review (Part A.1)
+All public symbols across `detector/`, `support/`, `collector/fanout.py`, and the storage additions were scanned for non-test callers.
+
+| Module | Symbol / Member | Non-test callers | Decision | Reasoning / Planned Consumer |
+|---|---|---|---|---|
+| `detector/service.py` | `DetectorStats` | None | **LEAVE** | Phase V6: API daemon health checks & Track F API service status endpoint (same as `CollectorStats` in T1 audit). |
+| `detector/service.py` | `DetectorService.stats` | None | **LEAVE** | Phase V6: API daemon health monitoring. |
+| `detector/service.py` | `DetectorService.check` | None | **LEAVE** | Phase V6 / tests: single synchronous retrain tick without running scheduler. |
+| `detector/service.py` | `DetectorService.start`, `stop`, `running` | None | **LEAVE** | Phase V6: Daemon startup/shutdown lifecycle orchestration in `main.py`. |
+| `detector/tracker.py` | `IncidentTracker.ready` | None | **LEAVE** | Phase T3: Planner trigger inspects readiness state. |
+| `detector/tracker.py` | `IncidentTracker.last_timestamp` | None | **LEAVE** | Phase T3: Tracker inspection for event reconciliation. |
+| `detector/retrain.py` | `select_training_samples` | `Retrainer.retrain` (internal) | **LEAVE** | Public pure function for offline training dataset curation and unit tests. |
+| `detector/model.py` | `sample_to_level` | None (tests only) | **FIX NOW** (D10 cleanup) | Deleted: duplicates `Detector.observe` level/source logic, creates wrong coupling from `model.py` to `limits.py` and `types.DetectionSource`. All test cases already covered by `test_detector.py` parametrized level/source table. |
+| `detector/report_output.py` | `build_csv_rows` | `write_csv` (internal) | **LEAVE** | Public serialization helper exported in `__all__` and unit-tested. |
+| `detector/fakes.py` | `FakeScorer`, `InMemoryTrainingSource`, `RecordingScoreSink` | Tests only | **LEAVE** | Test double module for consumer packages (T3 matcher, T4 runner, V6 pipeline tests). |
+| `detector/__main__.py` | `build_parser` | `main()` (internal) | **LEAVE** | Standard argparse factory exported for CLI testing. |
+| `detector/report.py` | `FaultMetrics`, `FaultSummary`, `ModeSummary`, `NormalMetrics`, `PrecomputedScorer`, `SeedRun`, `SeedSet`, `WindowScores`, `fault_metrics`, `in_sample_shares`, `normal_metrics`, `run_stream`, `seeds_for`, `window_scores` | `run_report()` (internal) | **LEAVE** | Internal pure computational subroutines of the report engine, exported in `__all__` and unit-tested. |
+| `collector/fanout.py` | `FanOutExporter.exporters` | None | **LEAVE** | Inspection property for pipeline diagnostics and composition tests. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.add_many` | None | **LEAVE** | Cataloged in T1 audit for Phase T2 synthetic ingestion and Phase V1 test application. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.latest` | None | **LEAVE** | Cataloged in T1 audit for Phase T2 detector online scoring window retrieval & V6 API. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.range` | None | **LEAVE** | Cataloged in T1 audit for Phase V6 API historical query endpoints. |
+| `storage/sample_repository.py` | `SqliteSampleRepository.write_detection` | `DetectionStep.export` | Used | Persistence of score and level per sample tick. |
+| `storage/schema.py` | `COL_DETECTION_LEVEL`, `LATEST_VERSION` | `sample_repository.py` | Used | Storage migration 2 constants and dynamic schema version derivation. |
+
+**FIX NOW Items**: 1. `model.py:sample_to_level` — deleted (duplicate of `Detector.observe`, wrong coupling).
+
+#### 2. Standards Audit of Prompts D6 to D9 (Part A.2)
+Audited against the ten core engineering standards:
+1. **DRY**:
+   - Score-to-level mapping exists strictly in `score_to_level` (`backend/src/mendro/detector/model.py:64`). `Detector.observe` delegates to `score_to_level`; the duplicate `sample_to_level` function and `ModelBundle.sample_to_level` method were deleted in D10 cleanup (see FIX NOW above).
+   - Shared test helpers are defined once: `feed` helper defined in `backend/tests/conftest.py` and reused across test suites.
+   - Repeated `math.isfinite` validation: **LEAVE** — Each check guards a specific domain/storage boundary asserting distinct invariants and producing asserted error messages (e.g. non-finite timestamp, non-finite score, non-finite thresholds).
+   - Duplicated lifecycle code between `CollectorService` and `DetectorService`: **LEAVE** — `StepGuard` handles the common catch-all and threshold logging logic. The remaining lifecycle fields (`_started`, `_stopped`, `_lock`) are trivial (5 lines) and extracting a base class would artificially couple collector to detector.
+2. **KISS / YAGNI**: Retained pure, simple implementations. The report engine, CLI, and figure generator use minimal abstractions without display servers or global state.
+3. **SOLID**:
+   - Single Responsibility: `report.py` (pure math), `report_output.py` (formatting/CSV), `report_figures.py` (matplotlib figures), `__main__.py` (CLI wiring).
+   - Open/Closed & Dependency Inversion: `Detector` accepts any `Scorer` conforming to protocol; `CollectorService` exports via `SampleExporter` protocol.
+4. **Separation of Concerns**: Data layer (`storage`), collection (`collector`), detection logic (`detector`), and presentation (`report_output`, `report_figures`) remain strictly separated.
+5. **Clean Architecture**: Dependencies flow strictly inward. Domain models (`models/core.py`, `detector/types.py`) depend on nothing external.
+6. **Low Coupling & High Cohesion**: `DetectorStep` bridges detection to storage via `ScoreSink` structural protocol without storage importing detector.
+7. **Security by Design**: Zero model serialization (no pickle, joblib, or shelve). Input validation at every boundary. SQLite parameters strictly bound.
+8. **Design Patterns**: Used only where justified: Composite (`FanOutExporter`), Strategy/Protocol (`Scorer`, `FlagProvider`, `SampleExporter`, `ScoreSink`), Step Guard (`StepGuard`).
+9. **Unit & Integration Tests**: Every new feature developed test-first (`tests/detector/test_report.py`, `test_report_output.py`, `test_report_figures.py`, `test_report_cli.py`, `test_live.py`).
+10. **Refactoring**: Exception boundaries tightened (e.g. using `importlib.metadata.PackageNotFoundError` and explicit config loading exception tuples).
+
+#### 3. Catch-All Inventory (Part A.3)
+Every `except Exception` in `backend/src`:
+1. `backend/src/mendro/support/guard.py:79`:
+   `except Exception as exc:` in `StepGuard.run`.
+   *Justification:* Documented catch-all for step failure isolation: scheduled background steps must never die on third-party adapter errors. `BaseException` (`KeyboardInterrupt`, `SystemExit`) propagates immediately.
+2. `backend/src/mendro/collector/fanout.py:62`:
+   `except Exception as exc:` in `FanOutExporter.export`.
+   *Justification:* Documented catch-all for consumer isolation: a broken exporter (such as network drop in OpenTelemetry or a database issue in DetectionStep) must not starve subsequent exporters. Combines errors into chained `ExportError`.
+3. `backend/src/mendro/collector/otel.py:119`:
+   `except Exception as exc:` in `OtelSampleExporter.export`.
+   *Justification:* Catch Exception ONLY at this adapter boundary to translate third-party OpenTelemetry errors once into domain `ExportError`.
+4. `backend/src/mendro/collector/otel.py:150`:
+   `except Exception as exc:` in `OtelSampleExporter.close`.
+   *Justification:* Catch Exception ONLY at this adapter boundary to translate third-party shutdown errors once into domain `ExportError`.
+5. `backend/src/mendro/collector/otel.py:164`:
+   `except Exception as exc:` in `OtelSampleExporter._shutdown_provider`.
+   *Justification:* Catch Exception ONLY at this adapter boundary to translate third-party shutdown errors once into domain `ExportError`.
+
+- **Bare `except:`**: **None**.
+- **`BaseException` catches**: **None**.
+- **Undocumented catch-alls**: **None**.
+
+#### 4. Architecture Review (Part A.4)
+Full `make arch` verification output:
+```text
+Analyzed 84 files, 265 dependencies.
+------------------------------------
+
+Verifier independence KEPT
+Planner independence from verifier KEPT
+Models independence KEPT
+Collector independence KEPT
+Storage independence KEPT
+Detector independence KEPT
+Support independence KEPT
+No model serialization KEPT
+Sklearn isolation KEPT (1 ignored import)
+APScheduler isolation KEPT (2 ignored imports)
+OpenTelemetry isolation KEPT (1 ignored import)
+Psutil isolation KEPT (2 ignored imports)
+Matplotlib isolation KEPT (1 ignored import)
+
+Contracts: 13 kept, 0 broken.
+```
+
+**External Package Isolation Map:**
+- `psutil`: isolated strictly to `mendro.collector.reader` and `mendro.collector.own_processes`.
+- `opentelemetry`: isolated strictly to `mendro.collector.otel`.
+- `sklearn`: isolated strictly to `mendro.detector.model`.
+- `apscheduler`: isolated strictly to `mendro.collector.service` and `mendro.detector.service`.
+- `matplotlib`: isolated strictly to `mendro.detector.report_figures`.
+- `pickle / joblib / shelve`: forbidden across the entire codebase (`No model serialization` contract, 0 imports).
+
+#### 5. Notes Carried Forward (Part D)
+The following operational requirements, API seams, and design questions are recorded under "T2 carried forward":
+- **V1**: Every fault script must give its fault a measurable metric signature and write a label file with fault type, onset, and end times. The `service_down` and `config_error` synthetic signatures are placeholders until V1 builds the real application workload.
+- **V2**: Collector re-verification on Linux, retraining on real workload, soak run with no fault (expect zero `READY_FOR_PLANNING`), 5 of 5 real faults flagged. Percentiles re-tuned only if the real false-alarm rate demands it. Objective 1 is complete only when V2 passes. V2 also needs a minimal runner (`python -m mendro.run`) and a fault-comparison tool (labels versus stored detections).
+- **V6 / Decision 0007**: The API needs score and level read methods on `SqliteSampleRepository`. The dashboard needs a cold-start state ("Mendro is learning this machine") because `Overview.thresholds` and `ScoredSample.anomaly_score` are non-nullable in frontend types. The frontend settings page threshold inputs (50% to 99%) map to the fixed limits (the hard floor), not to model percentiles. The agent entry point starts `DetectorService` before `CollectorService` and stops in reverse order.
+- **T3**: The planner trigger consumes `READY_FOR_PLANNING` events. Incident records, incident IDs (`INC-XXXX`), and explanations are assembled later (the tracker's `seq` is per run).
+- **T4**: A real `llm_running` provider and a combiner with `DetectorFlags` are needed. Per Decision D13, samples collected while LLM inference is running do not drive the incident tracker.
+- **Open design question for the developer (do NOT act on it)**: The D6c diagnostic and the D9 saturation table indicate that an Isolation Forest over five instantaneous features sees slow single-feature drift only weakly, so fixed limits do most of the work for disk ramps. Whether to introduce a trend/slope feature (which touches `features.py` and the feature contract) is an open design decision for the developer after observing real V2 VM data.
+- **Known limits to state in the report**:
+  - *Metric-blind faults*: Faults leaving no trace on CPU, RAM, disk, or network cannot be seen by metric anomaly detection.
+  - *Slow-fault contamination*: A fault ramping slower than the 300s exclusion margin can be partially learned as baseline normal.
+  - *Cold-start blindness*: Before ~83 minutes (1000 clean samples) exist, only fixed limits protect the machine.
+  - *State on restart*: Incident tracking state is in-memory and lost on restart; models are retrained from SQLite.
+  - *Synthetic vs Real*: Synthetic evaluation numbers do not predict real hardware performance.
+
+#### 6. T2 Threshold Gate Result (Part E)
+- **Status**: **COMPLETE — ALL CRITERIA PASSED** (Pending Developer Sign-off of Decision 0009).
+- Developer gate input applied:
+  - `lower_percentile`: 99.0
+  - `upper_percentile`: 99.9
+  - `persistence_m / persistence_n`: 3 / 5
+  - `criteria (applied to model-plus-limits mode, ATTRIBUTABLE detections; replay worst seed for false alarms)`:
+    - `min_detection_rate`: 1.0 (observed: 1.000 -> **PASS**)
+    - `required_faults`: disk_temp_files,disk_logs,config_error (all 1.000 -> **PASS**)
+    - `max_false_ready_per_hour`: 0.1 (observed replay worst seed: 0.089 -> **PASS**)
+    - `max_false_open_per_hour`: none (report only; observed replay worst seed: 12.893)
+  - `model adds nothing beyond fixed limits for some faults`: recorded as finding and continued (Decision 0009).
+  - `D13`: approved.
+  - `D1 to D13 plus D17 and D18`: approved as recorded.
+- Detailed report output, timings, and replay metrics recorded below under `### T2 threshold gate result (synthetic, Mac)`.
+
+#### 7. T2 Acceptance Checklist (docs/DETECTOR_DESIGN.md §14)
+- [x] 1. `make check` passes (lint, mypy strict including `detector/` and `support/`, arch with 13 contracts, all 741 tests, 98% coverage).
+- [x] 2. `make detector-report` runs on synthetic data and prints the evaluation table from real run.
+- [x] 3. **Developer approves the thresholds** (percentiles and the report pass criteria): Evaluated in Part E (exit code 0, all PASS). Decision 0009 drafted, pending developer sign-off.
+- [x] 4. Standards audit of the T2 code against section 2.1 is in `PROGRESS.md`, with every FIX NOW item fixed.
+- [x] 5. `PROGRESS.md` updated, work on `phase-T2-detector`, tagged `T2-done` only after the developer signs off.
+
+**T2 execution and threshold gate complete (exit code 0); Decision 0009 pending developer sign-off.**
+
+---
+
+### D10b diagnostic (synthetic, Mac)
+
+Read-only diagnostic run on macOS using throwaway script `evaluation/out/d10b_diagnostic.py` (gitignored, not committed). No production code, tests, settings, or generators were modified.
+
+#### 0. Policy Thresholds vs Report Printed Limits
+In `backend/src/mendro/config/policy.yaml`:
+```yaml
+thresholds:
+  disk_pct: 90
+  ram_pct: 90
+  cpu_pct: 90
+  disk_growth_pct_per_min: 2
+```
+- **Policy values**: `cpu_pct=90.0`, `ram_pct=90.0`, `disk_pct=90.0`, `disk_growth_pct_per_min=2.0`.
+- **D9/D10 report header printed**: `Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min`.
+- **Explanation**: In Prompt D9, `report_output.py:95` had hard-coded the literal string `"Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min"`, copied from the unit test fixture `_TEST_LIMITS` in `test_report_output.py`. While the runtime detector evaluation in `__main__.py` correctly passed `FixedLimits.from_thresholds(policy.thresholds)` (`disk_growth_pct_per_min=2.0`), `format_text` did not read from `report` and simply emitted the hard-coded string. (Now resolved in commit `5dde159` where `Report` carries `report.limits` and prints `growth 2.0%/min` dynamically).
+
+---
+
+#### 1. Drift versus Optimism (5 Report Seeds, 7 Simulated Days)
+Each held-out normal series (120,960 samples = 7 days at 5s) was scored in one batch against its baseline bundle (fitted on 17,280 samples of Day 0 normal data) and replayed through `Detector` (model mode).
+
+##### Share at or above LOWER (%)
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 1.215% | 1.215% | 1.273% | 1.892% | 1.389% | **1.397%** |
+| Day 1 | 3.501% | 3.368% | 2.905% | 6.464% | 4.091% | **4.066%** |
+| Day 2 | 3.495% | 6.019% | 2.789% | 4.549% | 4.225% | **4.215%** |
+| Day 3 | 3.374% | 3.970% | 2.269% | 3.669% | 4.207% | **3.498%** |
+| Day 4 | 3.252% | 4.109% | 2.431% | 3.958% | 2.639% | **3.278%** |
+| Day 5 | 5.446% | 3.513% | 2.789% | 4.016% | 4.346% | **4.022%** |
+| Day 6 | 3.814% | 3.154% | 3.247% | 3.461% | 2.778% | **3.291%** |
+
+##### Share at UPPER (%)
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 0.174% | 0.174% | 0.127% | 0.174% | 0.226% | **0.175%** |
+| Day 1 | 0.660% | 0.457% | 0.637% | 0.862% | 0.573% | **0.638%** |
+| Day 2 | 0.706% | 0.868% | 0.480% | 0.648% | 0.671% | **0.675%** |
+| Day 3 | 0.631% | 0.469% | 0.336% | 0.422% | 0.729% | **0.517%** |
+| Day 4 | 0.579% | 0.729% | 0.365% | 0.509% | 0.417% | **0.520%** |
+| Day 5 | 1.366% | 0.347% | 0.527% | 0.446% | 0.706% | **0.678%** |
+| Day 6 | 0.764% | 0.411% | 0.683% | 0.365% | 0.440% | **0.532%** |
+
+##### Incident OPENS
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 143 | 150 | 159 | 201 | 173 | **165.2** |
+| Day 1 | 378 | 319 | 286 | 542 | 421 | **389.2** |
+| Day 2 | 347 | 533 | 304 | 420 | 448 | **410.4** |
+| Day 3 | 353 | 351 | 246 | 372 | 446 | **353.6** |
+| Day 4 | 332 | 375 | 265 | 352 | 274 | **319.6** |
+| Day 5 | 474 | 323 | 300 | 370 | 386 | **370.6** |
+| Day 6 | 394 | 306 | 345 | 339 | 308 | **338.4** |
+
+##### READY Events
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 1 | 0 | 0 | 0 | 0 | **0.2** |
+| Day 1 | 2 | 1 | 5 | 9 | 1 | **3.6** |
+| Day 2 | 4 | 4 | 1 | 4 | 3 | **3.2** |
+| Day 3 | 4 | 2 | 0 | 0 | 1 | **1.4** |
+| Day 4 | 0 | 7 | 1 | 4 | 0 | **2.4** |
+| Day 5 | 16 | 1 | 0 | 3 | 6 | **5.2** |
+| Day 6 | 4 | 0 | 4 | 2 | 2 | **2.4** |
+
+---
+
+#### 2. Retrain-Aware Replay (Seeds 0 and 1, 7 Days, margin=300s)
+Replayed through `Detector` emulating the running agent:
+- Cold start (limits only) for hour 0 and hour 1.
+- Retraining attempted every `retrain_interval_s = 3600.0` (720 samples) from the last `train_window_s = 86400.0` (up to 17,280 samples) using `select_training_samples(window, margin_s=300.0)`.
+- `Sample.during_incident` set to `detector.incident_open` before observation.
+- Between retrains, scored the next 720 samples in one batch and replayed sequentially.
+
+##### Daily Performance
+| Replay Run | Day | Opens | READYs | Flagged Share (%) |
+|---|---|---:|---:|---:|
+| Seed 0 (margin=300s) | Day 0 | 667 | 15 | 50.32% |
+| Seed 0 (margin=300s) | Day 1 | 663 | 8 | 67.27% |
+| Seed 0 (margin=300s) | Day 2 | 646 | 18 | 65.19% |
+| Seed 0 (margin=300s) | Day 3 | 647 | 12 | 65.93% |
+| Seed 0 (margin=300s) | Day 4 | 708 | 17 | 60.27% |
+| Seed 0 (margin=300s) | Day 5 | 699 | 22 | 64.68% |
+| Seed 0 (margin=300s) | Day 6 | 695 | 18 | 67.98% |
+| Seed 1 (margin=300s) | Day 0 | 393 | 48 | 66.73% |
+| Seed 1 (margin=300s) | Day 1 | 340 | 43 | 83.26% |
+| Seed 1 (margin=300s) | Day 2 | 423 | 80 | 81.23% |
+| Seed 1 (margin=300s) | Day 3 | 465 | 88 | 78.28% |
+| Seed 1 (margin=300s) | Day 4 | 579 | 69 | 70.69% |
+| Seed 1 (margin=300s) | Day 5 | 382 | 72 | 82.74% |
+| Seed 1 (margin=300s) | Day 6 | 416 | 62 | 82.85% |
+
+##### Retrain Milestones (Seed 0, margin=300s)
+| Hour | Window Size | Kept Samples | Result None? | Lower Thresh | Upper Thresh |
+|---:|---:|---:|:---:|---:|---:|
+| 0 | 0 | 0 | True | None (cold start) | None (cold start) |
+| 1 | 720 | 720 | True | None (cold start) | None (cold start) |
+| 2 | 1440 | 1440 | False | 0.1189 | 0.1692 |
+| 3 | 2160 | 1807 | False | 0.1169 | 0.1715 |
+| 4 | 2880 | 1841 | False | 0.1213 | 0.1603 |
+| 5 | 3600 | 2027 | False | 0.1135 | 0.1662 |
+| 24 | 17280 | 2222 | False | 0.1173 | 0.1634 |
+| 48 | 17280 | 149 | True | 0.1090 | 0.1707 |
+| 72 | 17280 | 441 | True | 0.1090 | 0.1707 |
+| 96 | 17280 | 176 | True | 0.1090 | 0.1707 |
+| 120 | 17280 | 235 | True | 0.1090 | 0.1707 |
+| 144 | 17280 | 192 | True | 0.1090 | 0.1707 |
+| 167 | 17280 | 124 | True | 0.1090 | 0.1707 |
+
+*(In Seed 0, 144 of 168 hourly retrain attempts returned `None` due to clean sample starvation; retraining effectively froze at Hour 33).*
+
+##### Retrain Milestones (Seed 1, margin=300s)
+| Hour | Window Size | Kept Samples | Result None? | Lower Thresh | Upper Thresh |
+|---:|---:|---:|:---:|---:|---:|
+| 0 | 0 | 0 | True | None (cold start) | None (cold start) |
+| 1 | 720 | 720 | True | None (cold start) | None (cold start) |
+| 2 | 1440 | 1440 | False | 0.1145 | 0.1439 |
+| 3 | 2160 | 1522 | False | 0.1196 | 0.1498 |
+| 4 | 2880 | 1545 | False | 0.1112 | 0.1427 |
+| 5 | 3600 | 1567 | False | 0.1117 | 0.1481 |
+| 24 | 17280 | 1630 | False | 0.1003 | 0.1322 |
+| 48 | 17280 | 102 | True | 0.1003 | 0.1322 |
+| 72 | 17280 | 21 | True | 0.1003 | 0.1322 |
+| 96 | 17280 | 14 | True | 0.1003 | 0.1322 |
+| 120 | 17280 | 69 | True | 0.1003 | 0.1322 |
+| 144 | 17280 | 81 | True | 0.1003 | 0.1322 |
+| 167 | 17280 | 4 | True | 0.1003 | 0.1322 |
+
+*(In Seed 1, 145 of 168 attempts returned `None`; retraining froze at Hour 28).*
+
+---
+
+#### 3. Sensitivity to Exclusion Margin (Seed 0: margin=0s vs 60s vs 300s)
+
+##### Daily Performance Comparison
+| Replay Run | Day | Opens | READYs | Flagged Share (%) |
+|---|---|---:|---:|---:|
+| Seed 0 (margin=0s) | Day 0 | 333 | 3 | 13.90% |
+| Seed 0 (margin=0s) | Day 1 | 440 | 3 | 16.98% |
+| Seed 0 (margin=0s) | Day 2 | 394 | 0 | 14.97% |
+| Seed 0 (margin=0s) | Day 3 | 369 | 3 | 13.09% |
+| Seed 0 (margin=0s) | Day 4 | 361 | 0 | 13.45% |
+| Seed 0 (margin=0s) | Day 5 | 393 | 5 | 15.45% |
+| Seed 0 (margin=0s) | Day 6 | 431 | 1 | 16.19% |
+| Seed 0 (margin=60s) | Day 0 | 483 | 13 | 44.80% |
+| Seed 0 (margin=60s) | Day 1 | 455 | 120 | 86.21% |
+| Seed 0 (margin=60s) | Day 2 | 422 | 149 | 88.80% |
+| Seed 0 (margin=60s) | Day 3 | 427 | 141 | 87.85% |
+| Seed 0 (margin=60s) | Day 4 | 587 | 167 | 82.51% |
+| Seed 0 (margin=60s) | Day 5 | 293 | 82 | 90.45% |
+| Seed 0 (margin=60s) | Day 6 | 301 | 94 | 90.67% |
+| Seed 0 (margin=300s) | Day 0 | 667 | 15 | 50.32% |
+| Seed 0 (margin=300s) | Day 1 | 663 | 8 | 67.27% |
+| Seed 0 (margin=300s) | Day 2 | 646 | 18 | 65.19% |
+| Seed 0 (margin=300s) | Day 3 | 647 | 12 | 65.93% |
+| Seed 0 (margin=300s) | Day 4 | 708 | 17 | 60.27% |
+| Seed 0 (margin=300s) | Day 5 | 699 | 22 | 64.68% |
+| Seed 0 (margin=300s) | Day 6 | 695 | 18 | 67.98% |
+
+##### Starvation & Drift Across Margins
+- **margin=0s**:
+  - Attempts with result=None: **2** (only Hour 0 and Hour 1 before 1000 samples exist).
+  - Kept samples range (Hours 2..167): **1,440 to 15,361** (no starvation).
+  - Lower threshold range: 0.0847 to 0.1189 ($\Delta = 0.0342$).
+  - Upper threshold range: 0.1401 to 0.1703 ($\Delta = 0.0301$).
+  - Total READY events over 7 days: **15** (mean 2.1/day). Flagged share: **13%–17%**.
+- **margin=60s**:
+  - Attempts with result=None: **135 of 168** (starvation sets in from Day 1).
+  - Kept samples range: 114 to 6,394 (starved down to ~100–300 samples after Day 1).
+  - Total READY events over 7 days: **866** (chattering feedback loop). Flagged share: **82%–91%**.
+- **margin=300s**:
+  - Attempts with result=None: **144 of 168** (starvation from Hour 33 onward).
+  - Kept samples range: 97 to 2,222 (starved down to ~100–400 samples after Day 1).
+  - Total READY events over 7 days: **110** (mean 15.7/day). Flagged share: **50%–68%**.
+
+---
+
+#### 4. Diagnostic Conclusions
+
+1. **Does selection starve the Retrainer?**
+   **YES, severely under `margin=300s` and `margin=60s`.**
+   In normal data, natural noise bursts trigger periodic false opens (~300–600 opens/day). With `margin=300s`, every open causes `select_training_samples` to discard both the incident run and an additional 300 seconds (60 samples) before the run. With hundreds of opens per day, the pre-incident exclusion margins alone attempt to subtract $600 \times 60 = 36,000$ samples from a 17,280-sample rolling window. Consequently, kept clean samples plummet to 4–400 samples, well below `min_train_samples = 1000`. In Seed 0, 144 of 168 retrains failed with `None`; in Seed 1, 145 failed.
+   Under `margin=0s`, selection **does not starve**: 166 of 168 retrains succeed, consistently retaining 12,000–15,361 clean samples.
+
+2. **Do thresholds drift across retrains?**
+   - Under `margin=300s`: Thresholds **freeze** after the first day because retraining is starved. In Seed 0, thresholds remained frozen from Hour 33 to Hour 167 (lower=0.1090, upper=0.1707).
+   - Under `margin=0s`: Thresholds **adapt smoothly** to baseline disk drift ($+0.005\%$/min), drifting from lower=0.0847 / upper=0.1401 on Day 0 to lower=0.1189 / upper=0.1703 by Day 6 ($\Delta \approx +0.034$).
+
+3. **Is the retrain-aware false-alarm rate higher or lower than the static report's?**
+   - Under `margin=300s`: The retrain-aware false-alarm rate is **MUCH HIGHER** than the static report's.
+     - Static report (trained on clean 17,280 baseline): Mean 354 opens/day, 2.6 READY/day, normal samples unflagged.
+     - Retrain-aware (`m=300s`): ~670 opens/day, 16 READY/day (Seed 0) and ~415 opens/day, 69 READY/day (Seed 1), with **50%–83% of normal operation flagged as `during_incident`**!
+     The root cause is a toxic feedback loop: an early retrain on a small 1,440-sample window sets slightly noisy thresholds; frequent false opens keep `during_incident` active; the 300s margin starves all subsequent retrains, permanently locking the detector into the starved model.
+   - Under `margin=0s`: The retrain-aware false-alarm rate for READY events is **LOWER** than the static report's (**0–5 READY/day, mean 2.1/day** vs 2.6/day in the static report), because continuous retraining successfully tracks normal disk drift without starvation.
+
+4. **Runtime Note**:
+   The full diagnostic (Part 1 across 5 seeds, Part 2 across Seeds 0 and 1, and Part 3 across 2 sensitivity margins) executed in **~75 seconds wall-clock time**, well within the 20-minute budget.
+
+---
+
+### D10c report (synthetic, Mac, not final)
+
+Design changes approved by the developer for this prompt:
+1. `during_incident` now means "confirmed incident" (`incident_confirmed` = tracker's `ready` state, True from `READY_FOR_PLANNING` until `CLEARED`).
+2. `exclusion_margin_s` default changed from 300.0 to 1800.0 (written approval).
+3. Starvation visibility: new `DetectorStats.starved` counter, `ThresholdAlert` for one-warning-per-run with recovery INFO.
+4. Retrain-aware replay engine in `report_replay.py`, integrated into report CLI (`--replay-seeds N`, default 2).
+
+#### Full printed report (`make detector-report`, 5 seeds, replay 2 seeds)
+
+Wall-clock time: **2:00.80 total** (119.28s user, 1.40s system, 99% cpu).
+
+```
+MENDRO DETECTION EVALUATION REPORT
+================================================================================
+SYNTHETIC DATA. Not final. service_down and config_error signatures are placeholders until V1.
+
+Configuration Summary:
+  Seeds: 5 (base_seed=1234)
+  Training: 17280 samples (24.0 h at 5.0s interval)
+  Held-out Normal: 120960 samples (168.0 h at 5.0s interval)
+  Fault Episodes: 3000 samples (onset: 1000, duration: 1000)
+  Threshold Percentiles: lower=99.0%, upper=99.9%
+  Persistence Window: 3-of-5 (clear: 5)
+  Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 2.0%/min
+  Mean thresholds: lower=0.1053, upper=0.1591
+  Versions: numpy=2.5.4, scikit-learn=1.9.1
+
+--------------------------------------------------------------------------------
+1. Detections per Fault and Mode
+--------------------------------------------------------------------------------
+Fault             Mode               Attrib.  Raw      Sources (M/L/None)   Time to Open       Time to Ready
+-------------------------------------------------------------------------------------------------------------------
+disk_temp_files   model_plus_limits  1.000    1.000    5 / 0 / 0            55.0s/70.0s/140.0s 315.0s/955.0s/2120.0s
+disk_temp_files   limits_only        1.000    1.000    0 / 5 / 0            3495.0s/3495.0s/3495.0s 3505.0s/3505.0s/3505.0s
+disk_logs         model_plus_limits  1.000    1.000    5 / 0 / 0            15.0s/30.0s/110.0s 690.0s/925.0s/2500.0s
+disk_logs         limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a
+memory_leak       model_plus_limits  0.200    0.200    1 / 0 / 4            65.0s/515.0s/1700.0s 2590.0s/2590.0s/2590.0s
+memory_leak       limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a
+service_down      model_plus_limits  0.000    0.000    0 / 0 / 5            0.0s/20.0s/1850.0s n/a
+service_down      limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a
+config_error      model_plus_limits  1.000    1.000    1 / 4 / 0            0.0s/0.0s/5.0s     55.0s/1035.0s/2580.0s
+config_error      limits_only        1.000    1.000    0 / 5 / 0            45.0s/1025.0s/4600.0s 55.0s/1035.0s/4610.0s
+
+--------------------------------------------------------------------------------
+2. Anomaly Score Saturation per Fault (Model Mode)
+--------------------------------------------------------------------------------
+Fault             Fault Med  Ctrl Med   Fault p95  Ctrl p95   F > Lower  C > Lower  F > Upper  C > Upper
+-------------------------------------------------------------------------------------------------
+disk_temp_files   0.0801     -0.0580    0.1367     0.0507     15.1%      0.8%       3.3%       0.1%
+disk_logs         0.0834     -0.0400    0.1422     0.0606     17.5%      1.8%       3.6%       0.0%
+memory_leak       0.0129     -0.0292    0.0977     0.0571     3.9%       1.9%       0.5%       0.1%
+service_down      0.0437     -0.0430    0.0909     0.0708     2.3%       2.3%       0.0%       0.3%
+config_error      0.1087     -0.0460    0.1610     0.0544     41.7%      1.2%       5.5%       0.1%
+  (Reference thresholds: lower=0.1053, upper=0.1591)
+
+--------------------------------------------------------------------------------
+3. False Alarms and Rate Statistics per Mode
+--------------------------------------------------------------------------------
+Mode               Opens/h (mean/max)   Ready/h (mean/max)   Ready (Lim/Mod)  In-sample (L/U)   Held-out (L/U)
+--------------------------------------------------------------------------------------------------------------
+model_plus_limits  13.970 / 15.452      0.110 / 0.185        0 / 92           1.0% / 0.1%       3.4% / 0.5%
+limits_only        0.000 / 0.000        0.000 / 0.000        0 / 0            1.0% / 0.1%       0.0% / 0.0%
+
+--------------------------------------------------------------------------------
+4. Acceptance Criteria Evaluation
+--------------------------------------------------------------------------------
+No pass criteria set (decision D11).
+
+--------------------------------------------------------------------------------
+5. Retrain-aware Replay (2 seeds, margin=1800.0s)
+--------------------------------------------------------------------------------
+Seed   Retrains (OK/Starv)    Opens/h (tot)    Ready/h (tot)    Flagged (%)   Final Thresh (L/U)
+-------------------------------------------------------------------------------------------------
+0      166 / 0                12.458 (2093)    0.065 (11)       0.1%          0.1063 / 0.1525
+1      166 / 0                12.833 (2156)    0.089 (15)       0.1%          0.1015 / 0.1501
+-------------------------------------------------------------------------------------------------
+Worst:                        12.833           0.089
+Mean:                         12.646           0.077
+
+Wrote CSV report: ../evaluation/out/detector/report.csv
+```
+
+#### Plain reading
+
+1. **Starvation eliminated.** Both replay seeds completed 166 of 166 attempted retrains successfully, 0 starved. In D10b (margin=300s, `during_incident` = incident open), 144–145 of 168 retrains returned None, starving the model after Hour 28–33.
+2. **Flagged share collapsed.** Only 0.1% of normal samples are flagged `during_incident` (down from 50–83% in D10b). This is because `incident_confirmed` (True only from READY until CLEARED) covers far fewer samples than `incident_open` (True from every noise OPEN).
+3. **False READY rate under live retraining is lower than the static report.** Replay worst seed: 0.089/h (15 events in 7 days ≈ 2.1/day). Static report: 0.110/h (mean across 5 seeds ≈ 2.6/day). The replay mean is 0.077/h.
+4. **Thresholds remain stable across retrains.** Final thresholds: Seed 0 (0.1063 / 0.1525), Seed 1 (0.1015 / 0.1501), tracking the static report's mean (0.1053 / 0.1591) with normal variance.
+5. **Fault detection unchanged.** The static report sections 1–4 are identical to the D10a report (before D10c changes) because static evaluation trains on clean baseline data and does not use `during_incident`.
+6. **Report wall-clock time: 2:00.80** (the replay adds ~20s to the previous ~100s baseline).
+
+#### D10c verification
+
+- `make check`: **PASSED** — Ruff clean, Ruff format clean, Mypy strict clean (42 source files), Mypy all clean (104 source files), 13 architecture contracts kept, **741 tests passed** (98% coverage).
+- `make test-live`: **PASSED** (8 tests).
+- Coverage: `model.py` 100%, `detector.py` 100%, `report_replay.py` 100%, `service.py` 100%, `guard.py` 100%.
+
+---
+
+### T2 threshold gate result (synthetic, Mac)
+
+- **Command**:
+  ```bash
+  python -m mendro.detector \
+    --replay-seeds 5 \
+    --min-detection-rate 1.0 \
+    --required-faults disk_temp_files,disk_logs,config_error \
+    --max-false-ready-per-hour 0.1
+  ```
+- **Exit code**: `0` (ALL CRITERIA PASSED)
+- **Wall-clock time**: `274.42 real 270.32 user 3.84 sys` (4m 34.42s)
+- **Generated files**:
+  - `evaluation/out/detector/report.csv`
+  - `evaluation/out/detector/detector_disk_temp_files.png`
+  - `evaluation/out/detector/detector_disk_logs.png`
+  - `evaluation/out/detector/detector_memory_leak.png`
+  - `evaluation/out/detector/detector_service_down.png`
+  - `evaluation/out/detector/detector_config_error.png`
+
+#### Entire Printed Report
+
+```
+Running synthetic detection evaluation (5 seeds, 120960 normal samples, 17280 train samples)...
+================================================================================
+MENDRO DETECTION EVALUATION REPORT
+================================================================================
+SYNTHETIC DATA. Not final. service_down and config_error signatures are placeholders until V1.
+
+Configuration Summary:
+  Seeds: 5 (base_seed=1234)
+  Training: 17280 samples (24.0 h at 5.0s interval)
+  Held-out Normal: 120960 samples (168.0 h at 5.0s interval)
+  Fault Episodes: 3000 samples (onset: 1000, duration: 1000)
+  Threshold Percentiles: lower=99.0%, upper=99.9%
+  Persistence Window: 3-of-5 (clear: 5)
+  Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 2.0%/min
+  Mean thresholds: lower=0.1053, upper=0.1591
+  Versions: numpy=2.5.4, scikit-learn=1.9.1
+
+--------------------------------------------------------------------------------
+1. Detections per Fault and Mode
+--------------------------------------------------------------------------------
+Fault             Mode               Attrib.  Raw      Sources (M/L/None)   Time to Open       Time to Ready     
+-------------------------------------------------------------------------------------------------------------------
+disk_temp_files   model_plus_limits  1.000    1.000    5 / 0 / 0            55.0s/70.0s/140.0s 315.0s/955.0s/2120.0s
+disk_temp_files   limits_only        1.000    1.000    0 / 5 / 0            3495.0s/3495.0s/3495.0s 3505.0s/3505.0s/3505.0s
+disk_logs         model_plus_limits  1.000    1.000    5 / 0 / 0            15.0s/30.0s/110.0s 690.0s/925.0s/2500.0s
+disk_logs         limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+memory_leak       model_plus_limits  0.200    0.200    1 / 0 / 4            65.0s/515.0s/1700.0s 2590.0s/2590.0s/2590.0s
+memory_leak       limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+service_down      model_plus_limits  0.000    0.000    0 / 0 / 5            0.0s/20.0s/1850.0s n/a               
+service_down      limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+config_error      model_plus_limits  1.000    1.000    1 / 4 / 0            0.0s/0.0s/5.0s     55.0s/1035.0s/2580.0s
+config_error      limits_only        1.000    1.000    0 / 5 / 0            45.0s/1025.0s/4600.0s 55.0s/1035.0s/4610.0s
+
+--------------------------------------------------------------------------------
+2. Anomaly Score Saturation per Fault (Model Mode)
+--------------------------------------------------------------------------------
+Fault             Fault Med  Ctrl Med   Fault p95  Ctrl p95   F > Lower  C > Lower  F > Upper  C > Upper 
+-------------------------------------------------------------------------------------------------
+disk_temp_files   0.0801     -0.0580    0.1367     0.0507     15.1%      0.8%       3.3%       0.1%      
+disk_logs         0.0834     -0.0400    0.1422     0.0606     17.5%      1.8%       3.6%       0.0%      
+memory_leak       0.0129     -0.0292    0.0977     0.0571     3.9%       1.9%       0.5%       0.1%      
+service_down      0.0437     -0.0430    0.0909     0.0708     2.3%       2.3%       0.0%       0.3%      
+config_error      0.1087     -0.0460    0.1610     0.0544     41.7%      1.2%       5.5%       0.1%      
+  (Reference thresholds: lower=0.1053, upper=0.1591)
+
+--------------------------------------------------------------------------------
+3. False Alarms and Rate Statistics per Mode
+--------------------------------------------------------------------------------
+Mode               Opens/h (mean/max)   Ready/h (mean/max)   Ready (Lim/Mod)  In-sample (L/U)   Held-out (L/U)   
+--------------------------------------------------------------------------------------------------------------
+model_plus_limits  13.970 / 15.452      0.110 / 0.185        0 / 92           1.0% / 0.1%       3.4% / 0.5%      
+limits_only        0.000 / 0.000        0.000 / 0.000        0 / 0            1.0% / 0.1%       0.0% / 0.0%      
+
+--------------------------------------------------------------------------------
+4. Acceptance Criteria Evaluation
+--------------------------------------------------------------------------------
+  min_detection_rate: PASS (observed: 1.000, limit: 1.000)
+  max_false_ready_per_hour: PASS (observed: 0.089, limit: 0.100) (evaluated against replay)
+
+--------------------------------------------------------------------------------
+5. Retrain-aware Replay (5 seeds, margin=1800.0s)
+--------------------------------------------------------------------------------
+Seed   Retrains (OK/Starv)    Opens/h (tot)    Ready/h (tot)    Flagged (%)   Final Thresh (L/U)    
+-------------------------------------------------------------------------------------------------
+0      166 / 0                12.458 (2093)    0.065 (11)       0.1%          0.1063 / 0.1525       
+1      166 / 0                12.833 (2156)    0.089 (15)       0.1%          0.1015 / 0.1501       
+2      166 / 0                12.893 (2166)    0.071 (12)       0.1%          0.1034 / 0.1528       
+3      166 / 0                12.679 (2130)    0.042 (7)        0.1%          0.1022 / 0.1575       
+4      166 / 0                12.506 (2101)    0.048 (8)        0.1%          0.1001 / 0.1585       
+-------------------------------------------------------------------------------------------------
+Worst:                        12.893           0.089           
+Mean:                         12.674           0.063           
+
+Wrote CSV report: ../evaluation/out/detector/report.csv
+Wrote figure: ../evaluation/out/detector/detector_disk_temp_files.png
+Wrote figure: ../evaluation/out/detector/detector_disk_logs.png
+Wrote figure: ../evaluation/out/detector/detector_memory_leak.png
+Wrote figure: ../evaluation/out/detector/detector_service_down.png
+Wrote figure: ../evaluation/out/detector/detector_config_error.png
+```
+
+#### Plain Reading and Gate Status
+
+1. **Every criterion passed**:
+   - `min_detection_rate`: observed `1.000` $\ge$ `1.000` (**PASS**). Required faults (`disk_temp_files`, `disk_logs`, `config_error`) all achieved 1.000 attributable detection rate in `model_plus_limits` mode.
+   - `max_false_ready_per_hour`: observed `0.089` $\le$ `0.100` (**PASS**). Evaluated against the 5-seed retrain-aware replay (worst seed was Seed 1 at 0.089/h; 5-seed mean was 0.063/h).
+   - `max_false_open_per_hour`: none specified (`report only`). Observed worst seed: `12.893` opens/h (mean `12.674` opens/h).
+2. **Model vs Limits attribution**:
+   - `disk_temp_files`: 5 / 0 / 0 (100% Model attribution).
+   - `disk_logs`: 5 / 0 / 0 (100% Model attribution).
+   - `config_error`: 1 / 4 / 0 (20% Model, 80% Limit attribution).
+   - `memory_leak`: 1 / 0 / 4 (20% Model attribution).
+   - `service_down`: 0 / 0 / 5 (invisible to instantaneous metric features).
+   - Recorded finding: The model adds nothing beyond fixed limits for `config_error` (handled mostly by limit floor), `memory_leak` is weakly detected, and `service_down` is invisible. Signatures for `service_down` and `config_error` are placeholders until Phase V1.
+3. **Decisions recorded**:
+   - Decision 0009 (`docs/decisions/0009-detector-thresholds.md`) written with parameters, criteria, observed values, attributions, and honest limitations, marked **Pending Developer Sign-off**.
+   - D13 (`llm_running` samples do not drive tracker) confirmed approved.
+   - D1 to D13 plus D17 and D18 confirmed approved as recorded.
+
+---
+
+### Prompt D1 Summary: Plan, Gate, and Starting State
+
+#### What Was Done
+1. **Gate Verification & Branch Creation**:
+   - Confirmed `T1-done` tag is present and pushed (`git tag -l "*T1*" -> T1-done`).
+   - Verified T1 collector changes are cleanly merged into `main` (commit `b1b8bdd`).
+   - Created short-lived branch `phase-T2-detector` from `main`.
+2. **Detector Design Document**:
+   - Applied developer-approved amendments to `docs/DETECTOR_DESIGN.md`:
+     - Section 6.2: Stated that `Retrainer` calls `training_window(since, exclude_flagged=False)`, while `exclude_flagged=True` remains available for other callers.
+     - Section 9: Documented that `select_training_samples(samples, margin_s)` is the single place in memory that excludes both flagged samples and unflagged samples within `exclusion_margin_s` before an incident run (because SQL exclusion strips incident onset markers).
+     - Section 13: Updated the margin selection unit test specification to test both exclusions in one function.
+   - Committed `docs/DETECTOR_DESIGN.md` alone as `docs: add detector design` (commit `27801d8`).
+3. **Evaluation Output Directory Ignore**:
+   - Added `evaluation/out/` to `.gitignore` in a dedicated commit (commit `ea656fa`).
+4. **Decision Record 0008**:
+   - Drafted `docs/decisions/0008-detector-design.md` detailing decisions D1 through D12 and recording the 5 approved conflict resolutions.
+5. **Carried-Forward Note Correction**:
+   - Updated the carried-forward note in `PROGRESS.md`: corrected the statement regarding `anomaly_score` ownership, noting that `anomaly_score` already exists in migration 1, and migration 2 adds `detection_level INTEGER`.
+
+---
+
+### T2 Starting State (Commands Actually Run)
+
+1. **`make check` Verification Suite**:
+   - *Command:* `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`
+   - *Ruff Lint & Format:* `All checks passed!` across `backend` (57 files formatted).
+   - *Mypy Strict Typecheck:* `Success: no issues found in 20 source files` (`models`, `verifier`, `collector`, `storage`).
+   - *Mypy Backend Typecheck:* `Success: no issues found in 57 source files`.
+   - *Import-Linter Contracts (`make arch`):* Analyzed 58 files, 118 dependencies. **7 kept, 0 broken**:
+     1. `Verifier independence KEPT`
+     2. `Planner independence from verifier KEPT`
+     3. `Models independence KEPT`
+     4. `Collector independence KEPT`
+     5. `Storage independence KEPT`
+     6. `OpenTelemetry isolation KEPT` (1 ignored import)
+     7. `Psutil isolation KEPT` (2 ignored imports)
+   - *Pytest Test Suite:* **317 passed, 7 deselected in 2.75s**. Overall line coverage **98%** (`src/mendro/collector/` at 99–100%).
+
+2. **Exact `Sample` Model Fields (`backend/src/mendro/models/core.py`)**:
+   ```python
+   class Sample(BaseModel):
+       model_config = ConfigDict(frozen=True)
+
+       timestamp: float
+       cpu_pct: float
+       ram_pct: float
+       disk_pct: float
+       disk_growth_pct_per_min: float
+       net_kbps: float
+       during_incident: bool
+       llm_running: bool
+   ```
+
+3. **Exact `CollectorSettings` Fields (`backend/src/mendro/config/settings.py`)**:
+   ```python
+   class CollectorSettings(BaseModel):
+       model_config = ConfigDict(frozen=True)
+
+       interval_s: float = Field(default=5.0)
+       growth_window_s: float = Field(default=60.0)
+       disk_path: str = Field(default="/")
+       db_path: str = Field(default=".local/mendro.db")
+       retention_days: int = Field(default=14)
+       prune_interval_s: float = Field(default=3600.0)
+       own_process_names: tuple[str, ...] = Field(default=())
+       otel_enabled: bool = Field(default=True)
+   ```
+
+4. **Existing Policy Thresholds & Loader**:
+   - *`backend/src/mendro/config/policy.yaml`*:
+     ```yaml
+     thresholds:
+       disk_pct: 90
+       ram_pct: 90
+       cpu_pct: 90
+       disk_growth_pct_per_min: 2
+     ```
+   - *`backend/src/mendro/models/core.py`*: `Policy.thresholds` typed as `dict[str, float]`.
+   - *`backend/src/mendro/config/loader.py`*: `load_policy()` extracts `raw_data.get("thresholds", {})` and casts to `{str(k): float(v)}`.
+
+5. **Current Storage Migrations (`backend/src/mendro/storage/schema.py`)**:
+   - `PRAGMA user_version`: 1.
+   - `TABLE_METRIC_SAMPLE` (`metric_sample`) columns from `_migration_v1`:
+     - `id`: INTEGER PRIMARY KEY AUTOINCREMENT
+     - `ts`: REAL NOT NULL
+     - `cpu_pct`: REAL NOT NULL
+     - `ram_pct`: REAL NOT NULL
+     - `disk_pct`: REAL NOT NULL
+     - `disk_growth_pct_per_min`: REAL NOT NULL
+     - `net_kbps`: REAL NOT NULL
+     - `during_incident`: INTEGER NOT NULL CHECK (during_incident IN (0,1))
+     - `llm_running`: INTEGER NOT NULL CHECK (llm_running IN (0,1))
+     - `anomaly_score`: REAL (nullable)
+     - Index: `CREATE INDEX idx_metric_sample_ts ON metric_sample(ts);`
+   - *Fact confirmed:* `anomaly_score` already exists in migration 1; migration 2 adds `detection_level INTEGER`.
+
+6. **Dependencies & Environment (`backend/requirements.txt` vs `pip freeze`)**:
+   - All 5 required detector libraries are pinned in `backend/requirements.txt` and match installed virtual environment versions exactly:
+     - `APScheduler==3.11.3`
+     - `matplotlib==3.11.2`
+     - `numpy==2.5.4`
+     - `pandas==3.1.1`
+     - `scikit-learn==1.9.1`
+   - *Exact install commands needed:* **NONE** (Decision D12).
+
+7. **Composition Root Wiring (`backend/src/mendro/main.py`)**:
+   - `build_collector_service(settings, stack, clock, flags)` manages resources via `ExitStack`:
+     - Validates settings and logs `settings.config_warnings()`.
+     - Initializes `OwnProcessSet(own_process_names=settings.own_process_names)`.
+     - Initializes `PsutilReader(disk_path=settings.disk_path, own=own_processes)`.
+     - Builds `Collector.from_settings(settings, reader, clock, flags)`.
+     - Opens and registers `SqliteSampleRepository(settings.db_path)` in `stack`.
+     - If `settings.otel_enabled`, registers `OtelSampleExporter()` in `stack`.
+     - Instantiates and returns `CollectorService(collector, store=repo, clock, settings, exporter=exporter, pruner=repo)`.
+
+8. **Git Ignore Configuration (`.gitignore`)**:
+   - `.local/` (line 26)
+   - `*.db` (line 27)
+   - `evaluation/out/` (line 35, committed in `ea656fa`)
+
+---
+
+### Five Approved Conflict Resolutions
+
+1. **Lead-In Margin Exclusion in `select_training_samples`**:
+   - *Conflict:* SQL filtering (`WHERE during_incident = 0`) in `SqliteSampleRepository.training_window` drops flagged rows in SQL, destroying the timestamp markers needed to identify when incident runs began and calculate the 300s pre-incident exclusion window.
+   - *Approved Resolution:* The `Retrainer` calls `training_window(since, exclude_flagged=False)`. A pure function `select_training_samples(samples, margin_s)` performs the single in-memory exclusion of (a) flagged samples (`during_incident=1` or `llm_running=1`) and (b) unflagged samples falling within `exclusion_margin_s` prior to any incident onset.
+2. **Collector Service Exporter Fan-Out**:
+   - *Conflict:* `CollectorService` expects a single `SampleExporter` instance, but telemetry and detection both need sample streams.
+   - *Approved Resolution:* Implement `FanOutExporter` in `backend/src/mendro/collector/fanout.py` implementing `SampleExporter`. It sequentially invokes child exporters (`OtelSampleExporter`, `DetectionStep`), isolates errors, and aggregates failures into a combined `ExportError`.
+3. **Evaluation Output Directory**:
+   - *Conflict:* `evaluation/out/` did not exist on disk and was missing from `.gitignore`.
+   - *Approved Resolution:* Added `evaluation/out/` to `.gitignore` in a dedicated commit.
+4. **Internal Detection Types**:
+   - *Conflict:* `Detection` and `DetectionLevel` enums did not exist in the codebase.
+   - *Approved Resolution:* Define `DetectionLevel`, `DetectionMode`, `DetectionSource`, `EventType`, `IncidentEvent`, and `Detection` in `backend/src/mendro/detector/types.py` as detector-internal types, preserving `models/` independence.
+5. **Frontend Cold-Start Type Seam**:
+   - *Conflict:* Frontend `ScoredSample.anomaly_score: number` and `Overview.thresholds: { lower, upper }` in `frontend/src/lib/types.ts` are non-nullable. In cold start, the detector emits `score = None` and has no fitted thresholds.
+   - *Approved Resolution:* Documented as a known API seam to be addressed in Decision 0007 (API reconciliation). The frontend code is not touched in T2.
+
+---
+
+### Section 15 Decisions Table (D1 – D12)
+
+| # | Decision | Recommended | Approved by developer |
+|---|---|---|---|
+| D1 | Threshold percentiles | 99.0 and 99.9, calibrated on training scores, checked on held-out run | approved (2026-11-21) |
+| D2 | Fixed limits stay as a hard floor after cold start | Yes (`level = max(model, limit)`) | approved (2026-11-21) |
+| D3 | Close rule | 5 consecutive normal samples | approved (2026-11-21) |
+| D4 | Gap rule | Gap over 30 s resets persistence and clear counters, keeps incident | approved (2026-11-21) |
+| D5 | Training exclusion margin before incident runs | 300 s lead-in margin excluded in memory | approved (2026-11-21) |
+| D6 | Cold start length and retraining | 1000 samples minimum, 24 h rolling window, check every 300 s, max model age 3600 s | approved (2026-11-21) |
+| D7 | Cold start output | `score = None`, level from fixed limits only | approved (2026-11-21) |
+| D8 | Storage and wiring | `FanOutExporter` plus `DetectionStep`, migration 2 adds `detection_level`, `write_detection` | approved (2026-11-21) |
+| D9 | Model persistence | None. No pickle. Retrain from SQLite upon restart | approved (2026-11-21) |
+| D10 | Flags | `DetectorFlags` supplies `during_incident`. `llm_running` stays `False` until T4 | approved (2026-11-21) |
+| D11 | Report pass criteria | Developer sets them after seeing real output of `make detector-report` | approved (2026-11-21; criteria set at T2 gate) |
+| D12 | New dependencies | None. numpy, scikit-learn, pandas, matplotlib, APScheduler already pinned and installed | approved (2026-11-21) |
+
+*Note: The T2 plan (D2 to D10) and decisions D1 to D12 were approved by the developer on 2026-11-21. D11 (report pass criteria) and the final percentiles remain to be confirmed at the T2 gate.*
+
+---
+
+### Phase T2 Detailed Implementation Plan (Prompts D1 – D10)
+
+#### Prompt D1: Plan and Gate (This Prompt)
+- **Files Created/Changed:** `docs/DETECTOR_DESIGN.md`, `.gitignore`, `docs/decisions/0008-detector-design.md`, `PROGRESS.md`.
+- **Tests Written:** None (planning only).
+- **Commands Run:** `git tag --list`, `git branch --show-current`, `git status`, `git checkout -b phase-T2-detector`, `make check`, `pip freeze`.
+
+#### Prompt D2: Contracts, Settings, Features, Limits, and Arch
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/types.py` (`DetectionLevel`, `DetectionMode`, `DetectionSource`, `EventType`, `IncidentEvent`, `Detection`).
+  - `backend/src/mendro/detector/ports.py` (`TrainingSource`, `ScoreSink`).
+  - `backend/src/mendro/detector/features.py` (`FEATURE_NAMES`, `to_features(sample)`, `to_matrix(samples)`).
+  - `backend/src/mendro/detector/limits.py` (`FixedLimits` from `policy.thresholds`, `breached(sample)`).
+  - `backend/src/mendro/config/settings.py` (`DetectorSettings`).
+  - `backend/pyproject.toml` (import-linter contracts: Detector independence, Sklearn isolation, APScheduler isolation, No model serialization).
+  - `Makefile` (`typecheck` includes `backend/src/mendro/detector`).
+- **Tests to Write:**
+  - `backend/tests/detector/test_types.py` (immutability, ordering of `DetectionLevel`: UPPER > LOWER > NORMAL).
+  - `backend/tests/detector/test_features.py` (exact 5 feature values extracted, order preserved, non-finite guard raises ValueError, 2D matrix stacking).
+  - `backend/tests/detector/test_limits.py` (fixed limit breaches on 4 metrics: cpu, ram, disk, growth; boundary equality checks; normal samples pass).
+  - `backend/tests/config/test_detector_settings.py` (defaults, bounds validation: percentiles, persistence m <= n, gap > interval, min_train_samples >= 100).
+  - `backend/tests/test_arch.py` (test detector independence and isolation contracts).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D3: Synthetic Data Generator
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/synthetic.py` (`FaultLabel`, `SyntheticDataset`, `generate_synthetic_stream(seed, duration_s, interval_s, fault_shape)`).
+  - Normal load generator (CPU 15–35%, RAM 40–55% drift, disk slow linear climb, network log-normal bursts).
+  - Five fault shapes: `disk_temp_files` (fast ramp), `disk_logs` (slower ramp), `memory_leak` (monotonic RAM climb), `service_down` (service metrics drop), `config_error` (abnormal CPU/disk surge).
+- **Tests to Write:**
+  - `backend/tests/detector/test_synthetic.py` (determinism given seed, normal load bounds, fault shape ramps, onset/end labels, zero NaNs/infs, positive net_kbps, clamped percentages [0, 100]).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D4: Model and Thresholds
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/thresholds.py` (`calculate_thresholds(scores, lower_pct, upper_pct)` with strict `upper > lower` check).
+  - `backend/src/mendro/detector/model.py` (`ModelBundle` frozen model holding forest, lower, upper, trained_at, n_samples; `fit_bundle(samples, settings)`; `score_sample(bundle, sample)`; `sample_to_level(bundle, sample, limits)`).
+- **Tests to Write:**
+  - `backend/tests/detector/test_thresholds.py` (percentile calculations, strictly greater-than check, invalid percentile bounds rejected).
+  - `backend/tests/detector/test_model.py` (IsolationForest training, deterministic scoring for same seed, fault samples scored higher than normal median, rejection of constant features or too few samples, bundle immutability, thread-safe bundle reference swap).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D5: Persistence Window and Incident Tracker
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/persistence.py` (`PersistenceWindow(m=3, n=5)` sliding window).
+  - `backend/src/mendro/detector/tracker.py` (`IncidentTracker` tracking `IDLE` / `OPEN`, sequence counters, emitting `OPENED`, `READY_FOR_PLANNING`, `CLEARED`, gap resets).
+- **Tests to Write:**
+  - `backend/tests/detector/test_persistence.py` (unit tests: 3 of 5 rule, fewer than 5 samples window handling, reset).
+  - `backend/tests/detector/test_tracker.py` (unit tests: open transition, ready emitted at most once, 5 normal samples clear hysteresis, seq increment on reopen, gap > 30s counter reset preserving incident state).
+  - Property tests with Hypothesis (`derandomize=True`, `deadline=None`):
+    - `READY_FOR_PLANNING` emitted at most once per incident and never without prior `OPENED`.
+    - `CLEARED` only emitted after at least `clear_samples` consecutive `NORMAL` samples.
+    - Persistence never triggers ready with fewer than `m` upper samples.
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D6: Detector and DetectorFlags
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/detector.py` (`Detector(bundle, limits, tracker, settings)` implementing `observe(sample) -> Detection`, cold start mode when bundle is None, hard floor enforcement `level = max(model, limit)`, gap handling).
+  - `backend/src/mendro/detector/flags.py` (`DetectorFlags(tracker)` satisfying `FlagProvider` structurally).
+- **Tests to Write:**
+  - `backend/tests/detector/test_detector.py` (cold start returns `score=None` and `mode=COLD_START`, fixed limits hard floor, tie-breaking `LIMIT` over `MODEL`, bundle atomic swap, end-to-end sample observation to Detection output).
+  - `backend/tests/detector/test_flags.py` (`during_incident()` reflects tracker state, `llm_running()` returns `False`).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D7: Retraining (Selection, Retrainer, DetectorService)
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/retrain.py` (`select_training_samples(samples, margin_s)` pure function excluding flagged samples and lead-in margin; `Retrainer(source, settings)`).
+  - `backend/src/mendro/detector/service.py` (`DetectorService` using APScheduler background job `detector-retrain`, single-use start/stop, graceful error isolation with documented catch-all).
+- **Tests to Write:**
+  - `backend/tests/detector/test_retrain.py` (pure selection drops during_incident/llm_running samples, drops unflagged samples within margin_s before incident start, preserves unrelated samples; property test asserting selection never returns a flagged sample; Retrainer returns None on insufficient data without raising; successful retrain produces valid bundle).
+  - `backend/tests/detector/test_service.py` (recording scheduler verifies job configuration `max_instances=1`, `coalesce=True`; leaves cold start when data is ready; retains old bundle on retrain failure; counts failures; idempotent stop; real scheduler test bounded by `threading.Event`).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D8: Storage Migration 2, FanOutExporter, DetectionStep, main.py
+- **Files to Create/Change:**
+  - `backend/src/mendro/storage/schema.py` (`_migration_v2` adding `detection_level INTEGER` to `metric_sample`).
+  - `backend/src/mendro/storage/sample_repository.py` (`write_detection(timestamp, score, level)`).
+  - `backend/src/mendro/collector/fanout.py` (`FanOutExporter(*exporters)` implementing `SampleExporter`, aggregated `ExportError`).
+  - `backend/src/mendro/detector/step.py` (`DetectionStep(detector, sink)` implementing `SampleExporter`).
+  - `backend/src/mendro/main.py` (`build_detector_service(...)` factory, wiring `FanOutExporter` and `DetectorFlags`).
+- **Tests to Write:**
+  - `backend/tests/storage/test_schema_v2.py` (migration 2 applies cleanly to v1 database, PRAGMA user_version becomes 2, detection_level nullable column added).
+  - `backend/tests/storage/test_sample_repository_detection.py` (`write_detection` updates correct row by timestamp, missing timestamp raises StorageError).
+  - `backend/tests/collector/test_fanout.py` (each child called independently, raises one ExportError if any child fails, does not starve other exporters).
+  - `backend/tests/detector/test_step.py` (`DetectionStep.export` calls `Detector.observe` and `ScoreSink.write_detection`).
+  - `backend/tests/test_main.py` (composition root integration test with fakes wiring collector, fanout exporter, detector step, and flags).
+- **Commands to Run:** `make lint`, `make typecheck`, `make arch`, `make test`, `make check`.
+
+#### Prompt D9: Detector Report and Live Smoke Test
+- **Files to Create/Change:**
+  - `backend/src/mendro/detector/report.py` (`run_detector_report(seeds, out_dir)`, command-line entry point).
+  - `Makefile` (`detector-report` target runs `python -m mendro.detector.report`).
+- **Tests to Write:**
+  - `backend/tests/detector/test_report.py` (runs synthetic simulation across 5 seeds, verifies output table generation, CSV generation `evaluation/out/detector_report.csv`, and figure generation per fault shape).
+  - Live opt-in test (`backend/tests/detector/test_live_detector.py` marked `@pytest.mark.live` with real collector + `DetectorFlags` on macOS).
+- **Commands to Run:** `make detector-report`, `make test-live`, `make check`.
+
+#### Prompt D10: Standards Audit, Review, Gate, and Sign-off
+- **Files to Create/Change:**
+  - `PROGRESS.md` (standards audit against the 10 engineering standards, unused code review, design "as built" record, report results table, threshold gate sign-off request).
+- **Tests to Write:**
+  - Final full suite verification, zero skipped tests, strict coverage check (>= 90% on `detector/`).
+- **Commands to Run:** `make check`.
 
 ---
 
@@ -554,7 +2113,7 @@ The following constraints, design details, and operational notes are carried for
 - **T2 (Detector)**:
   - Must tolerate timestamp gaps (caused by failed collection ticks or suspended machines) when assembling scoring windows.
   - Must read training samples via `SqliteSampleRepository.training_window(since, exclude_flagged=True)`, not raw queries.
-  - Owns the `anomaly_score` column and must define its own migration 2 for indexing or score population.
+  - The `anomaly_score` column already exists from migration 1; migration 2 adds `detection_level`.
 - **V2 (Live Collection on Linux VM)**:
   - Re-verify CPU, RAM, disk, and network readings against Linux OS tools (`top`, `free -m`, `df -h`).
   - Verify that the 2 GB loopback sandbox mount operates cleanly as `disk_path`.
@@ -568,9 +2127,9 @@ The following constraints, design details, and operational notes are carried for
 ---
 
 ### Phase T1 Completion & Sign-Off Status
-- **Status**: **Phase T1 complete, awaiting developer sign-off**.
+- **Status**: **Phase T1 COMPLETE & SIGNED OFF** — merged to `main`, tagged `T1-done`.
 - **Done-When Criteria**: All 4 acceptance items from `docs/COLLECTOR_DESIGN.md` Section 14 verified and ticked.
-- **Branch**: `phase-T1-collector` (ready for merge to `main` upon approval).
+- **Tag**: `T1-done`.
 
 ### T1 Starting State
 

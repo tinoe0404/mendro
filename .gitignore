@@ -30,3 +30,7 @@ htmlcov/
 node_modules/
 frontend/out/
 frontend/.next/
+
+# Evaluation output
+evaluation/out/
+

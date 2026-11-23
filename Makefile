@@ -6,21 +6,22 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test test-live eval-mutations detector-report collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
+.PHONY: help setup lint typecheck arch test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
 
 help:
 	@echo "Available targets:"
-	@echo "  setup            - Create virtual environment and install dependencies"
-	@echo "  lint             - Run ruff linter and format check"
-	@echo "  typecheck        - Run mypy type checking"
-	@echo "  arch             - Run import-linter architectural contract checks"
-	@echo "  test             - Run pytest test suite with coverage"
-	@echo "  test-live        - Run live integration tests (requires real psutil)"
-	@echo "  collector-smoke  - Run collector smoke test CLI"
-	@echo "  eval-mutations   - Run mutation evaluation suite"
-	@echo "  detector-report  - Run synthetic detector report"
-	@echo "  dashboard-build  - Build Next.js dashboard"
-	@echo "  check            - Run lint, typecheck, arch, and test"
+	@echo "  setup                 - Create virtual environment and install dependencies"
+	@echo "  lint                  - Run ruff linter and format check"
+	@echo "  typecheck             - Run mypy type checking"
+	@echo "  arch                  - Run import-linter architectural contract checks"
+	@echo "  test                  - Run pytest test suite with coverage"
+	@echo "  test-live             - Run live integration tests (requires real psutil)"
+	@echo "  collector-smoke       - Run collector smoke test CLI"
+	@echo "  eval-mutations        - Run mutation evaluation suite"
+	@echo "  detector-report       - Run synthetic detector report (5 seeds)"
+	@echo "  detector-report-quick - Run quick synthetic detector report (2 seeds, no figures)"
+	@echo "  dashboard-build       - Build Next.js dashboard"
+	@echo "  check                 - Run lint, typecheck, arch, and test"
 
 setup:
 	python3.12 -m venv $(VENV)
@@ -32,7 +33,7 @@ lint:
 	$(RUFF) format --check backend
 
 typecheck:
-	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier backend/src/mendro/collector backend/src/mendro/storage
+	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier backend/src/mendro/collector backend/src/mendro/storage backend/src/mendro/detector
 	$(MYPY) --config-file backend/pyproject.toml backend/src backend/tests
 
 arch:
@@ -49,7 +50,10 @@ eval-mutations:
 	@exit 0
 
 detector-report:
-	cd backend && ../$(PYTHON) -m mendro.detector.report
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector
+
+detector-report-quick:
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector --seeds 2 --train-samples 3000 --normal-samples 20000 --no-figures
 
 collector-smoke:
 	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.collector --count 10 --interval 2

@@ -1,1 +1,1 @@
-"""Detector module."""
+"""Mendro metric anomaly detector package."""

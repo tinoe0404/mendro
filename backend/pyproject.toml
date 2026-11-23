@@ -52,6 +52,7 @@ module = [
     "mendro.verifier.*",
     "mendro.collector.*",
     "mendro.storage.*",
+    "mendro.detector.*",
 ]
 strict = true
 
@@ -119,6 +120,7 @@ forbidden_modules = [
     "mendro.executor",
     "mendro.storage",
     "mendro.evidence",
+    "mendro.detector",
 ]
 
 [[tool.importlinter.contracts]]
@@ -136,6 +138,73 @@ forbidden_modules = [
     "mendro.executor",
     "mendro.evidence",
     "mendro.config",
+    "mendro.detector",
+]
+
+[[tool.importlinter.contracts]]
+name = "Detector independence"
+type = "forbidden"
+source_modules = ["mendro.detector"]
+forbidden_modules = [
+    "mendro.collector",
+    "mendro.storage",
+    "mendro.verifier",
+    "mendro.planners",
+    "mendro.matcher",
+    "mendro.explain",
+    "mendro.api",
+    "mendro.notify",
+    "mendro.executor",
+    "mendro.evidence",
+]
+
+[[tool.importlinter.contracts]]
+name = "Support independence"
+type = "forbidden"
+source_modules = ["mendro.support"]
+forbidden_modules = [
+    "mendro.collector",
+    "mendro.config",
+    "mendro.detector",
+    "mendro.evidence",
+    "mendro.executor",
+    "mendro.explain",
+    "mendro.matcher",
+    "mendro.models",
+    "mendro.notify",
+    "mendro.planners",
+    "mendro.storage",
+    "mendro.verifier",
+    "mendro.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "No model serialization"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = [
+    "pickle",
+    "joblib",
+    "shelve",
+]
+
+[[tool.importlinter.contracts]]
+name = "Sklearn isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["sklearn"]
+ignore_imports = [
+    "mendro.detector.model -> sklearn",
+]
+
+[[tool.importlinter.contracts]]
+name = "APScheduler isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["apscheduler"]
+ignore_imports = [
+    "mendro.collector.service -> apscheduler",
+    "mendro.detector.service -> apscheduler",
 ]
 
 [[tool.importlinter.contracts]]
@@ -155,5 +224,14 @@ forbidden_modules = ["psutil"]
 ignore_imports = [
     "mendro.collector.own_processes -> psutil",
     "mendro.collector.reader -> psutil",
+]
+
+[[tool.importlinter.contracts]]
+name = "Matplotlib isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["matplotlib"]
+ignore_imports = [
+    "mendro.detector.report_figures -> matplotlib",
 ]
 

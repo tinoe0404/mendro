@@ -14,6 +14,7 @@ from mendro.models.core import Sample
 from mendro.storage.schema import (
     COL_ANOMALY_SCORE,
     COL_CPU_PCT,
+    COL_DETECTION_LEVEL,
     COL_DISK_GROWTH_PCT_PER_MIN,
     COL_DISK_PCT,
     COL_DURING_INCIDENT,
@@ -42,6 +43,12 @@ _INSERT_SQL: str = (
     f"{COL_DISK_GROWTH_PCT_PER_MIN}, {COL_NET_KBPS}, "
     f"{COL_DURING_INCIDENT}, {COL_LLM_RUNNING}, {COL_ANOMALY_SCORE}"
     ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+
+_UPDATE_DETECTION_SQL: str = (
+    f"UPDATE {TABLE_METRIC_SAMPLE} SET "
+    f"{COL_ANOMALY_SCORE} = ?, {COL_DETECTION_LEVEL} = ? "
+    f"WHERE {COL_TS} = ?"
 )
 
 _COUNT_SQL: str = f"SELECT COUNT(*) FROM {TABLE_METRIC_SAMPLE}"
@@ -352,3 +359,34 @@ class SqliteSampleRepository:
                     return cursor.rowcount
             except sqlite3.Error as exc:
                 raise StorageError(f"Failed to prune samples: {exc}") from exc
+
+    def write_detection(self, timestamp: float, score: float | None, level: int) -> None:
+        """Persist anomaly score and detection level for a sample by timestamp.
+
+        Args:
+            timestamp: POSIX timestamp matching the metric sample row.
+            score: Continuous anomaly score, or None during cold start.
+            level: Evaluated detection level (0=NORMAL, 1=LOWER, 2=UPPER).
+
+        Raises:
+            ValueError: If timestamp or score is non-finite, or level not in 0..2.
+            StorageError: If repository is closed or no row matches timestamp.
+        """
+        if not math.isfinite(timestamp):
+            raise ValueError("timestamp must be finite")
+        if score is not None and not math.isfinite(score):
+            raise ValueError("score must be finite or None")
+        if isinstance(level, bool) or not isinstance(level, int) or level not in (0, 1, 2):
+            raise ValueError(f"level must be in 0..2, got {level!r}")
+
+        with self._lock:
+            self._assert_open()
+            try:
+                with self._conn:
+                    cur = self._conn.execute(_UPDATE_DETECTION_SQL, (score, level, timestamp))
+                    if cur.rowcount == 0:
+                        raise StorageError("no sample at that timestamp")
+            except sqlite3.Error as exc:
+                raise StorageError(
+                    f"Failed to write detection for timestamp {timestamp}: {exc}"
+                ) from exc

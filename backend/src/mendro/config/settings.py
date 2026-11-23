@@ -71,6 +71,7 @@ class Settings:
         self.env: str = os.getenv("MENDRO_ENV", "development")
         self.sandbox_root: str | None = os.getenv("MENDRO_SANDBOX_ROOT", None)
         self.collector: CollectorSettings = CollectorSettings()
+        self.detector: DetectorSettings = DetectorSettings()
 
     def is_sandbox_configured(self) -> bool:
         return bool(self.sandbox_root and self.sandbox_root.strip())
@@ -82,6 +83,87 @@ class Settings:
                 "Destructive actions refuse to run on un-sandboxed systems."
             )
             raise RuntimeError(msg)
+
+
+class DetectorSettings(BaseModel):
+    """Configuration settings for the anomaly detector.
+
+    Defaults defined here are the single source of truth for detector model,
+    threshold, window, and retraining parameters across the application.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    n_estimators: int = Field(default=200)
+    seed: int = Field(default=42)
+    lower_percentile: float = Field(default=99.0)
+    upper_percentile: float = Field(default=99.9)
+    persistence_m: int = Field(default=3)
+    persistence_n: int = Field(default=5)
+    clear_samples: int = Field(default=5)
+    max_gap_s: float = Field(default=30.0)
+    min_train_samples: int = Field(default=1000)
+    train_window_s: float = Field(default=86400.0)
+    exclusion_margin_s: float = Field(default=1800.0)
+    retrain_check_interval_s: float = Field(default=300.0)
+    retrain_interval_s: float = Field(default=3600.0)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "DetectorSettings":
+        """Validate detector setting bounds and inter-field relationships."""
+        if self.n_estimators < 1:
+            raise ValueError("n_estimators must be at least 1")
+        if self.lower_percentile <= 0:
+            raise ValueError("lower_percentile must be greater than 0")
+        if self.lower_percentile >= self.upper_percentile:
+            raise ValueError("lower_percentile must be strictly less than upper_percentile")
+        if self.upper_percentile >= 100:
+            raise ValueError("upper_percentile must be less than 100")
+        if self.persistence_m < 1:
+            raise ValueError("persistence_m must be at least 1")
+        if self.persistence_m > self.persistence_n:
+            raise ValueError("persistence_m must be less than or equal to persistence_n")
+        if self.clear_samples < 1:
+            raise ValueError("clear_samples must be at least 1")
+        if self.max_gap_s <= 0:
+            raise ValueError("max_gap_s must be greater than 0")
+        if self.min_train_samples < 100:
+            raise ValueError("min_train_samples must be at least 100")
+        if self.train_window_s <= 0:
+            raise ValueError("train_window_s must be greater than 0")
+        if self.exclusion_margin_s < 0:
+            raise ValueError("exclusion_margin_s must be non-negative")
+        if self.retrain_check_interval_s <= 0:
+            raise ValueError("retrain_check_interval_s must be greater than 0")
+        if self.retrain_check_interval_s > self.retrain_interval_s:
+            raise ValueError(
+                "retrain_check_interval_s must be less than or equal to retrain_interval_s"
+            )
+        return self
+
+    def config_warnings(self, sample_interval_s: float) -> list[str]:
+        """Check for operational misconfigurations and return warnings.
+
+        Args:
+            sample_interval_s: The collection interval in seconds.
+
+        Returns:
+            list[str]: Warning messages, if any. Empty list if configuration is clean.
+        """
+        warnings: list[str] = []
+        if self.max_gap_s <= sample_interval_s:
+            warnings.append(
+                f"max_gap_s ({self.max_gap_s}s) is shorter than or equal to "
+                f"sample_interval_s ({sample_interval_s}s); counters will reset on every sample"
+            )
+        needed_window = self.min_train_samples * sample_interval_s
+        if self.train_window_s < needed_window:
+            warnings.append(
+                f"train_window_s ({self.train_window_s}s) is too short to hold "
+                f"min_train_samples ({self.min_train_samples}) at sample interval "
+                f"{sample_interval_s}s ({needed_window}s needed)"
+            )
+        return warnings
 
 
 settings = Settings()
