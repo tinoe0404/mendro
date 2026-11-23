@@ -22,6 +22,7 @@ COL_NET_KBPS: str = "net_kbps"
 COL_DURING_INCIDENT: str = "during_incident"
 COL_LLM_RUNNING: str = "llm_running"
 COL_ANOMALY_SCORE: str = "anomaly_score"
+COL_DETECTION_LEVEL: str = "detection_level"
 IDX_METRIC_SAMPLE_TS: str = "idx_metric_sample_ts"
 
 
@@ -48,8 +49,24 @@ def _migration_v1(conn: sqlite3.Connection) -> None:
     conn.execute(create_index_sql)
 
 
+def _migration_v2(conn: sqlite3.Connection) -> None:
+    """Migration 2: adds nullable detection_level column with CHECK constraint."""
+    alter_table_sql = f"""
+    ALTER TABLE {TABLE_METRIC_SAMPLE}
+    ADD COLUMN {COL_DETECTION_LEVEL} INTEGER
+    CHECK ({COL_DETECTION_LEVEL} IN (0, 1, 2));
+    """
+    conn.execute(alter_table_sql)
+
+
 # Ordered tuple of migrations (1-indexed: index 0 is migration 1)
-MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (_migration_v1,)
+MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
+    _migration_v1,
+    _migration_v2,
+)
+
+# Latest supported schema version derived from migrations tuple
+LATEST_VERSION: int = len(MIGRATIONS)
 
 
 def migrate(conn: sqlite3.Connection) -> int:
@@ -71,18 +88,17 @@ def migrate(conn: sqlite3.Connection) -> int:
     except sqlite3.Error as exc:
         raise StorageError(f"Failed to query database user_version: {exc}") from exc
 
-    latest_version: int = len(MIGRATIONS)
-    if current_version > latest_version:
+    if current_version > LATEST_VERSION:
         msg = (
             f"database is newer than this software: database version {current_version} "
-            f"> software version {latest_version}"
+            f"> software version {LATEST_VERSION}"
         )
         raise StorageError(msg)
 
-    if current_version == latest_version:
+    if current_version == LATEST_VERSION:
         return current_version
 
-    for ver in range(current_version + 1, latest_version + 1):
+    for ver in range(current_version + 1, LATEST_VERSION + 1):
         migration_fn = MIGRATIONS[ver - 1]
         try:
             with conn:
@@ -92,4 +108,4 @@ def migrate(conn: sqlite3.Connection) -> int:
             msg = f"Failed to apply database migration to version {ver}: {exc}"
             raise StorageError(msg) from exc
 
-    return latest_version
+    return LATEST_VERSION

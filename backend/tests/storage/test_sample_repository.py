@@ -14,9 +14,12 @@ from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 
 from mendro.collector.fakes import make_sample
-from mendro.collector.ports import SampleStore
+from mendro.collector.ports import SamplePruner, SampleStore
+from mendro.detector.ports import ScoreSink, TrainingSource
+from mendro.detector.types import DetectionLevel
 from mendro.models.core import Sample
 from mendro.storage.sample_repository import SqliteSampleRepository, StorageError
+from mendro.storage.schema import LATEST_VERSION
 
 # ---------------------------------------------------------------------------
 # Protocol & Basic Round-Trip Tests
@@ -27,6 +30,9 @@ class TestProtocolAndRoundTrip:
     def test_implements_sample_store_protocol(self) -> None:
         repo = SqliteSampleRepository(":memory:")
         assert isinstance(repo, SampleStore)
+        assert isinstance(repo, SamplePruner)
+        assert isinstance(repo, TrainingSource)
+        assert isinstance(repo, ScoreSink)
         repo.close()
 
     def test_single_sample_round_trip(self) -> None:
@@ -284,9 +290,9 @@ class TestPersistenceAndWAL:
         assert repo2.count() == 1
         assert repo2.latest(1)[0].timestamp == 100.0
 
-        # Migration version is 1
+        # Migration version is LATEST_VERSION
         ver = repo2._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert ver == 1
+        assert ver == LATEST_VERSION
         repo2.close()
 
 
@@ -475,6 +481,192 @@ class TestBoundaryValidationAndErrors:
         repo._conn = FailingConn()  # type: ignore[assignment]
         with pytest.raises(StorageError, match="Error closing database connection"):
             repo.close()
+
+
+# ---------------------------------------------------------------------------
+# Write Detection Tests
+# ---------------------------------------------------------------------------
+
+
+class TestWriteDetection:
+    def test_write_detection_updates_matching_row(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "test_write.db"
+        repo = SqliteSampleRepository(db_file)
+        sample = make_sample(timestamp=100.0)
+        repo.add(sample)
+
+        repo.write_detection(timestamp=100.0, score=0.42, level=1)
+        repo.close()
+
+        conn = sqlite3.connect(db_file)
+        row = conn.execute(
+            "SELECT anomaly_score, detection_level FROM metric_sample WHERE ts = 100.0"
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] == pytest.approx(0.42)
+        assert row[1] == 1
+
+    def test_write_detection_none_score_stored_as_null(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "test_null_score.db"
+        repo = SqliteSampleRepository(db_file)
+        sample = make_sample(timestamp=100.0)
+        repo.add(sample)
+
+        repo.write_detection(timestamp=100.0, score=None, level=0)
+        repo.close()
+
+        conn = sqlite3.connect(db_file)
+        row = conn.execute(
+            "SELECT anomaly_score, detection_level FROM metric_sample WHERE ts = 100.0"
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] is None
+        assert row[1] == 0
+
+    def test_write_detection_updates_all_rows_sharing_timestamp(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "test_shared_ts.db"
+        repo = SqliteSampleRepository(db_file)
+        repo.add(make_sample(timestamp=100.0, cpu_pct=10.0))
+        repo.add(make_sample(timestamp=100.0, cpu_pct=20.0))
+
+        repo.write_detection(timestamp=100.0, score=0.88, level=2)
+        repo.close()
+
+        conn = sqlite3.connect(db_file)
+        rows = conn.execute(
+            "SELECT anomaly_score, detection_level FROM metric_sample WHERE ts = 100.0"
+        ).fetchall()
+        conn.close()
+        assert len(rows) == 2
+        for r in rows:
+            assert r[0] == pytest.approx(0.88)
+            assert r[1] == 2
+
+    def test_write_detection_leaves_other_rows_untouched(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "test_untouched.db"
+        repo = SqliteSampleRepository(db_file)
+        repo.add(make_sample(timestamp=100.0))
+        repo.add(make_sample(timestamp=200.0))
+
+        repo.write_detection(timestamp=100.0, score=0.55, level=1)
+        repo.close()
+
+        conn = sqlite3.connect(db_file)
+        row_200 = conn.execute(
+            "SELECT anomaly_score, detection_level FROM metric_sample WHERE ts = 200.0"
+        ).fetchone()
+        conn.close()
+        assert row_200 is not None
+        assert row_200[0] is None
+        assert row_200[1] is None
+
+    def test_write_detection_missing_timestamp_raises_storage_error(self) -> None:
+        repo = SqliteSampleRepository(":memory:")
+        repo.add(make_sample(timestamp=100.0))
+
+        with pytest.raises(StorageError, match="no sample at that timestamp"):
+            repo.write_detection(timestamp=999.0, score=0.5, level=1)
+        repo.close()
+
+    def test_write_detection_invalid_inputs_raise_value_error(self) -> None:
+        repo = SqliteSampleRepository(":memory:")
+        repo.add(make_sample(timestamp=100.0))
+
+        # NaN / inf timestamp
+        with pytest.raises(ValueError, match="timestamp must be finite"):
+            repo.write_detection(timestamp=float("nan"), score=0.5, level=1)
+        with pytest.raises(ValueError, match="timestamp must be finite"):
+            repo.write_detection(timestamp=float("inf"), score=0.5, level=1)
+
+        # Non-finite score
+        with pytest.raises(ValueError, match="score must be finite or None"):
+            repo.write_detection(timestamp=100.0, score=float("nan"), level=1)
+        with pytest.raises(ValueError, match="score must be finite or None"):
+            repo.write_detection(timestamp=100.0, score=float("inf"), level=1)
+
+        # Invalid level
+        with pytest.raises(ValueError, match="level must be in 0..2"):
+            repo.write_detection(timestamp=100.0, score=0.5, level=3)
+        with pytest.raises(ValueError, match="level must be in 0..2"):
+            repo.write_detection(timestamp=100.0, score=0.5, level=-1)
+        with pytest.raises(ValueError, match="level must be in 0..2"):
+            repo.write_detection(timestamp=100.0, score=0.5, level=True)
+        with pytest.raises(ValueError, match="level must be in 0..2"):
+            repo.write_detection(timestamp=100.0, score=0.5, level="bad")  # type: ignore[arg-type]
+
+        repo.close()
+
+    def test_write_detection_accepts_detection_level_enum(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "test_enum.db"
+        repo = SqliteSampleRepository(db_file)
+        repo.add(make_sample(timestamp=100.0))
+        repo.add(make_sample(timestamp=200.0))
+        repo.add(make_sample(timestamp=300.0))
+
+        repo.write_detection(100.0, None, DetectionLevel.NORMAL)
+        repo.write_detection(200.0, 0.12, DetectionLevel.LOWER)
+        repo.write_detection(300.0, 0.99, DetectionLevel.UPPER)
+        repo.close()
+
+        conn = sqlite3.connect(db_file)
+        levels = [
+            row[0]
+            for row in conn.execute(
+                "SELECT detection_level FROM metric_sample ORDER BY ts ASC"
+            ).fetchall()
+        ]
+        conn.close()
+        assert levels == [0, 1, 2]
+
+    def test_write_detection_works_after_reopening_file(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "test_reopen.db"
+        repo1 = SqliteSampleRepository(db_file)
+        repo1.add(make_sample(timestamp=100.0))
+        repo1.close()
+
+        repo2 = SqliteSampleRepository(db_file)
+        repo2.write_detection(timestamp=100.0, score=0.77, level=2)
+        repo2.close()
+
+        conn = sqlite3.connect(db_file)
+        row = conn.execute(
+            "SELECT anomaly_score, detection_level FROM metric_sample WHERE ts = 100.0"
+        ).fetchone()
+        conn.close()
+        assert row == (pytest.approx(0.77), 2)
+
+    def test_write_detection_concurrent_threads(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "test_threads.db"
+        repo = SqliteSampleRepository(db_file)
+        timestamps = [float(i * 10) for i in range(1, 21)]
+        for ts in timestamps:
+            repo.add(make_sample(timestamp=ts))
+
+        def worker(ts: float) -> None:
+            repo.write_detection(timestamp=ts, score=ts / 100.0, level=1)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+            list(executor.map(worker, timestamps))
+
+        repo.close()
+
+        conn = sqlite3.connect(db_file)
+        rows = conn.execute(
+            "SELECT ts, anomaly_score, detection_level FROM metric_sample ORDER BY ts ASC"
+        ).fetchall()
+        conn.close()
+        assert len(rows) == len(timestamps)
+        for ts, score, level in rows:
+            assert score == pytest.approx(ts / 100.0)
+            assert level == 1
+
+    def test_write_detection_after_close_raises_storage_error(self) -> None:
+        repo = SqliteSampleRepository(":memory:")
+        repo.close()
+        with pytest.raises(StorageError, match="repository is closed"):
+            repo.write_detection(timestamp=100.0, score=0.5, level=1)
 
 
 # ---------------------------------------------------------------------------
