@@ -1083,6 +1083,106 @@ Replayed through `Detector` emulating the running agent:
 
 ---
 
+### D10c report (synthetic, Mac, not final)
+
+Design changes approved by the developer for this prompt:
+1. `during_incident` now means "confirmed incident" (`incident_confirmed` = tracker's `ready` state, True from `READY_FOR_PLANNING` until `CLEARED`).
+2. `exclusion_margin_s` default changed from 300.0 to 1800.0 (written approval).
+3. Starvation visibility: new `DetectorStats.starved` counter, `ThresholdAlert` for one-warning-per-run with recovery INFO.
+4. Retrain-aware replay engine in `report_replay.py`, integrated into report CLI (`--replay-seeds N`, default 2).
+
+#### Full printed report (`make detector-report`, 5 seeds, replay 2 seeds)
+
+Wall-clock time: **2:00.80 total** (119.28s user, 1.40s system, 99% cpu).
+
+```
+MENDRO DETECTION EVALUATION REPORT
+================================================================================
+SYNTHETIC DATA. Not final. service_down and config_error signatures are placeholders until V1.
+
+Configuration Summary:
+  Seeds: 5 (base_seed=1234)
+  Training: 17280 samples (24.0 h at 5.0s interval)
+  Held-out Normal: 120960 samples (168.0 h at 5.0s interval)
+  Fault Episodes: 3000 samples (onset: 1000, duration: 1000)
+  Threshold Percentiles: lower=99.0%, upper=99.9%
+  Persistence Window: 3-of-5 (clear: 5)
+  Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 2.0%/min
+  Mean thresholds: lower=0.1053, upper=0.1591
+  Versions: numpy=2.5.4, scikit-learn=1.9.1
+
+--------------------------------------------------------------------------------
+1. Detections per Fault and Mode
+--------------------------------------------------------------------------------
+Fault             Mode               Attrib.  Raw      Sources (M/L/None)   Time to Open       Time to Ready
+-------------------------------------------------------------------------------------------------------------------
+disk_temp_files   model_plus_limits  1.000    1.000    5 / 0 / 0            55.0s/70.0s/140.0s 315.0s/955.0s/2120.0s
+disk_temp_files   limits_only        1.000    1.000    0 / 5 / 0            3495.0s/3495.0s/3495.0s 3505.0s/3505.0s/3505.0s
+disk_logs         model_plus_limits  1.000    1.000    5 / 0 / 0            15.0s/30.0s/110.0s 690.0s/925.0s/2500.0s
+disk_logs         limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a
+memory_leak       model_plus_limits  0.200    0.200    1 / 0 / 4            65.0s/515.0s/1700.0s 2590.0s/2590.0s/2590.0s
+memory_leak       limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a
+service_down      model_plus_limits  0.000    0.000    0 / 0 / 5            0.0s/20.0s/1850.0s n/a
+service_down      limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a
+config_error      model_plus_limits  1.000    1.000    1 / 4 / 0            0.0s/0.0s/5.0s     55.0s/1035.0s/2580.0s
+config_error      limits_only        1.000    1.000    0 / 5 / 0            45.0s/1025.0s/4600.0s 55.0s/1035.0s/4610.0s
+
+--------------------------------------------------------------------------------
+2. Anomaly Score Saturation per Fault (Model Mode)
+--------------------------------------------------------------------------------
+Fault             Fault Med  Ctrl Med   Fault p95  Ctrl p95   F > Lower  C > Lower  F > Upper  C > Upper
+-------------------------------------------------------------------------------------------------
+disk_temp_files   0.0801     -0.0580    0.1367     0.0507     15.1%      0.8%       3.3%       0.1%
+disk_logs         0.0834     -0.0400    0.1422     0.0606     17.5%      1.8%       3.6%       0.0%
+memory_leak       0.0129     -0.0292    0.0977     0.0571     3.9%       1.9%       0.5%       0.1%
+service_down      0.0437     -0.0430    0.0909     0.0708     2.3%       2.3%       0.0%       0.3%
+config_error      0.1087     -0.0460    0.1610     0.0544     41.7%      1.2%       5.5%       0.1%
+  (Reference thresholds: lower=0.1053, upper=0.1591)
+
+--------------------------------------------------------------------------------
+3. False Alarms and Rate Statistics per Mode
+--------------------------------------------------------------------------------
+Mode               Opens/h (mean/max)   Ready/h (mean/max)   Ready (Lim/Mod)  In-sample (L/U)   Held-out (L/U)
+--------------------------------------------------------------------------------------------------------------
+model_plus_limits  13.970 / 15.452      0.110 / 0.185        0 / 92           1.0% / 0.1%       3.4% / 0.5%
+limits_only        0.000 / 0.000        0.000 / 0.000        0 / 0            1.0% / 0.1%       0.0% / 0.0%
+
+--------------------------------------------------------------------------------
+4. Acceptance Criteria Evaluation
+--------------------------------------------------------------------------------
+No pass criteria set (decision D11).
+
+--------------------------------------------------------------------------------
+5. Retrain-aware Replay (2 seeds, margin=1800.0s)
+--------------------------------------------------------------------------------
+Seed   Retrains (OK/Starv)    Opens/h (tot)    Ready/h (tot)    Flagged (%)   Final Thresh (L/U)
+-------------------------------------------------------------------------------------------------
+0      166 / 0                12.458 (2093)    0.065 (11)       0.1%          0.1063 / 0.1525
+1      166 / 0                12.833 (2156)    0.089 (15)       0.1%          0.1015 / 0.1501
+-------------------------------------------------------------------------------------------------
+Worst:                        12.833           0.089
+Mean:                         12.646           0.077
+
+Wrote CSV report: ../evaluation/out/detector/report.csv
+```
+
+#### Plain reading
+
+1. **Starvation eliminated.** Both replay seeds completed 166 of 166 attempted retrains successfully, 0 starved. In D10b (margin=300s, `during_incident` = incident open), 144–145 of 168 retrains returned None, starving the model after Hour 28–33.
+2. **Flagged share collapsed.** Only 0.1% of normal samples are flagged `during_incident` (down from 50–83% in D10b). This is because `incident_confirmed` (True only from READY until CLEARED) covers far fewer samples than `incident_open` (True from every noise OPEN).
+3. **False READY rate under live retraining is lower than the static report.** Replay worst seed: 0.089/h (15 events in 7 days ≈ 2.1/day). Static report: 0.110/h (mean across 5 seeds ≈ 2.6/day). The replay mean is 0.077/h.
+4. **Thresholds remain stable across retrains.** Final thresholds: Seed 0 (0.1063 / 0.1525), Seed 1 (0.1015 / 0.1501), tracking the static report's mean (0.1053 / 0.1591) with normal variance.
+5. **Fault detection unchanged.** The static report sections 1–4 are identical to the D10a report (before D10c changes) because static evaluation trains on clean baseline data and does not use `during_incident`.
+6. **Report wall-clock time: 2:00.80** (the replay adds ~20s to the previous ~100s baseline).
+
+#### D10c verification
+
+- `make check`: **PASSED** — Ruff clean, Ruff format clean, Mypy strict clean (42 source files), Mypy all clean (104 source files), 13 architecture contracts kept, **741 tests passed** (98% coverage).
+- `make test-live`: **PASSED** (8 tests).
+- Coverage: `model.py` 100%, `detector.py` 100%, `report_replay.py` 100%, `service.py` 100%, `guard.py` 100%.
+
+---
+
 ### Prompt D1 Summary: Plan, Gate, and Starting State
 
 #### What Was Done

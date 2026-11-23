@@ -126,6 +126,17 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
 - **Why:** `sample_to_level` duplicated the level/source evaluation logic already implemented inline in `Detector.observe` (lines 119-126 of `detector.py`): `level = max(model_level, limit_level)` with LIMIT winning ties. It had zero production callers (only test code used it) and created wrong coupling: `model.py` imported `limits.py` (`FixedLimits`) and `types.py` (`DetectionSource`), which are detector-layer concerns that the model module should not depend on. All test cases were already covered by `test_detector.py`'s parametrized level/source table (`TestDetectorLevelsAndSources.test_level_and_source_mapping`).
 - **Impact:** `model.py` no longer imports `limits.py` or `types.DetectionSource`. `score_to_level`, `score_sample`, and `score_samples` are unchanged.
 
+
+### D18. Retrain Starvation Fix & Retrain-Aware Replay (Prompt D10c)
+- **What:**
+  1. `during_incident` semantics narrowed from "incident open" to "confirmed incident": `Detector.incident_confirmed` (`True` from `READY_FOR_PLANNING` until `CLEARED`), read by `DetectorFlags.during_incident()`. The sample gathered after `READY_FOR_PLANNING` is the first flagged sample.
+  2. Widened default `exclusion_margin_s` from 300.0s to 1800.0s to prevent pre-incident degradation from leaking into training windows.
+  3. Starvation visibility: added `starved` counter to `DetectorStats`. In `DetectorService.check`, when an active model exists and `retrain()` returns None due to insufficient clean samples, `starved` increments and logs ONE WARNING via `ThresholdAlert`, suppressing repeated warnings during ongoing starvation, and logging ONE INFO on recovery.
+  4. Added retrain-aware replay engine in `mendro.detector.report_replay` emulating live periodic retraining every hour over multi-day workloads with sample exclusion.
+  5. Updated evaluation report to include Section 5 "Retrain-aware replay" and evaluate false alarm acceptance criteria against replay figures when replay is enabled.
+- **Why:** In diagnostic testing (D10b), hourly retraining with the initial margin (300s) and flagging at `OPENED` starved the retrainer after ~30 hours (144 of 168 retrains returned None) because noise opens (about 14/h) flagged 50–83% of samples. This froze thresholds and caused false READY events to rise from 2.6/day to 8–88/day. Flagging only confirmed incidents (`READY_FOR_PLANNING`) eliminates starvation on transient noise opens, while the wider 1800s margin ensures confirmed incident runs are thoroughly isolated from training.
+- **Approval:** Approved by developer in Prompt D10c.
+
 ---
 
 ## Approved Technical Conflict Resolutions (Prompt D1)
