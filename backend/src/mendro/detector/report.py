@@ -509,6 +509,14 @@ class FigureArtifact(BaseModel):
     end_ts: float
     incident_spans: list[tuple[float, float]]
     ready_markers: list[tuple[float, float, str]]  # (ts, score, source_name)
+    seed_index: int = 0
+    outcome: str = ""
+    time_to_open_s: float | None = None
+    source: str = ""
+    opened_markers: list[tuple[float, float, str]] = Field(default_factory=list)
+    metric_name: str = ""
+    metric_values: list[float] = Field(default_factory=list)
+    metric_limit: float | None = None
 
 
 class Report(BaseModel):
@@ -744,13 +752,41 @@ def run_report(config: ReportConfig, limits: FixedLimits) -> Report:
                 if span_start is not None and f_dets_model:
                     incident_spans.append((span_start, f_dets_model[-1].timestamp))
 
-                # Extract READY markers
+                # Extract OPENED and READY markers
+                opened_markers: list[tuple[float, float, str]] = []
                 ready_markers: list[tuple[float, float, str]] = []
                 for d in f_dets_model:
                     for ev in d.events:
-                        if ev.type == EventType.READY_FOR_PLANNING:
-                            score_val = d.score if d.score is not None else 0.0
+                        score_val = d.score if d.score is not None else 0.0
+                        if ev.type == EventType.OPENED:
+                            opened_markers.append((ev.timestamp, score_val, d.source.value))
+                        elif ev.type == EventType.READY_FOR_PLANNING:
                             ready_markers.append((ev.timestamp, score_val, d.source.value))
+
+                fm_model = fault_metrics_map[ft][MODE_MODEL_PLUS_LIMITS]
+                outcome = (
+                    "ATTRIBUTABLE"
+                    if fm_model.detected
+                    else (
+                        "CONTROL_COINCIDENCE"
+                        if fm_model.control_ready_in_window and fm_model.ready_raw
+                        else "MISSED"
+                    )
+                )
+                source_str = fm_model.ready_source.value if fm_model.ready_source else "none"
+
+                if ft in (FaultType.DISK_TEMP_FILES, FaultType.DISK_LOGS):
+                    m_name = "Disk Used (%)"
+                    m_vals = [float(s.disk_pct) for s in fault_samples]
+                    m_lim = limits.disk_pct
+                elif ft == FaultType.MEMORY_LEAK:
+                    m_name = "RAM Used (%)"
+                    m_vals = [float(s.ram_pct) for s in fault_samples]
+                    m_lim = limits.ram_pct
+                else:
+                    m_name = "CPU Used (%)"
+                    m_vals = [float(s.cpu_pct) for s in fault_samples]
+                    m_lim = limits.cpu_pct
 
                 figure_artifacts.append(
                     FigureArtifact(
@@ -764,6 +800,14 @@ def run_report(config: ReportConfig, limits: FixedLimits) -> Report:
                         end_ts=label.end_ts,
                         incident_spans=incident_spans,
                         ready_markers=ready_markers,
+                        seed_index=i,
+                        outcome=outcome,
+                        time_to_open_s=fm_model.time_to_open_s,
+                        source=source_str,
+                        opened_markers=opened_markers,
+                        metric_name=m_name,
+                        metric_values=m_vals,
+                        metric_limit=m_lim,
                     )
                 )
 
