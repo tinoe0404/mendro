@@ -758,7 +758,7 @@ All public symbols across `detector/`, `support/`, `collector/fanout.py`, and th
 | `detector/tracker.py` | `IncidentTracker.ready` | None | **LEAVE** | Phase T3: Planner trigger inspects readiness state. |
 | `detector/tracker.py` | `IncidentTracker.last_timestamp` | None | **LEAVE** | Phase T3: Tracker inspection for event reconciliation. |
 | `detector/retrain.py` | `select_training_samples` | `Retrainer.retrain` (internal) | **LEAVE** | Public pure function for offline training dataset curation and unit tests. |
-| `detector/model.py` | `sample_to_level` | None (internal to `ModelBundle`) | **LEAVE** | Public pure evaluation helper for offline scoring and test suites. |
+| `detector/model.py` | `sample_to_level` | None (tests only) | **FIX NOW** (D10 cleanup) | Deleted: duplicates `Detector.observe` level/source logic, creates wrong coupling from `model.py` to `limits.py` and `types.DetectionSource`. All test cases already covered by `test_detector.py` parametrized level/source table. |
 | `detector/report_output.py` | `build_csv_rows` | `write_csv` (internal) | **LEAVE** | Public serialization helper exported in `__all__` and unit-tested. |
 | `detector/fakes.py` | `FakeScorer`, `InMemoryTrainingSource`, `RecordingScoreSink` | Tests only | **LEAVE** | Test double module for consumer packages (T3 matcher, T4 runner, V6 pipeline tests). |
 | `detector/__main__.py` | `build_parser` | `main()` (internal) | **LEAVE** | Standard argparse factory exported for CLI testing. |
@@ -770,12 +770,12 @@ All public symbols across `detector/`, `support/`, `collector/fanout.py`, and th
 | `storage/sample_repository.py` | `SqliteSampleRepository.write_detection` | `DetectionStep.export` | Used | Persistence of score and level per sample tick. |
 | `storage/schema.py` | `COL_DETECTION_LEVEL`, `LATEST_VERSION` | `sample_repository.py` | Used | Storage migration 2 constants and dynamic schema version derivation. |
 
-**FIX NOW Items**: 0. No dead code exists without a planned consumer.
+**FIX NOW Items**: 1. `model.py:sample_to_level` — deleted (duplicate of `Detector.observe`, wrong coupling).
 
 #### 2. Standards Audit of Prompts D6 to D9 (Part A.2)
 Audited against the ten core engineering standards:
 1. **DRY**:
-   - Score-to-level mapping exists strictly in `score_to_level` (`backend/src/mendro/detector/model.py:74`). `sample_to_level` and `Detector.observe` delegate to `score_to_level`.
+   - Score-to-level mapping exists strictly in `score_to_level` (`backend/src/mendro/detector/model.py:64`). `Detector.observe` delegates to `score_to_level`; the duplicate `sample_to_level` function and `ModelBundle.sample_to_level` method were deleted in D10 cleanup (see FIX NOW above).
    - Shared test helpers are defined once: `feed` helper defined in `backend/tests/conftest.py` and reused across test suites.
    - Repeated `math.isfinite` validation: **LEAVE** — Each check guards a specific domain/storage boundary asserting distinct invariants and producing asserted error messages (e.g. non-finite timestamp, non-finite score, non-finite thresholds).
    - Duplicated lifecycle code between `CollectorService` and `DetectorService`: **LEAVE** — `StepGuard` handles the common catch-all and threshold logging logic. The remaining lifecycle fields (`_started`, `_stopped`, `_lock`) are trivial (5 lines) and extracting a base class would artificially couple collector to detector.

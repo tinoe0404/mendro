@@ -13,9 +13,8 @@ from sklearn.ensemble import (  # type: ignore[import-untyped]  # scikit-learn h
 
 from mendro.config.settings import DetectorSettings
 from mendro.detector.features import to_features, to_matrix
-from mendro.detector.limits import FixedLimits
 from mendro.detector.thresholds import Thresholds, calculate_thresholds
-from mendro.detector.types import DetectionLevel, DetectionSource
+from mendro.detector.types import DetectionLevel
 from mendro.models import Sample
 from mendro.models.clock import Clock
 
@@ -60,15 +59,6 @@ class ModelBundle(BaseModel):
     def score_sample(self, sample: Sample) -> float:
         """Score a single sample using this bundle."""
         return score_sample(self, sample)
-
-    def sample_to_level(
-        self,
-        sample: Sample,
-        limits: FixedLimits,
-        score: float | None = None,
-    ) -> tuple[DetectionLevel, DetectionSource]:
-        """Evaluate detection level and source for a sample using this bundle."""
-        return sample_to_level(self, sample, limits, score=score)
 
 
 def score_to_level(score: float, lower: float, upper: float) -> DetectionLevel:
@@ -122,46 +112,6 @@ def score_samples(bundle: ModelBundle, samples: Sequence[Sample]) -> np.ndarray:
     matrix = to_matrix(samples)
     scores = -bundle.forest.decision_function(matrix)
     return np.asarray(scores, dtype=np.float64)
-
-
-def sample_to_level(
-    bundle: ModelBundle,
-    sample: Sample,
-    limits: FixedLimits,
-    score: float | None = None,
-) -> tuple[DetectionLevel, DetectionSource]:
-    """Evaluate detection level and deciding source for a sample.
-
-    Enforces the policy hard floor: level = max(model_level, limit_level).
-    If limit breaches fixed limits, limit_level is UPPER.
-    Ties between model and limit at UPPER are broken in favor of LIMIT.
-
-    Args:
-        bundle: Trained model bundle.
-        sample: Metric sample to evaluate.
-        limits: Fixed policy threshold limits.
-        score: Optional precomputed anomaly score. If None, computes score.
-
-    Returns:
-        tuple[DetectionLevel, DetectionSource]: Evaluated level and deciding source.
-    """
-    if score is None:
-        score = score_sample(bundle, sample)
-
-    model_level = score_to_level(score, bundle.lower, bundle.upper)
-    limit_level = limits.level(sample)
-
-    level = max(model_level, limit_level)
-
-    if level == DetectionLevel.NORMAL:
-        source = DetectionSource.NONE
-    elif limit_level >= model_level:
-        # LIMIT wins ties (e.g. both UPPER -> LIMIT)
-        source = DetectionSource.LIMIT
-    else:
-        source = DetectionSource.MODEL
-
-    return level, source
 
 
 def fit_bundle(

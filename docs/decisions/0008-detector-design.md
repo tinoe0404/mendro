@@ -121,6 +121,11 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
 - **Approval:** Implemented and verified in Prompt D9.
 
 
+### D17. Removal of `sample_to_level` Duplicate (D10 Cleanup)
+- **What:** Deleted the module-level function `sample_to_level` and the `ModelBundle.sample_to_level` method from `model.py`. Removed the resulting unused imports of `FixedLimits` and `DetectionSource` from `model.py`.
+- **Why:** `sample_to_level` duplicated the level/source evaluation logic already implemented inline in `Detector.observe` (lines 119-126 of `detector.py`): `level = max(model_level, limit_level)` with LIMIT winning ties. It had zero production callers (only test code used it) and created wrong coupling: `model.py` imported `limits.py` (`FixedLimits`) and `types.py` (`DetectionSource`), which are detector-layer concerns that the model module should not depend on. All test cases were already covered by `test_detector.py`'s parametrized level/source table (`TestDetectorLevelsAndSources.test_level_and_source_mapping`).
+- **Impact:** `model.py` no longer imports `limits.py` or `types.DetectionSource`. `score_to_level`, `score_sample`, and `score_samples` are unchanged.
+
 ---
 
 ## Approved Technical Conflict Resolutions (Prompt D1)

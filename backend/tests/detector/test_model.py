@@ -11,17 +11,15 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from mendro.config.settings import DetectorSettings
-from mendro.detector.limits import FixedLimits
 from mendro.detector.model import (
     ModelBundle,
     fit_bundle,
-    sample_to_level,
     score_sample,
     score_samples,
     score_to_level,
 )
 from mendro.detector.synthetic import SyntheticConfig, generate_faulty, generate_normal
-from mendro.detector.types import DetectionLevel, DetectionSource
+from mendro.detector.types import DetectionLevel
 from mendro.models import FaultType, Sample
 from mendro.models.clock import FakeClock
 
@@ -39,16 +37,6 @@ def normal_samples() -> list[Sample]:
 @pytest.fixture
 def trained_bundle(normal_samples: list[Sample], default_settings: DetectorSettings) -> ModelBundle:
     return fit_bundle(normal_samples, default_settings, trained_at=1_700_000_000.0)
-
-
-@pytest.fixture
-def default_limits() -> FixedLimits:
-    return FixedLimits(
-        cpu_pct=90.0,
-        ram_pct=90.0,
-        disk_pct=90.0,
-        disk_growth_pct_per_min=2.0,
-    )
 
 
 class TestModelBundleValidation:
@@ -256,108 +244,11 @@ class TestLevelFunctions:
         assert score_to_level(0.5001, lower, upper) == DetectionLevel.UPPER
         assert score_to_level(1.0, lower, upper) == DetectionLevel.UPPER
 
-    def test_sample_to_level_pure_model(
-        self, trained_bundle: ModelBundle, default_limits: FixedLimits
-    ) -> None:
-        normal_sample = Sample(
-            timestamp=100.0,
-            cpu_pct=25.0,
-            ram_pct=48.0,
-            disk_pct=55.0,
-            disk_growth_pct_per_min=0.01,
-            net_kbps=150.0,
-            during_incident=False,
-            llm_running=False,
-        )
-        assert default_limits.level(normal_sample) == DetectionLevel.NORMAL
-
-        # When score is <= lower -> NORMAL, NONE
-        level, source = sample_to_level(
-            trained_bundle, normal_sample, default_limits, score=trained_bundle.lower - 0.1
-        )
-        assert level == DetectionLevel.NORMAL
-        assert source == DetectionSource.NONE
-
-        # When score is in (lower, upper] -> LOWER, MODEL
-        mid_score = (trained_bundle.lower + trained_bundle.upper) / 2.0
-        level, source = sample_to_level(
-            trained_bundle, normal_sample, default_limits, score=mid_score
-        )
-        assert level == DetectionLevel.LOWER
-        assert source == DetectionSource.MODEL
-
-        # When score is > upper -> UPPER, MODEL
-        level, source = sample_to_level(
-            trained_bundle, normal_sample, default_limits, score=trained_bundle.upper + 0.1
-        )
-        assert level == DetectionLevel.UPPER
-        assert source == DetectionSource.MODEL
-
-    def test_sample_to_level_hard_floor_limit_breaches(
-        self, trained_bundle: ModelBundle, default_limits: FixedLimits
-    ) -> None:
-        # Sample with CPU breaching fixed limit (95% >= 90%)
-        breached_sample = Sample(
-            timestamp=100.0,
-            cpu_pct=95.0,
-            ram_pct=48.0,
-            disk_pct=55.0,
-            disk_growth_pct_per_min=0.01,
-            net_kbps=150.0,
-            during_incident=False,
-            llm_running=False,
-        )
-        assert default_limits.level(breached_sample) == DetectionLevel.UPPER
-
-        # Model is NORMAL, limit is UPPER -> level UPPER, source LIMIT
-        level, source = sample_to_level(
-            trained_bundle, breached_sample, default_limits, score=trained_bundle.lower - 0.1
-        )
-        assert level == DetectionLevel.UPPER
-        assert source == DetectionSource.LIMIT
-
-        # Model is LOWER, limit is UPPER -> level UPPER, source LIMIT
-        mid_score = (trained_bundle.lower + trained_bundle.upper) / 2.0
-        level, source = sample_to_level(
-            trained_bundle, breached_sample, default_limits, score=mid_score
-        )
-        assert level == DetectionLevel.UPPER
-        assert source == DetectionSource.LIMIT
-
-        # Model is UPPER, limit is UPPER -> level UPPER, source LIMIT (LIMIT wins ties!)
-        level, source = sample_to_level(
-            trained_bundle, breached_sample, default_limits, score=trained_bundle.upper + 0.1
-        )
-        assert level == DetectionLevel.UPPER
-        assert source == DetectionSource.LIMIT
-
-    def test_bundle_methods_match_standalone_functions(
-        self, trained_bundle: ModelBundle, default_limits: FixedLimits
-    ) -> None:
-        sample = Sample(
-            timestamp=100.0,
-            cpu_pct=25.0,
-            ram_pct=48.0,
-            disk_pct=55.0,
-            disk_growth_pct_per_min=0.01,
-            net_kbps=150.0,
-            during_incident=False,
-            llm_running=False,
-        )
-        # score_sample method vs function
-        s1 = trained_bundle.score_sample(sample)
-        s2 = score_sample(trained_bundle, sample)
-        assert s1 == s2
-
-        # sample_to_level method vs function
-        l1, src1 = trained_bundle.sample_to_level(sample, default_limits)
-        l2, src2 = sample_to_level(trained_bundle, sample, default_limits)
-        assert (l1, src1) == (l2, src2)
-
 
 class TestThreadSafeBundleSwap:
     def test_concurrent_bundle_swaps(
-        self, normal_samples: list[Sample], default_limits: FixedLimits
+        self,
+        normal_samples: list[Sample],
     ) -> None:
         """Verify that swapping a bundle reference concurrently never exposes torn state."""
         s1 = DetectorSettings(n_estimators=30, min_train_samples=200, seed=42)
@@ -392,7 +283,7 @@ class TestThreadSafeBundleSwap:
                 score = b.score_sample(sample)
                 if not math.isfinite(score):
                     errors.append(f"Non-finite score: {score}")
-                level, _ = b.sample_to_level(sample, default_limits, score=score)
+                level = score_to_level(score, b.lower, b.upper)
                 _ = level.value
 
         def writer_worker() -> None:
