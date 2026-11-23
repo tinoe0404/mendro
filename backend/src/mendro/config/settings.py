@@ -104,7 +104,7 @@ class DetectorSettings(BaseModel):
     max_gap_s: float = Field(default=30.0)
     min_train_samples: int = Field(default=1000)
     train_window_s: float = Field(default=86400.0)
-    exclusion_margin_s: float = Field(default=300.0)
+    exclusion_margin_s: float = Field(default=1800.0)
     retrain_check_interval_s: float = Field(default=300.0)
     retrain_interval_s: float = Field(default=3600.0)
 

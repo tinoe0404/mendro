@@ -19,7 +19,7 @@ class TestDetectorSettings:
         assert cfg.max_gap_s == 30.0
         assert cfg.min_train_samples == 1000
         assert cfg.train_window_s == 86400.0
-        assert cfg.exclusion_margin_s == 300.0
+        assert cfg.exclusion_margin_s == 1800.0
         assert cfg.retrain_check_interval_s == 300.0
         assert cfg.retrain_interval_s == 3600.0
 

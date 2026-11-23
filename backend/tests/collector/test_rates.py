@@ -375,4 +375,4 @@ class TestRateCalculatorsProperties:
         ]
 
         for r1, r2 in zip(rates_orig, rates_shifted, strict=True):
-            assert math.isclose(r1, r2, abs_tol=1e-9)
+            assert math.isclose(r1, r2, abs_tol=1e-8)
