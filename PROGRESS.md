@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D6 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D7 (Retraining: `select_training_samples`, `Retrainer`, `DetectorService`).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D7 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D8 (Storage Migration 2, write_detection, FanOutExporter, DetectionStep, main.py).
 
 ## Build Order (Objectives)
 
@@ -282,10 +282,8 @@
 - None.
 
 #### What Is Next
-- **Prompt D7: Retraining**:
-  - `select_training_samples(samples: Sequence[Sample], margin_s: float) -> list[Sample]` in `retrain.py` (excluding `during_incident`, `llm_running`, and `exclusion_margin_s` lead-in).
-  - `Retrainer` class orchestrating queries from `TrainingSource` and bundle fitting.
-  - `DetectorService` in `service.py` with APScheduler periodic retraining job.
+- **Prompt D7: Retraining** (complete).
+- **Prompt D8: Storage Migration 2, `write_detection`, `FanOutExporter`, `DetectionStep`, `main.py` factory**.
 
 ---
 
@@ -383,6 +381,56 @@ Audit of detector code from Prompts D2 to D5 (`detector/`, `DetectorSettings` in
 - **Total `detector/` coverage**: **99%** (518 stmts, 2 miss)
 - **Overall backend coverage**: **99%** (1783 stmts, 26 miss)
 - **All tests passing**: 584 passed, 7 deselected. 11 architectural contracts kept, 0 broken.
+
+---
+
+### Prompt D7 Summary: Retraining and DetectorService
+
+#### What Passed
+1. **Part A: Shared StepGuard (`backend/src/mendro/support/guard.py`)**:
+   - Extracted `StepGuard` and `MISFIRE_GRACE_FRACTION` from `collector/service.py` into leaf package `backend/src/mendro/support/guard.py` (and `support/__init__.py`).
+   - Standard library only (no other mendro module imported). Catches `Exception`, never `BaseException`.
+   - Logging contract: logs `WARNING` at the consecutive failure threshold (default 3) with exception type and message without traceback, and logs `INFO` on recovery with count of succeeded ticks since last failure.
+   - Refactored `collector/service.py` to use `StepGuard`. Zero collector test assertions modified (`git show --stat dde01ba backend/tests/collector/` confirmed only moving `RecordingScheduler` to `backend/tests/conftest.py`).
+   - Enforced by import-linter contract 12: `mendro.support` imports no other `mendro` module (`tests/test_arch.py` and `pyproject.toml`).
+   - Tested in `backend/tests/support/test_guard.py` (100% line coverage).
+2. **Part B: Sample Selection and Retrainer (`backend/src/mendro/detector/retrain.py`)**:
+   - `select_training_samples(samples, margin_s)` pure function: single exclusion point in memory running in $O(N)$ time via a two-pointer sweep over sorted samples. Drops (a) samples with `during_incident=True` or `llm_running=True`, and (b) unflagged samples within $[run\_start - margin\_s, run\_start)$ for any `during_incident` run (with inclusive lead-in boundary). `llm_running` samples create no margin and do not form incident runs.
+   - `Retrainer(source, settings, clock)`: queries `source.training_window(now - train_window_s, exclude_flagged=False)`, filters clean samples with `select_training_samples`, returns `None` if clean samples are fewer than `min_train_samples` (treating cold-start / sparse data as normal state rather than error), and fits `ModelBundle` via `fit_bundle`. Constant/degenerate datasets raise `ModelError` (wrapping `fit_bundle`'s `ValueError`), while repository errors propagate unchanged.
+   - Test double `InMemoryTrainingSource` in `backend/src/mendro/detector/fakes.py` recording calls (`calls` list of `(since, exclude_flagged)`).
+   - Tested in `backend/tests/detector/test_retrain.py` (22 unit, edge-case, and Hypothesis property tests, 100% line coverage).
+3. **Part C: DetectorService (`backend/src/mendro/detector/service.py`)**:
+   - `DetectorStats`: frozen Pydantic model (`checks`, `retrain_successes`, `insufficient_data`, `retrain_failures`, `consecutive_retrain_failures`, `scoring_failures`, `last_trained_at`, `mode`).
+   - `DetectorService(detector, retrainer, clock, settings, scheduler=None)`:
+     - Schedules periodic retraining job via APScheduler `IntervalTrigger(seconds=retrain_check_interval_s)`.
+     - Executes synchronous `check()` at `start()`, enabling restarted agents with sufficient historical data to leave cold start immediately.
+     - Single-use lifecycle (`start()` and `stop(wait=True)`), idempotent stop, context manager support.
+     - Guarded `check()`: runs `retrainer.retrain()` via `StepGuard`. If returns bundle, atomically calls `detector.swap_bundle(bundle)` under lock and logs `INFO` with sample count and thresholds. If returns `None`, increments `insufficient_data` counter without error.
+   - Extended APScheduler isolation contract in `pyproject.toml` to permit `mendro.detector.service`.
+   - Verified architecture enforcement: deliberate violation (adding `import apscheduler` to `detector/detector.py`) confirmed `make arch` reported `APScheduler isolation BROKEN`, cleanly reverted.
+   - Tested in `backend/tests/detector/test_detector_service.py` (19 tests, 100% line coverage).
+4. **Coverage & Quality Verification**:
+   - `src/mendro/support/guard.py`: **100%** (44 stmts)
+   - `src/mendro/detector/retrain.py`: **100%** (60 stmts)
+   - `src/mendro/detector/service.py`: **100%** (89 stmts)
+   - Full `detector/` coverage: **99%** (771 stmts, 5 miss)
+   - Full backend coverage: **99%** (2051 stmts, 29 miss)
+   - Pytest: **668 passed, 7 deselected** in 171.29s.
+   - Linters & Type checks: `ruff check` clean, `ruff format --check` clean (88 files), `mypy --strict` clean (35 source files), full `mypy` clean (88 source files).
+   - Architecture: 12 contracts kept, 0 broken (`make arch`).
+
+#### What Failed
+- Nothing. All gates, linters, strict mypy type checks, architecture contracts, and unit/property tests passed cleanly.
+
+#### What Is Next
+- **Prompt D8: Storage Migration 2, `write_detection`, `FanOutExporter`, `DetectionStep`, `main.py` factory**.
+
+#### Duplications Between CollectorService and DetectorService (for D10 Audit)
+The following structural duplications between `CollectorService` and `DetectorService` were identified during Prompt D7 and catalogued for the Prompt D10 standards audit (kept as-is for now per KISS / YAGNI):
+1. **Scheduler lifecycle boilerplate**:
+   Both classes manage identical state flags and methods: `self._started: bool`, `self._stopped: bool`, `self._lock = threading.RLock()`, initialization of `BackgroundScheduler()`, computation of `misfire_grace_time = int(interval_s * MISFIRE_GRACE_FRACTION)`, `start()` with start-once check, `stop(wait=True)` with idempotent shutdown, `running` property (`self._started and not self._stopped`), and `__enter__` / `__exit__` context manager protocol.
+2. **Stats snapshot pattern**:
+   Both services build an immutable frozen Pydantic stats model (`CollectorStats` / `DetectorStats`) under an internal `threading.RLock()` reading private counters, timestamps, and delegate `StepGuard` consecutive failure stats.
 
 ---
 

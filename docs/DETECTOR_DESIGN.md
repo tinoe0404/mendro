@@ -220,6 +220,13 @@ Decisions use sample timestamps only, never the wall clock, so the tracker is de
 - `DetectorService`: one APScheduler job every `retrain_check_interval_s` (default 300 s). It retrains when there is no bundle (leaving cold start as soon as there is enough data) or when the bundle is older than `retrain_interval_s` (default 3600 s). The new bundle replaces the old one in a single reference swap under a lock. A failed retrain keeps the old bundle and is counted. Single-use start/stop, `max_instances=1`, `coalesce=True`, the same pattern as `CollectorService`. Its one guarded step is the second documented catch-all in the project, with a comment saying why.
 - Retraining runs in the agent's own process, so the collector's own-process exclusion already removes its CPU and memory from the readings.
 
+**As built (D7).**
+- `select_training_samples(samples, margin_s)` is the single exclusion point in memory. It applies two rules in linear time ($O(N)$ via a two-pointer sweep): (a) drops all samples with `during_incident=True` or `llm_running=True`, and (b) drops all unflagged samples whose timestamp lies in `[run_start - margin_s, run_start)` for any `during_incident` run, where the lead-in boundary is inclusive at `run_start - margin_s`. Samples with `llm_running=True` create no margin and are not part of an incident run.
+- `Retrainer(source, settings, clock)`: queries `source.training_window(now - train_window_s, exclude_flagged=False)`, filters clean samples via `select_training_samples`, returns `None` when clean samples are fewer than `min_train_samples` (insufficient data is not an error), and fits `ModelBundle` via `fit_bundle`. Constant/degenerate datasets raise `ModelError` (wrapping `fit_bundle`'s `ValueError`), while `source` exceptions propagate unchanged.
+- `DetectorService(detector, retrainer, clock, settings, scheduler)`: manages scheduled periodic retraining checks. Runs one `check()` synchronously at `start()` so restarted agents leave cold start immediately if enough data exists. Swaps new bundles into `Detector` atomically under lock. Counters (`checks`, `retrain_successes`, `insufficient_data`, `retrain_failures`, `scoring_failures`, `last_trained_at`) are exposed in frozen `DetectorStats`.
+- Shared `StepGuard` in `mendro.support.guard`: extracted from `collector.service`, standard library only, catches `Exception` (never `BaseException`), logs `WARNING` at the consecutive failure threshold (default 3) with exception type and message without traceback, and `INFO` on recovery. Enforced by import-linter contract that `mendro.support` imports no other mendro module.
+
+
 ## 10. Persistence and wiring
 
 - **Migration 2** (in `storage/schema.py`) adds a nullable `detection_level INTEGER` to `metric_sample` (0 normal, 1 lower, 2 upper). The `anomaly_score` column already exists from migration 1, so no change is needed there. This corrects the earlier carry-forward note that said migration 2 owns the score column. The level is stored because thresholds change after each retrain, so the level at the time cannot be recomputed later from the score.
@@ -228,6 +235,10 @@ Decisions use sample timestamps only, never the wall clock, so the tracker is de
 - `DetectionStep` (in `detector/`): implements `SampleExporter` structurally, calls `Detector.observe`, then `ScoreSink.write_detection`.
 - `main.py` gets `build_detector(...)` using the same `ExitStack` pattern as the collector factory. It builds `FixedLimits` from the loaded policy and wires `DetectorFlags` into the collector.
 - `llm_running` stays `False` until T4 provides a real provider. A small combiner for two flag sources is a T4 concern.
+
+**As built (D7).**
+- Retraining pipeline and service operate purely against `TrainingSource` protocol without touching storage (`InMemoryTrainingSource` test double records queries; `SqliteSampleRepository` will satisfy in D8).
+- `DetectorService` is permitted APScheduler access via import-linter contract in `pyproject.toml`, mirroring `CollectorService`. Full wiring into `main.py` and pipeline exporter fan-out deferred to D8 as planned.
 
 ## 11. Settings (`DetectorSettings`)
 

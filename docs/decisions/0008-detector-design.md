@@ -88,6 +88,15 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
   - `thresholds_from_scores -> calculate_thresholds(scores, lower_pct, upper_pct) -> tuple[float, float]`
   - `ModelBundle.thresholds -> Thresholds(lower, upper)`
 
+### D14. Shared StepGuard and Retraining Orchestration (Prompt D7)
+- **Decision:**
+  - `StepGuard` and `MISFIRE_GRACE_FRACTION` extracted to pure leaf package `mendro.support.guard` (standard library only, never catches `BaseException`, logs `WARNING` at consecutive failure threshold with exception type and message, `INFO` on recovery). Reused across `CollectorService` and `DetectorService`.
+  - Single exclusion point in memory: `select_training_samples` executes an $O(N)$ two-pointer sweep excluding `during_incident`, `llm_running`, and `[run_start - margin_s, run_start)` lead-in margins with an inclusive boundary.
+  - `Retrainer` queries `training_window(..., exclude_flagged=False)` and returns `None` when clean samples are insufficient (< `min_train_samples`), treating insufficient data as normal state rather than error. Degenerate fitting errors from `fit_bundle` wrap as `ModelError`.
+  - `DetectorService` runs an initial synchronous `check()` upon `start()` so restarted agents leave cold start immediately if sufficient historical data exists, then schedules periodic background checks via APScheduler.
+- **Why:** Reuses battle-tested fault isolation logic across background services (DRY), preserves incident onset markers in stored samples for exact margin calculations, avoids spurious error logs during normal cold start, and accelerates agent readiness upon reboot.
+- **Approval:** Implemented and verified in Prompt D7; subject to final review at T2 gate.
+
 
 ---
 
