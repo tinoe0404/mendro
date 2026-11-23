@@ -2,7 +2,7 @@
 
 - **Status:** Pending Developer Sign-off
 - **Date:** 2026-11-23
-- **Deciders:** Tino Chan (Developer)
+- **Deciders:** Developer (project owner)
 - **Context:** Phase T2 (Anomaly Detector) threshold approval gate (Prompt D10, Part E).
 
 ---
@@ -59,21 +59,20 @@ Execution wall-clock time: **274.42s** (4m 34.42s). Exit code: **0 (PASS)**.
 
 The detector operates in `model_plus_limits` mode, combining statistical isolation forest scoring with deterministic safety floors (`FixedLimits`). Detections are categorized by the primary deciding source:
 
-| Fault Shape | Attributable Rate | Raw Rate | Sources (Model / Limit / None) | Deciding Mechanism |
+| Fault Shape | Attributable Rate | Raw Rate | Sources (Model / Limit / None) | Measured Behavior & Attribution |
 |---|---|---|---|---|
-| `disk_temp_files` | **1.000** (5/5) | 1.000 | 5 / 0 / 0 | **100% Model**: Isolation Forest anomaly score triggers UPPER and persistence window well before disk fills. |
-| `disk_logs` | **1.000** (5/5) | 1.000 | 5 / 0 / 0 | **100% Model**: Disk growth rate anomalies trigger model escalation. Limits never fire (growth rate stays below fixed limit). |
-| `config_error` | **1.000** (5/5) | 1.000 | 1 / 4 / 0 | **20% Model / 80% Limit**: Instantaneous high CPU/RAM/growth triggers fixed safety limits immediately; model triggers in 1 seed. |
-| `memory_leak` | **0.200** (1/5) | 0.200 | 1 / 0 / 4 | **20% Model**: Slow ramp weakly detected by static features; in 4 of 5 seeds, slope is too gradual within the 3000-sample test window. |
-| `service_down` | **0.000** (0/5) | 0.000 | 0 / 0 / 5 | **Invisible**: Process crash drops CPU and network slightly, indistinguishable from idle sleep without process table inspection. |
+| `disk_temp_files` | **1.000** (5/5) | 1.000 | 5 / 0 / 0 | Attributable in 5 of 5 seeds to Model (median time to open: 70.0s, ready: 955.0s). In the saturation table, 15.1% of fault-window samples exceed lower threshold vs 0.8% in control, and 3.3% exceed upper vs 0.1% in control (limits-only mode detects at 3495.0s/3505.0s). *(Possible cause, not measured: rapid disk growth triggers anomaly scores before limits fire).* |
+| `disk_logs` | **1.000** (5/5) | 1.000 | 5 / 0 / 0 | Attributable in 5 of 5 seeds to Model (median time to open: 30.0s, ready: 925.0s). In the saturation table, 17.5% of fault-window samples exceed lower threshold vs 1.8% in control, and 3.6% exceed upper vs 0.0% in control. Limits-only mode detects 0 of 5 seeds (n/a). *(Possible cause, not measured: steady disk growth triggers anomaly scores while disk percentage remains below the 90% floor).* |
+| `config_error` | **1.000** (5/5) | 1.000 | 1 / 4 / 0 | Synthetic generator adds about 45 CPU points and changes nothing else. LIMIT gets credit in 4 of 5 seeds because ties go to LIMIT in the source rule (`level = max(model_level, limit_level)`). The saturation table shows the model also clearly sees the fault: 41.7% of fault-window samples are above the lower threshold against 1.2% in control, and 5.5% above upper vs 0.1% in control (median time to open: 0.0s, ready: 1035.0s). |
+| `memory_leak` | **0.200** (1/5) | 0.200 | 1 / 0 / 4 | Attributable to Model in 1 of 5 seeds (median time to open: 515.0s, ready: 2590.0s); undetected in the other 4 within the 3000-sample test window. Limits-only mode detects 0 of 5 seeds. In the saturation table, 3.9% of fault-window samples are above lower against 1.9% in control, and 0.5% above upper vs 0.1% in control (Fault Med 0.0129 vs Ctrl Med -0.0292). *(Possible cause, not measured: gradual RAM ramp produces weak anomaly scores that rarely cross upper threshold within the test window).* |
+| `service_down` | **0.000** (0/5) | 0.000 | 0 / 0 / 5 | Undetected in all 5 seeds (time to ready: n/a). In the saturation table, fault and control distributions are indistinguishable: 2.3% of fault-window samples are above lower against 2.3% in control, 0.0% above upper vs 0.3% in control (Fault Med 0.0437 vs Ctrl Med -0.0430). *(Possible cause, not measured: drop in CPU and network looks statistically similar to healthy idle states).* |
 
-### Finding: Model Contribution Beyond Fixed Limits
-For some faults, the statistical model adds little or nothing beyond the fixed safety limits:
-- `config_error` is credited primarily to the fixed limits (4 of 5 seeds).
-- `memory_leak` is only weakly detected by the model (1 of 5 seeds).
-- `service_down` is invisible to both model and limits.
+### Finding: Model Contribution and Fixed Limits Attribution
+- For `config_error`, the synthetic generator adds about 45 CPU points and changes nothing else. The fixed safety limit receives primary attribution in 4 of 5 seeds due to the tie-breaking rule (ties go to LIMIT). However, the model also strongly sees the fault (41.7% of fault samples above lower threshold vs 1.2% in control, and 5.5% above upper vs 0.1% in control).
+- For `memory_leak`, detection is weak (1 of 5 seeds confirmed; 3.9% of samples above lower threshold vs 1.9% in control). The model does not reliably escalate gradual memory ramps before the fixed limit floor.
+- For `service_down`, the fault is invisible to both model and limits under the current synthetic generator.
 - The signatures for `service_down` and `config_error` are recognized placeholders until Phase V1.
-Per developer gate instruction, this is recorded as an empirical finding and work continues.
+Per developer gate instruction, these are recorded as empirical findings and work continues.
 
 ---
 
@@ -87,6 +86,7 @@ The following boundaries and limitations are explicitly acknowledged:
 4. **Memory leak contamination risk:** Because `memory_leak` was confirmed in only 1 of 5 seeds, in the other 4 seeds the gradual memory escalation remains unflagged as an incident. Consequently, periodic retraining will absorb the elevated RAM usage into its rolling baseline normal until the fixed hard floor (90% RAM) trips.
 5. **Margin coverage scope:** The `1800s` exclusion margin strictly protects the lead-in period prior to `READY_FOR_PLANNING` (i.e. `incident_confirmed`). Samples during transient noise opens that do not escalate to READY are not excluded and do not create exclusion margins.
 6. **Static report vs Replay false-alarm rates:** The static report (Section 3: 0.110 mean, 0.185 max false READY/h) evaluates one single frozen model over 7 simulated days without adaptation, overstating the false-alarm rate. In contrast, the retrain-aware replay (Section 5: 0.063 mean, 0.089 worst seed false READY/h) adapts to baseline drift and reflects the actual live agent architecture.
+7. **Per-feature attribution is unmeasured:** The report shows scores and detections, not which feature drove a detection, so per-feature explanations are hypotheses until V2.
 
 ---
 
