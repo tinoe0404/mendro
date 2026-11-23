@@ -4,8 +4,8 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D8 of 10 complete. Branch: `phase-T2-detector`.
-- **Next Step**: Prompt D9 (The detection report, `make detector-report`, evaluation on normal and 5 fault shapes).
+- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D9 of 10 complete. Branch: `phase-T2-detector`.
+- **Next Step**: Prompt D10 (Standards audit, review, gate, and sign-off).
 
 ## Build Order (Objectives)
 
@@ -553,7 +553,194 @@ The exact public signatures depended on for Prompt D8:
 - Nothing. All gates, linters, strict mypy type checks, architecture contracts, and unit/integration tests passed cleanly.
 
 #### What Is Next
-- **Prompt D9**: The detection report (`make detector-report`, evaluation on normal run and 5 fault shapes).
+- **Prompt D9**: The detection report (`make detector-report`, evaluation on normal run and 5 fault shapes) — **DONE**.
+- **Prompt D10**: Standards audit, review, gate, and sign-off.
+
+---
+
+### Prompt D9 Summary: Detection Evaluation Report, Figures, CLI, and Live Test
+
+#### What Was Done
+1. **Architecture Isolation (`Matplotlib isolation`)**:
+   - Added `Matplotlib isolation` contract to `backend/pyproject.toml` (`forbidden_modules = ["matplotlib"]`, `ignore_imports = ["mendro.detector.report_figures -> matplotlib"]`).
+   - Added `test_matplotlib_only_imported_by_report_figures` to `backend/tests/test_arch.py`. Verified `make arch` passes (13 kept, 0 broken) and catches unauthorized imports.
+2. **Pure Report Domain Logic (`backend/src/mendro/detector/report.py`)**:
+   - Implemented `ReportConfig`, `SeedSet`, `seeds_for`, `PrecomputedScorer`, `run_stream`, `WindowScores`, `window_scores`, `FaultMetrics`, `fault_metrics`, `NormalMetrics`, `normal_metrics`, `in_sample_shares`, `SeedRun`, `FaultSummary`, `ModeSummary`, `Summary`, `FigureArtifact`, `Report`, `ReportCriteria`, `CriterionResult`, `evaluate_criteria`, and `run_report`.
+   - Compares every fault run against an exact paired `CONTROL` run (same seed with no fault injected) to measure attributable detections vs control coincidences.
+   - Evaluates both `model_plus_limits` and `limits_only` modes across multiple seeds.
+   - Tested in `backend/tests/detector/test_report.py` (12 unit and property tests).
+3. **Report Output Formatting and CSV Export (`backend/src/mendro/detector/report_output.py`)**:
+   - Implemented `format_text` for clean fixed-width console output with 4 sections: configuration header, detections per fault and mode, anomaly score saturation, false alarms/rates, and acceptance criteria.
+   - Implemented `build_csv_rows` and `write_csv` exporting machine-readable long-format data (`section, mode, subject, seed, metric, value`).
+   - Tested in `backend/tests/detector/test_report_output.py` (4 unit tests).
+4. **Diagnostic Figure Generation (`backend/src/mendro/detector/report_figures.py`)**:
+   - Implemented `write_figures(artifacts, out_dir)` rendering publication-quality two-subplot stacked figures.
+   - Matplotlib safety: strictly uses `matplotlib.figure.Figure` directly (zero `matplotlib.pyplot` imports, thread-safe, no global state, headless). Sets `MPLCONFIGDIR=/tmp/matplotlib` to operate cleanly within sandboxed environments.
+   - Two subplots: Top shows anomaly score trajectory with thresholds, shaded fault window, incident bands, and distinct markers for MODEL vs LIMIT. Bottom shows primary physical metric against fixed policy limits.
+   - Tested in `backend/tests/detector/test_report_figures.py` (verifies 5 PNG files, valid magic bytes, non-empty, and verifies `matplotlib.pyplot` is never imported).
+5. **CLI Entry Point & Acceptance Criteria Gates (`backend/src/mendro/detector/__main__.py`)**:
+   - Implemented `main(argv)` with single entry point `python -m mendro.detector` (no subcommands).
+   - Supports `--seeds`, `--train-samples`, `--normal-samples`, `--fault-samples`, `--fault-onset-index`, `--fault-duration-samples`, `--base-seed`, `--out-dir`, `--no-figures`, and acceptance criteria flags (`--min-detection-rate`, `--max-time-to-ready-s`, `--max-time-to-open-s`, `--max-false-ready-per-hour`, `--max-false-open-per-hour`, `--required-faults`).
+   - Dynamically loads policy thresholds via `load_policy()`.
+   - Tested in `backend/tests/detector/test_report_cli.py` (8 unit/bounded tests).
+6. **Makefile Targets**:
+   - Added `detector-report`: `cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector`
+   - Added `detector-report-quick`: `cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector --seeds 2 --train-samples 3000 --normal-samples 20000 --no-figures`
+7. **Live Hardware Pipeline Test (`backend/tests/test_live.py`)**:
+   - Added `@pytest.mark.live` integration test executing real `PsutilReader` and `OwnProcessSet` via `build_pipeline` with SQLite storage.
+   - Runs 8 ticks ~1s apart: verifies zero exceptions, cold-start rows record `detection_level` (evaluated by fixed limits) and `anomaly_score NULL`, and flag consistency (`during_incident == previous tick incident_open`).
+
+---
+
+### T2 detector report (synthetic, Mac, not final)
+
+**Run Environment & Execution Details:**
+- **Execution Command**: `make detector-report` (`cd backend && PYTHONPATH=src ../.venv/bin/python -m mendro.detector`)
+- **Wall-clock Time**: 54.2 seconds on Apple Silicon (Mac)
+- **Artifacts Written to `evaluation/out/detector/`**:
+  - `report.csv` (48,615 bytes)
+  - `detector_disk_temp_files.png` (262,202 bytes)
+  - `detector_disk_logs.png` (276,651 bytes)
+  - `detector_memory_leak.png` (289,005 bytes)
+  - `detector_service_down.png` (295,721 bytes)
+  - `detector_config_error.png` (303,326 bytes)
+
+```text
+================================================================================
+MENDRO DETECTION EVALUATION REPORT
+================================================================================
+SYNTHETIC DATA. Not final. service_down and config_error signatures are placeholders until V1.
+
+Configuration Summary:
+  Seeds: 5 (base_seed=1234)
+  Training: 17280 samples (24.0 h at 5.0s interval)
+  Held-out Normal: 120960 samples (168.0 h at 5.0s interval)
+  Fault Episodes: 3000 samples (onset: 1000, duration: 1000)
+  Threshold Percentiles: lower=99.0%, upper=99.9%
+  Persistence Window: 3-of-5 (clear: 5)
+  Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min
+  Mean thresholds: lower=0.1053, upper=0.1591
+  Versions: numpy=2.5.4, scikit-learn=1.9.1
+
+--------------------------------------------------------------------------------
+1. Detections per Fault and Mode
+--------------------------------------------------------------------------------
+Fault             Mode               Attrib.  Raw      Sources (M/L/None)   Time to Open       Time to Ready     
+-------------------------------------------------------------------------------------------------------------------
+disk_temp_files   model_plus_limits  1.000    1.000    5 / 0 / 0            55.0s/70.0s/140.0s 315.0s/955.0s/2120.0s
+disk_temp_files   limits_only        1.000    1.000    0 / 5 / 0            3495.0s/3495.0s/3495.0s 3505.0s/3505.0s/3505.0s
+disk_logs         model_plus_limits  1.000    1.000    5 / 0 / 0            15.0s/30.0s/110.0s 690.0s/925.0s/2500.0s
+disk_logs         limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+memory_leak       model_plus_limits  0.200    0.200    1 / 0 / 4            65.0s/515.0s/1700.0s 2590.0s/2590.0s/2590.0s
+memory_leak       limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+service_down      model_plus_limits  0.000    0.000    0 / 0 / 5            0.0s/20.0s/1850.0s n/a               
+service_down      limits_only        0.000    0.000    0 / 0 / 5            n/a                n/a               
+config_error      model_plus_limits  1.000    1.000    1 / 4 / 0            0.0s/0.0s/5.0s     55.0s/1035.0s/2580.0s
+config_error      limits_only        1.000    1.000    0 / 5 / 0            45.0s/1025.0s/4600.0s 55.0s/1035.0s/4610.0s
+
+--------------------------------------------------------------------------------
+2. Anomaly Score Saturation per Fault (Model Mode)
+--------------------------------------------------------------------------------
+Fault             Fault Med  Ctrl Med   Fault p95  Ctrl p95   F > Lower  C > Lower  F > Upper  C > Upper 
+-------------------------------------------------------------------------------------------------
+disk_temp_files   0.0801     -0.0580    0.1367     0.0507     15.1%      0.8%       3.3%       0.1%      
+disk_logs         0.0834     -0.0400    0.1422     0.0606     17.5%      1.8%       3.6%       0.0%      
+memory_leak       0.0129     -0.0292    0.0977     0.0571     3.9%       1.9%       0.5%       0.1%      
+service_down      0.0437     -0.0430    0.0909     0.0708     2.3%       2.3%       0.0%       0.3%      
+config_error      0.1087     -0.0460    0.1610     0.0544     41.7%      1.2%       5.5%       0.1%      
+  (Reference thresholds: lower=0.1053, upper=0.1591)
+
+--------------------------------------------------------------------------------
+3. False Alarms and Rate Statistics per Mode
+--------------------------------------------------------------------------------
+Mode               Opens/h (mean/max)   Ready/h (mean/max)   Ready (Lim/Mod)  In-sample (L/U)   Held-out (L/U)   
+--------------------------------------------------------------------------------------------------------------
+model_plus_limits  13.970 / 15.452      0.110 / 0.185        0 / 92           1.0% / 0.1%       3.4% / 0.5%      
+limits_only        0.000 / 0.000        0.000 / 0.000        0 / 0            1.0% / 0.1%       0.0% / 0.0%      
+
+--------------------------------------------------------------------------------
+4. Acceptance Criteria Evaluation
+--------------------------------------------------------------------------------
+No pass criteria set (decision D11).
+
+Wrote CSV report: ../evaluation/out/detector/report.csv
+Wrote figure: ../evaluation/out/detector/detector_disk_temp_files.png
+Wrote figure: ../evaluation/out/detector/detector_disk_logs.png
+Wrote figure: ../evaluation/out/detector/detector_memory_leak.png
+Wrote figure: ../evaluation/out/detector/detector_service_down.png
+Wrote figure: ../evaluation/out/detector/detector_config_error.png
+```
+
+#### Detailed Empirical Analysis
+
+1. **Attributable Detections vs Misses**:
+   - `disk_temp_files`: **100% attributable detection** (5 of 5 seeds reach READY). Mean time to open: 70.0s; mean time to ready: 955.0s.
+   - `disk_logs`: **100% attributable detection** (5 of 5 seeds reach READY). Mean time to open: 30.0s; mean time to ready: 925.0s.
+   - `config_error`: **100% attributable detection** (5 of 5 seeds reach READY). Fast detection: open in 0.0s (immediate first tick breach); ready in 1035.0s mean.
+   - `memory_leak`: **20% attributable detection** (1 of 5 seeds reach READY, 4 of 5 missed). Injected leak rate is 0.25%/min. Over the 1000-sample (5000s ≈ 83.3 min) fault window, total added RAM is only ~20.8 percentage points (starting from ~48% to ~69%). This remains well below the 90% fixed limit, and the Isolation Forest only weakly separates this gradual univariate drift from normal background variation (only 3.9% of fault samples exceed the lower threshold).
+   - `service_down`: **0% detection** (0 of 5 seeds reach READY, all 5 missed). Injected synthetic signature suppresses CPU and network activity (multipliers 0.15 and 0.1). Isolation Forest anomaly scores focus on multi-dimensional deviations, but quiet workloads have low scores, and fixed upper limits (90%) are never breached when activity drops. As anticipated in `VM_FREE_TRACK.md` §12.1, detecting service termination via metric absence requires active process monitoring or app-level probes (deferred to V1).
+
+2. **Raw vs Attributable Detection Rates**:
+   - In this 5-seed run, **raw detection rate equals attributable detection rate for all 5 fault shapes** (1.000 vs 1.000, 0.200 vs 0.200, 0.000 vs 0.000).
+   - Reason: Across the paired control runs (identical random seeds with zero fault injected), no control run experienced a READY event inside the fault onset window `[1000, 2000)`. Thus, every READY observed during the fault window was genuinely induced by the injected anomaly rather than background noise coincidence.
+
+3. **Model vs Limit Detection Sources**:
+   - In `model_plus_limits`:
+     - `disk_temp_files`: **5 of 5 from MODEL** (0 from LIMIT). The Isolation Forest catches the abnormal disk growth rate and score elevation hundreds of samples before disk usage hits 90%.
+     - `disk_logs`: **5 of 5 from MODEL** (0 from LIMIT). Disk reaches only ~65% at window end; the model makes the catch entirely on trailing growth and multi-feature patterns.
+     - `memory_leak`: **1 of 1 detected episode from MODEL** (0 from LIMIT).
+     - `config_error`: **1 from MODEL, 4 from LIMIT**. The massive CPU addition (+45% on top of 25-35% baseline with bursts) rapidly triggers the 90.0% CPU fixed limit, demonstrating the safety backstop.
+   - In `limits_only`:
+     - `disk_temp_files`: 5 of 5 from LIMIT, but takes **3495.0s** to open and **3505.0s** to reach ready (vs 70.0s / 955.0s for the model).
+     - `config_error`: 5 of 5 from LIMIT (mean time to ready: 1035.0s).
+     - `disk_logs`, `memory_leak`, `service_down`: 0 of 5 detected.
+
+4. **Anomaly Score Saturation**:
+   - Comparing median and p95 scores in the fault window vs control run:
+     - `disk_temp_files`: Median jumps from -0.0580 to +0.0801; p95 jumps from 0.0507 to 0.1367. 15.1% of samples exceed the lower threshold (vs 0.8% in control); 3.3% exceed the upper threshold (vs 0.1% in control). Clear, robust saturation.
+     - `disk_logs`: Median jumps from -0.0400 to +0.0834; p95 jumps from 0.0606 to 0.1422. 17.5% exceed lower; 3.6% exceed upper. Clear saturation.
+     - `config_error`: Median jumps from -0.0460 to +0.1087; p95 jumps from 0.0544 to 0.1610. 41.7% exceed lower; 5.5% exceed upper. Heavily saturated.
+     - `memory_leak`: Median shifts slightly from -0.0292 to +0.0129; p95 reaches 0.0977 (below the 0.1053 lower threshold). Only 3.9% exceed lower (vs 1.9% in control) and 0.5% exceed upper. Insufficient score saturation within 1000 samples.
+     - `service_down`: Median is +0.0437 vs -0.0430; p95 is 0.0909 vs 0.0708. 2.3% exceed lower in both fault and control! 0.0% exceed upper. Zero score saturation.
+
+5. **In-Sample vs Held-Out False Alarm Gap**:
+   - In-sample shares: Lower = 1.0%, Upper = 0.1% (exact calibrated percentiles on 17,280 training samples).
+   - Held-out shares: Lower = 3.4% (3.4× calibration), Upper = 0.5% (5× calibration).
+   - *Why this gap occurs:* The synthetic normal load includes non-stationary burst mechanisms: an AR(1) autoregressive noise process with temporal clustering (`CPU_AR_PHI=0.9`), plus discrete random burst episodes (`CPU_BURST_PROB=0.004` and `NET_SPIKE_PROB=0.002`). Over a 168-hour (7-day, 120,960 samples) held-out stream, compound multi-feature burst combinations occur that were not sampled in the 24-hour training window. This empirical distribution drift inflates raw upper-tail excursions.
+
+6. **Limits-Only Mode Comparison**:
+   - `limits_only` catches only 2 of the 5 faults: `disk_temp_files` and `config_error`.
+   - Detection speed: For `disk_temp_files`, `model_plus_limits` detects the fault in **70.0s** (time to open), whereas `limits_only` takes **3495.0s** (~58 minutes) — the model catches the fault **50× faster**.
+   - `limits_only` completely fails to catch `disk_logs` and `memory_leak` because neither breaches the arbitrary 90% threshold during the 83-minute fault window.
+
+7. **Normal Operation False Alarm Rate (Human Acceptability)**:
+   - On the 168-hour held-out normal run:
+     - `Opens/h`: mean 13.970, max 15.452.
+     - `Ready/h`: mean **0.110**, max **0.185**.
+     - Across the 5 seeds (840 total simulated hours), 92 false READY events occurred (all MODEL, 0 LIMIT).
+     - Rate in human terms: **~1 false ready event every 9.1 hours** (~2.6 per day).
+     - *Is it acceptable?* For an autonomous agent that proposes reversible, non-destructive investigations, 2–3 idle reviews per day is operationally viable. However, for fully automated remediations without supervision, 0.11/h is high. The persistence window (3-of-5 with 5-sample clear hysteresis) filters out ~99.2% of raw `OPENED` bursts (which occur 14 times per hour). Adjusting `upper_percentile` to 99.95% or requiring 4-of-5 persistence at the T2 developer gate could further suppress false alarms.
+
+8. **Are These Numbers Final?**:
+   - **No.** The report header states: *"SYNTHETIC DATA. Not final. service_down and config_error signatures are placeholders until V1."*
+   - Real system noise profiles, actual OS memory cache behaviors, real disk logging patterns, and true multi-process interactions will be measured on the Debian VM during Objective 1 VM validation (Phase V1 and V2).
+
+#### Test Suite and Verification Status
+- **Pytest**: **733 passed, 8 deselected** in 190.40s.
+- **Opt-in Live Tests (`make test-live`)**: **8 passed, 733 deselected** in 34.40s (real psutil and SQLite on macOS).
+- **Architecture Contracts (`make arch`)**: **13 kept, 0 broken**.
+- **Coverage of New Modules**:
+  - `backend/src/mendro/detector/report.py`: **98%** (432 stmts, 7 miss)
+  - `backend/src/mendro/detector/report_figures.py`: **100%** (59 stmts, 0 miss)
+  - `backend/src/mendro/detector/report_output.py`: **98%** (170 stmts, 4 miss)
+  - `backend/src/mendro/detector/__main__.py`: **82%** (135 stmts, 24 miss on CLI error paths)
+  - Full codebase coverage: **98%** (2962 stmts, 65 miss).
+
+#### What Failed
+- Nothing. All 733 unit/integration tests, 8 live tests, strict mypy type checks, ruff linters, import-linter contracts, and the 5-seed report run passed cleanly.
+
+#### What Is Next
+- **Prompt D10**: Close-out, code and architecture standards audit, and developer sign-off at the T2 gate.
 
 ---
 

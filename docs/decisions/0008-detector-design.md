@@ -107,6 +107,16 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
 - **Why:** Connects collection, detection, and persistence safely without coupling layers or creating import cycles. Guarantees failure isolation between telemetry and detection, preserves historical levels, and ensures immediate model availability upon restart.
 - **Approval:** Implemented and verified in Prompt D8; subject to final review at T2 gate.
 
+### D16. Synthetic Detection Report CLI and Matplotlib Isolation (Prompt D9)
+- **Decision:**
+  - `detector/report.py` provides pure domain computation, comparing multi-seed fault runs against paired control runs (same seed, no fault) to measure attributable detections, time to open/ready, saturation, and in-sample vs held-out false alarm rates.
+  - `detector/report_output.py` formats text reports with fixed-width tables and exports long-format machine-readable CSV (`report.csv`).
+  - `detector/report_figures.py` generates diagnostic figures using `matplotlib.figure.Figure` directly (no `pyplot`, thread-safe, no display server).
+  - `detector/__main__.py` exposes a single entry point (`python -m mendro.detector`, no subcommands) with optional acceptance criteria evaluation flags.
+  - Added `Matplotlib isolation` contract in `pyproject.toml` ensuring `matplotlib` is imported strictly by `report_figures.py`.
+- **Why:** Delivers empirical evidence for the T2 threshold gate without leaking plotting libraries into core detector logic or agent services.
+- **Approval:** Implemented and verified in Prompt D9.
+
 
 ---
 

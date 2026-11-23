@@ -276,7 +276,7 @@ Seeded numpy generator, no global state. **Normal load:** CPU around 15 to 35 pe
 **As built (D3).** Normal load constants: `CPU_MEAN=25`, `CPU_DAILY_AMPLITUDE=8`, `CPU_AR_PHI=0.9`, `CPU_AR_NOISE_SD=3.0` (stationary AR(1) with `innov_sd ≈ 1.308`), `CPU_BURST_PROB=0.004` (length 3–10, height 20–35); `RAM_MEAN=48`, `RAM_STEP_SD=0.15`, `RAM_REVERSION_SPEED=0.001`; `DISK_START=55`, `DISK_DRIFT_PER_MIN=0.0005`, `DISK_NOISE_SD=0.02`; `NET_MEDIAN=150`, `NET_SIGMA=0.9`, `NET_SPIKE_PROB=0.002` (5×–10×). Fault rates: `DISK_TEMP_FILES_RATE=0.6 %/min`, `DISK_LOGS_RATE=0.12 %/min`, `MEMORY_LEAK_RATE=0.25 %/min`, `SERVICE_DOWN_CPU_MULT=0.15`, `SERVICE_DOWN_NET_MULT=0.1`, `CONFIG_ERROR_CPU_ADD=45`. Caps: `RAM_CAP=99`, `DISK_CAP=99`. Labels use a half-open `[onset_ts, end_ts)` window. Seven independent child RNG streams via `SeedSequence.spawn(7)` ensure prefix stability. Growth rate uses trailing difference over `growth_window_s` (the real collector uses least-squares; V2 validates). Generation of 120,960 samples (7 sim-days at 5 s) takes ~0.7 s.
 
 ### 12.2 Report (`make detector-report`)
-Runs with a fixed seed set (default 5 seeds) so ranges, not single numbers, are shown. Outputs a printed table, `evaluation/out/detector_report.csv`, and one figure per fault shape (score, both thresholds, incident window). `evaluation/out/` is gitignored.
+Runs with a fixed seed set (default 5 seeds) so ranges, not single numbers, are shown. Outputs a printed table, `evaluation/out/detector/report.csv`, and one figure per fault shape (score, both thresholds, incident window). `evaluation/out/` is gitignored.
 
 | Measure | Definition |
 |---|---|
@@ -288,6 +288,24 @@ Runs with a fixed seed set (default 5 seeds) so ranges, not single numbers, are 
 | Source split | Share of detections decided by the model versus the fixed limit |
 
 Pass criteria are **proposed** and the developer sets them at the gate: every shape reaches ready in every seed, and false ready per hour is below a stated figure. The report prints numbers only from real runs.
+
+**As built (D9).**
+- **Architecture and Modules:**
+  - `detector/report.py`: Pure domain logic and computation. Implements `ReportConfig`, `SeedRun`, `Summary`, `run_report`, and `evaluate_criteria`. Evaluates both `model_plus_limits` and `limits_only` modes, and compares every fault run against a paired exact `CONTROL` run (same seed with no fault injected) to attribute detections.
+  - `detector/report_output.py`: Output generation. Implements `format_text` for human-readable terminal rendering with fixed-width tables, and `write_csv` (`build_csv_rows`) for machine-readable long-format CSV export.
+  - `detector/report_figures.py`: Publication-quality diagnostics. Implements `write_figures`, rendering two-subplot stacked figures using `matplotlib.figure.Figure` directly (thread-safe, no global `pyplot` state).
+  - `detector/__main__.py`: CLI entry point (`python -m mendro.detector`). The detector has a single CLI entry point (no subcommands) because the detector is an embedded component whose only operational CLI need is evaluation and threshold acceptance.
+- **CLI Options:**
+  - Core: `--seeds` (default: 5), `--train-samples` (default: 17280), `--normal-samples` (default: 120960), `--fault-samples` (default: 3000), `--fault-onset-index` (default: 1000), `--fault-duration-samples` (default: 1000), `--base-seed` (default: 1234).
+  - Output: `--out-dir` (default: `evaluation/out/detector`), `--no-figures` (skip PNG generation).
+  - Acceptance Criteria: `--min-detection-rate`, `--max-time-to-ready-s`, `--max-time-to-open-s`, `--max-false-ready-per-hour`, `--max-false-open-per-hour`, `--required-faults`. Returns exit code 0 on pass, 1 on criteria failure or `ModelError`, 2 on argparse error, 130 on SIGINT.
+- **Makefile Targets:**
+  - `make detector-report`: Runs full evaluation (5 seeds, 17280 train, 120960 normal, exports CSV and 5 figures).
+  - `make detector-report-quick`: Fast version for pre-commit (2 seeds, 3000 train, 20000 normal, `--no-figures`).
+- **Architectural Isolation:**
+  - Matplotlib is isolated via an `import-linter` contract (`Matplotlib isolation`) ensuring `matplotlib` is imported ONLY by `mendro.detector.report_figures`.
+- **Name Map:**
+  - Real names used throughout: `score_to_level`, `score_sample`, `score_samples`.
 
 ## 13. Test plan
 
