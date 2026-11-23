@@ -175,3 +175,42 @@ class TestStepGuard:
 
         assert guard.failures == num_threads * calls_per_thread
         assert guard.consecutive_failures == num_threads * calls_per_thread
+
+
+class TestThresholdAlert:
+    """Tests for ThresholdAlert once-per-run warning and recovery logging."""
+
+    def test_warning_at_threshold_and_recovery_info(self, caplog: pytest.LogCaptureFixture) -> None:
+        from mendro.support.guard import ThresholdAlert
+
+        logger = logging.getLogger("test.alert")
+        alert = ThresholdAlert(
+            "TestAlert",
+            logger=logger,
+            threshold=1,
+            warning_format="%s is alert: %s (consecutive: %d)",
+            recovery_format="%s recovered after %d consecutive occurrences",
+        )
+
+        with caplog.at_level(logging.INFO, logger="test.alert"):
+            # Occurrence 1: triggers WARNING at threshold 1
+            alert.trigger("bad state")
+            assert len(caplog.records) == 1
+            rec1 = caplog.records[0]
+            assert rec1.levelno == logging.WARNING
+            assert "TestAlert is alert: bad state (consecutive: 1)" in rec1.message
+
+            # Occurrence 2: does NOT repeat warning
+            alert.trigger("still bad")
+            assert len(caplog.records) == 1
+
+            # Recovery: logs INFO with total consecutive count
+            alert.recover()
+            assert len(caplog.records) == 2
+            rec2 = caplog.records[1]
+            assert rec2.levelno == logging.INFO
+            assert "TestAlert recovered after 2 consecutive occurrences" in rec2.message
+
+            # Subsequent recovery when not alerted does NOT log
+            alert.recover()
+            assert len(caplog.records) == 2

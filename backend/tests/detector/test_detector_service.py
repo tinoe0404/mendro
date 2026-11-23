@@ -145,8 +145,83 @@ class TestDetectorServiceCheck:
         stats = service.stats()
         assert stats.checks == 1
         assert stats.insufficient_data == 1
+        assert stats.starved == 0
         assert stats.retrain_successes == 0
         assert stats.retrain_failures == 0
+
+    def test_starvation_when_model_exists_and_retrain_returns_none(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        settings = DetectorSettings(retrain_interval_s=3600.0)
+        clock = FakeClock(1000.0)
+        detector = _build_test_detector(settings)
+        bundle = _make_dummy_bundle(trained_at=1000.0)
+        detector.swap_bundle(bundle)
+
+        # Retrainer returns None (starvation)
+        retrainer = ScriptedRetrainer([None])
+        service = DetectorService(detector, retrainer, clock, settings)
+
+        clock.advance(4000.0)
+        with caplog.at_level(logging.WARNING, logger="mendro.detector.service"):
+            swapped = service.check()
+
+        assert swapped is False
+        stats = service.stats()
+        assert stats.checks == 1
+        assert stats.starved == 1
+        assert stats.insufficient_data == 0
+        assert stats.retrain_successes == 0
+
+        # One WARNING logged for starvation
+        warn_msgs = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warn_msgs) == 1
+        expected_msg = "Model retraining is starved: clean samples below min_train_samples"
+        assert expected_msg in warn_msgs[0].message
+        assert "consecutive starved checks: 1" in warn_msgs[0].message
+
+    def test_starvation_warning_not_repeated_and_recovers(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        settings = DetectorSettings(retrain_interval_s=3600.0)
+        clock = FakeClock(1000.0)
+        detector = _build_test_detector(settings)
+        bundle1 = _make_dummy_bundle(trained_at=1000.0)
+        detector.swap_bundle(bundle1)
+
+        bundle2 = _make_dummy_bundle(trained_at=9000.0)
+        # Check 1: None (starved 1), Check 2: None (starved 2), Check 3: bundle2 (recovered)
+        retrainer = ScriptedRetrainer([None, None, bundle2])
+        service = DetectorService(detector, retrainer, clock, settings)
+
+        with caplog.at_level(logging.INFO, logger="mendro.detector.service"):
+            # Check 1: Starved (warning logged)
+            clock.advance(3600.0)
+            service.check()
+            warn_msgs = [r for r in caplog.records if r.levelno == logging.WARNING]
+            assert len(warn_msgs) == 1
+
+            # Check 2: Still starved (no new warning)
+            clock.advance(3600.0)
+            service.check()
+            warn_msgs = [r for r in caplog.records if r.levelno == logging.WARNING]
+            assert len(warn_msgs) == 1  # Not repeated!
+
+            # Check 3: Recovered (info logged)
+            clock.advance(3600.0)
+            swapped = service.check()
+            assert swapped is True
+            info_msgs = [
+                r for r in caplog.records if r.levelno == logging.INFO and "recovered" in r.message
+            ]
+            assert len(info_msgs) == 1
+            assert "Model retraining recovered" in info_msgs[0].message
+            assert "2 consecutive starved checks" in info_msgs[0].message
+
+        stats = service.stats()
+        assert stats.starved == 2
+        assert stats.insufficient_data == 0
+        assert stats.retrain_successes == 1
 
     def test_fresh_model_skips_retraining(self) -> None:
         settings = DetectorSettings(retrain_interval_s=3600.0)
@@ -545,7 +620,9 @@ class TestDetectorServiceProperty:
         script: list[ModelBundle | None | Exception] = []
         expected_successes = 0
         expected_insufficient = 0
+        expected_starved = 0
         expected_failures = 0
+        has_model = False
 
         for tok in script_tokens:
             if tok == "bundle":
@@ -568,10 +645,14 @@ class TestDetectorServiceProperty:
             if tok == "bundle":
                 assert res is True
                 expected_successes += 1
+                has_model = True
                 assert detector.thresholds is not None  # model has updated
             elif tok == "none":
                 assert res is False
-                expected_insufficient += 1
+                if has_model:
+                    expected_starved += 1
+                else:
+                    expected_insufficient += 1
             else:
                 assert res is False
                 expected_failures += 1
@@ -580,4 +661,5 @@ class TestDetectorServiceProperty:
         assert stats.checks == len(script_tokens)
         assert stats.retrain_successes == expected_successes
         assert stats.insufficient_data == expected_insufficient
+        assert stats.starved == expected_starved
         assert stats.retrain_failures == expected_failures

@@ -12,7 +12,12 @@ import threading
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-__all__ = ["CONSECUTIVE_FAILURE_WARNING", "MISFIRE_GRACE_FRACTION", "StepGuard"]
+__all__ = [
+    "CONSECUTIVE_FAILURE_WARNING",
+    "MISFIRE_GRACE_FRACTION",
+    "StepGuard",
+    "ThresholdAlert",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -107,3 +112,73 @@ class StepGuard:
                 prev,
             )
         return True, result
+
+
+class ThresholdAlert:
+    """Manages threshold logging for consecutive anomalous events.
+
+    Tracks consecutive event occurrences and enforces:
+      - Log WARNING once per occurrence run when reaching the warning threshold.
+      - Suppress repeated warnings on subsequent occurrences while still anomalous.
+      - Log INFO once upon recovery if the warning threshold had been reached.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        logger: logging.Logger | None = None,
+        threshold: int = 1,
+        warning_format: str = "%s: %s (consecutive: %d)",
+        recovery_format: str = "%s recovered after %d consecutive occurrences",
+    ) -> None:
+        self.name = name
+        self.logger = logger or logging.getLogger(__name__)
+        self.threshold = threshold
+        self.warning_format = warning_format
+        self.recovery_format = recovery_format
+
+        self._lock = threading.Lock()
+        self._total: int = 0
+        self._consecutive: int = 0
+
+    @property
+    def total(self) -> int:
+        """Total number of triggered occurrences."""
+        with self._lock:
+            return self._total
+
+    @property
+    def consecutive(self) -> int:
+        """Current run of consecutive occurrences."""
+        with self._lock:
+            return self._consecutive
+
+    def trigger(self, detail: str = "") -> int:
+        """Record an anomalous occurrence.
+
+        Returns:
+            int: Updated consecutive count.
+        """
+        with self._lock:
+            self._total += 1
+            self._consecutive += 1
+            consecutive = self._consecutive
+
+        if consecutive == self.threshold:
+            self.logger.warning(self.warning_format, self.name, detail, consecutive)
+        return consecutive
+
+    def recover(self) -> int:
+        """Record recovery from the anomalous condition.
+
+        Returns:
+            int: Previous consecutive count before reset.
+        """
+        with self._lock:
+            prev = self._consecutive
+            self._consecutive = 0
+
+        if prev >= self.threshold:
+            self.logger.info(self.recovery_format, self.name, prev)
+        return prev

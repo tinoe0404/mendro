@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from mendro.config.settings import DetectorSettings
 from mendro.detector.detector import Detector
 from mendro.models.clock import Clock
-from mendro.support.guard import MISFIRE_GRACE_FRACTION, StepGuard
+from mendro.support.guard import MISFIRE_GRACE_FRACTION, StepGuard, ThresholdAlert
 
 __all__ = ["DetectorService", "DetectorStats"]
 
@@ -35,6 +35,7 @@ class DetectorStats(BaseModel):
     checks: int = Field(ge=0)
     retrain_successes: int = Field(ge=0)
     insufficient_data: int = Field(ge=0)
+    starved: int = Field(default=0, ge=0)
     retrain_failures: int = Field(ge=0)
     scoring_failures: int = Field(ge=0)
     last_trained_at: float | None = None
@@ -74,7 +75,18 @@ class DetectorService:
         self._checks: int = 0
         self._retrain_successes: int = 0
         self._insufficient_data: int = 0
+        self._starved: int = 0
         self._last_trained_at: float | None = None
+
+        # Starvation alerting: logs WARNING at threshold 1, suppresses repeats,
+        # and logs INFO on recovery
+        self._starvation_alert = ThresholdAlert(
+            "Model retraining",
+            logger=logger,
+            threshold=1,
+            warning_format="%s is starved: %s (consecutive starved checks: %d)",
+            recovery_format="%s recovered after %d consecutive starved checks",
+        )
 
         # Lifecycle flags
         self._started: bool = False
@@ -87,6 +99,7 @@ class DetectorService:
                 checks=self._checks,
                 retrain_successes=self._retrain_successes,
                 insufficient_data=self._insufficient_data,
+                starved=self._starved,
                 retrain_failures=self._retrain_guard.failures,
                 scoring_failures=self._detector.scoring_failures,
                 last_trained_at=self._last_trained_at,
@@ -117,12 +130,19 @@ class DetectorService:
             return False
 
         if bundle is None:
-            # Insufficient clean data to train; not a failure
             with self._lock:
-                self._insufficient_data += 1
+                if trained_at is None:
+                    # Cold start: insufficient clean data to train initial model
+                    self._insufficient_data += 1
+                else:
+                    # Starvation: existing model exists, but select_training_samples leaves too few
+                    self._starved += 1
+            if trained_at is not None:
+                self._starvation_alert.trigger("clean samples below min_train_samples")
             return False
 
-        # Model fitted successfully -> swap into detector
+        # Model fitted successfully -> recover starvation alert and swap into detector
+        self._starvation_alert.recover()
         self._detector.swap_bundle(bundle)
         with self._lock:
             self._retrain_successes += 1
