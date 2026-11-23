@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from mendro.collector.fakes import make_reading
 from mendro.config.settings import DetectorSettings
 from mendro.detector.fakes import InMemoryTrainingSource
 from mendro.detector.model import ModelBundle
@@ -117,8 +115,12 @@ class TestSelectTrainingSamplesTableDriven:
         # At 5s spacing, 940s is exactly 12 samples before 1000s:
         # Samples from 940s to 995s (12 samples) lie in [940, 1000) and must be dropped.
         # Sample at 935s is < 940s and must be KEPT.
-        clean_before = [_make_sample(float(t)) for t in range(800, 1000, 5)]  # 800..995 (40 samples)
-        flagged_run = [_make_sample(float(t), during_incident=True) for t in range(1000, 1050, 5)]  # 10 samples
+        clean_before = [
+            _make_sample(float(t)) for t in range(800, 1000, 5)
+        ]  # 800..995 (40 samples)
+        flagged_run = [
+            _make_sample(float(t), during_incident=True) for t in range(1000, 1050, 5)
+        ]  # 10 samples
         clean_after = [_make_sample(float(t)) for t in range(1050, 1200, 5)]  # 30 samples
 
         stream = clean_before + flagged_run + clean_after
@@ -272,8 +274,7 @@ class TestSelectTrainingSamplesProperties:
         # Sort by timestamp to satisfy non-decreasing requirement
         sorted_tuples = sorted(raw_samples, key=lambda x: x[0])
         samples = [
-            _make_sample(ts, during_incident=inc, llm_running=llm)
-            for ts, inc, llm in sorted_tuples
+            _make_sample(ts, during_incident=inc, llm_running=llm) for ts, inc, llm in sorted_tuples
         ]
 
         result = select_training_samples(samples, margin_s)
@@ -348,8 +349,7 @@ class TestRetrainer:
 
         clean1 = generate_normal(120, config=SyntheticConfig(seed=42, start_ts=0.0))
         flagged = [
-            _make_sample(float(600 + i * 5), during_incident=True, cpu=50.0)
-            for i in range(10)
+            _make_sample(float(600 + i * 5), during_incident=True, cpu=50.0) for i in range(10)
         ]
         clean2 = generate_normal(20, config=SyntheticConfig(seed=43, start_ts=700.0))
 
@@ -372,7 +372,10 @@ class TestRetrainer:
         clock = FakeClock(10000.0)
         settings = DetectorSettings(min_train_samples=100)
         # All samples identical -> zero variance -> fit_bundle raises ModelError
-        samples = [_make_sample(float(t), cpu=20.0, ram=40.0, disk=50.0, growth=0.0, net=100.0) for t in range(150)]
+        samples = [
+            _make_sample(float(t), cpu=20.0, ram=40.0, disk=50.0, growth=0.0, net=100.0)
+            for t in range(150)
+        ]
         source = InMemoryTrainingSource(samples)
         retrainer = Retrainer(source, settings, clock)
 
@@ -387,6 +390,6 @@ class TestRetrainer:
             def training_window(self, since: float, exclude_flagged: bool = True) -> list[Sample]:
                 raise RuntimeError("database corrupted")
 
-        retrainer = Retrainer(FaultySource(), settings, clock)  # type: ignore[arg-type]
+        retrainer = Retrainer(FaultySource(), settings, clock)
         with pytest.raises(RuntimeError, match="database corrupted"):
             retrainer.retrain()

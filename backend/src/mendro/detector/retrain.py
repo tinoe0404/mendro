@@ -121,4 +121,3 @@ class Retrainer:
             return fit_bundle(selected, self._settings, trained_at=now)
         except ValueError as exc:
             raise ModelError(str(exc)) from exc
-

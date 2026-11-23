@@ -204,6 +204,7 @@ source_modules = ["mendro"]
 forbidden_modules = ["apscheduler"]
 ignore_imports = [
     "mendro.collector.service -> apscheduler",
+    "mendro.detector.service -> apscheduler",
 ]
 
 [[tool.importlinter.contracts]]
