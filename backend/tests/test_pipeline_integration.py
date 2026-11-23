@@ -222,7 +222,7 @@ class TestModelTransition:
             col_svc, det_svc, detector, repo = _build_test_pipeline(db_path, clock, reader, stack)
             _warmup_tick(col_svc, clock, reader, ctr)
             _tick_n(col_svc, clock, reader, ctr, 150)
-            assert detector.mode == DetectionMode.COLD_START
+            assert detector.mode.value == "cold_start"
 
             # Retrain check -> should fit model
             trained = det_svc.check()
@@ -272,7 +272,7 @@ class TestLimitBreach:
             step_msgs = [r.getMessage() for r in caplog.records if r.name == "mendro.detector.step"]
             assert any("OPENED" in m for m in step_msgs)
             assert any("READY_FOR_PLANNING" in m for m in step_msgs)
-            assert detector.incident_open is True
+            assert bool(detector.incident_open) is True
 
             # Next sample should be flagged during_incident=True
             _tick_n(col_svc, clock, reader, ctr, 1)
@@ -289,7 +289,7 @@ class TestLimitBreach:
             with caplog.at_level(logging.INFO, logger="mendro.detector.step"):
                 _tick_n(col_svc, clock, reader, ctr, 5)
 
-            assert detector.incident_open is False
+            assert bool(detector.incident_open) is False
             clear_msgs = [
                 r.getMessage() for r in caplog.records if r.name == "mendro.detector.step"
             ]
@@ -320,9 +320,7 @@ class TestIsolation:
                 def export(self, sample: object) -> None:
                     raise RuntimeError("I'm broken")
 
-            fanout = FanOutExporter(
-                [BrokenExporter(), detection_step]  # type: ignore[list-item]
-            )
+            fanout = FanOutExporter([BrokenExporter(), detection_step])
 
             collector = Collector.from_settings(
                 settings=col_settings, reader=reader, clock=clock, flags=flags
@@ -373,7 +371,7 @@ class TestRestart:
             col_svc2, det_svc2, detector2, repo2 = _build_test_pipeline(
                 db_path, clock2, reader2, stack
             )
-            assert detector2.mode == DetectionMode.COLD_START
+            assert detector2.mode.value == "cold_start"
 
             # check() reads existing data from DB → trains → MODEL
             trained = det_svc2.check()
@@ -404,7 +402,7 @@ class TestFlaggedSampleExclusion:
 
             # Breach to open incident (persistence_m=1)
             _tick_n(col_svc, clock, reader, ctr, 1, breach=True)
-            assert detector.incident_open is True
+            assert bool(detector.incident_open) is True
 
             # 10 more normal ticks — first ones have during_incident=True
             _tick_n(col_svc, clock, reader, ctr, 10)
