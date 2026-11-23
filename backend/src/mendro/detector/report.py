@@ -525,6 +525,7 @@ class Report(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     config: ReportConfig
+    limits: FixedLimits
     seed_runs: list[SeedRun]
     thresholds: list[Thresholds]
     summary: Summary
@@ -825,6 +826,7 @@ def run_report(config: ReportConfig, limits: FixedLimits) -> Report:
     summary = _aggregate_summary(seed_runs)
     return Report(
         config=config,
+        limits=limits,
         seed_runs=seed_runs,
         thresholds=thresholds_list,
         summary=summary,

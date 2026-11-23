@@ -92,7 +92,11 @@ def format_text(report: Report, criteria_results: Sequence[CriterionResult] = ()
         f"  Persistence Window: {det_s.persistence_m}-of-{det_s.persistence_n} "
         f"(clear: {det_s.clear_samples})"
     )
-    lines.append("  Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min")
+    lim = report.limits
+    lines.append(
+        f"  Fixed limits: cpu {lim.cpu_pct:.1f}%, ram {lim.ram_pct:.1f}%, "
+        f"disk {lim.disk_pct:.1f}%, growth {lim.disk_growth_pct_per_min:.1f}%/min"
+    )
     lines.append(f"  Mean thresholds: lower={mean_low:.4f}, upper={mean_upp:.4f}")
     lines.append(f"  Versions: numpy={np_ver}, scikit-learn={skl_ver}")
     lines.append("")

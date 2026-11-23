@@ -56,7 +56,7 @@ class TestFormatText:
 
         # 2. Key parameters
         assert "Seeds: 2" in text_no_crit
-        assert "Fixed limits:" in text_no_crit
+        assert "Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min" in text_no_crit
         assert "Mean thresholds:" in text_no_crit
         assert "Versions:" in text_no_crit
 
@@ -94,6 +94,46 @@ class TestFormatText:
         assert "FAIL" in text
         assert "min_detection_rate: PASS" in text
         assert "max_false_ready_per_hour: FAIL" in text
+
+    def test_format_text_custom_non_policy_limits(self) -> None:
+        custom_limits = FixedLimits(
+            cpu_pct=77.0,
+            ram_pct=66.0,
+            disk_pct=55.0,
+            disk_growth_pct_per_min=3.5,
+        )
+        cfg = ReportConfig(
+            seeds=1,
+            train_samples=100,
+            normal_samples=1000,
+            fault_samples=400,
+            fault_onset_index=100,
+            fault_duration_samples=100,
+            base_seed=42,
+            detector_settings=DetectorSettings(min_train_samples=100, n_estimators=10),
+        )
+        report = run_report(cfg, custom_limits)
+        text = format_text(report, [])
+        assert "Fixed limits: cpu 77.0%, ram 66.0%, disk 55.0%, growth 3.5%/min" in text
+
+    def test_format_text_real_policy_limits(self) -> None:
+        from mendro.config.loader import load_policy
+
+        policy = load_policy()
+        real_limits = FixedLimits.from_thresholds(policy.thresholds)
+        cfg = ReportConfig(
+            seeds=1,
+            train_samples=100,
+            normal_samples=1000,
+            fault_samples=400,
+            fault_onset_index=100,
+            fault_duration_samples=100,
+            base_seed=42,
+            detector_settings=DetectorSettings(min_train_samples=100, n_estimators=10),
+        )
+        report = run_report(cfg, real_limits)
+        text = format_text(report, [])
+        assert "Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 2.0%/min" in text
 
 
 class TestWriteCsv:
