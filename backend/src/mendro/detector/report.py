@@ -16,6 +16,7 @@ from mendro.detector.detector import Detector
 from mendro.detector.limits import FixedLimits
 from mendro.detector.model import ModelBundle, fit_bundle, score_samples, score_to_level
 from mendro.detector.ports import Scorer
+from mendro.detector.report_replay import ReplaySummary
 from mendro.detector.synthetic import (
     FaultLabel,
     SyntheticConfig,
@@ -118,6 +119,7 @@ class ReportConfig(BaseModel):
     fault_duration_samples: int = Field(default=1_000)
     base_seed: int = Field(default=1234)
     interval_s: float = Field(default=5.0)
+    replay_seeds: int = Field(default=2, ge=0)
     detector_settings: DetectorSettings = Field(default_factory=DetectorSettings)
 
     @model_validator(mode="after")
@@ -530,6 +532,7 @@ class Report(BaseModel):
     thresholds: list[Thresholds]
     summary: Summary
     figure_artifacts: list[FigureArtifact] = Field(default_factory=list)
+    replay: ReplaySummary | None = None
 
 
 def _aggregate_summary(seed_runs: list[SeedRun]) -> Summary:
@@ -824,6 +827,13 @@ def run_report(config: ReportConfig, limits: FixedLimits) -> Report:
         )
 
     summary = _aggregate_summary(seed_runs)
+
+    replay_summary = None
+    if config.replay_seeds > 0:
+        from mendro.detector.report_replay import run_replay
+
+        replay_summary = run_replay(config, limits)
+
     return Report(
         config=config,
         limits=limits,
@@ -831,6 +841,7 @@ def run_report(config: ReportConfig, limits: FixedLimits) -> Report:
         thresholds=thresholds_list,
         summary=summary,
         figure_artifacts=figure_artifacts,
+        replay=replay_summary,
     )
 
 
@@ -869,9 +880,14 @@ class CriterionResult(BaseModel):
     passed: bool
     observed: float
     limit: float
+    source: str = "static"
 
 
-def evaluate_criteria(summary: Summary, criteria: ReportCriteria) -> list[CriterionResult]:
+def evaluate_criteria(
+    summary: Summary,
+    criteria: ReportCriteria,
+    replay: ReplaySummary | None = None,
+) -> list[CriterionResult]:
     """Evaluate summary metrics against provided criteria for model_plus_limits mode."""
     results: list[CriterionResult] = []
 
@@ -889,6 +905,7 @@ def evaluate_criteria(summary: Summary, criteria: ReportCriteria) -> list[Criter
                 passed=passed,
                 observed=min_rate,
                 limit=criteria.min_detection_rate,
+                source="faults",
             )
         )
 
@@ -896,7 +913,12 @@ def evaluate_criteria(summary: Summary, criteria: ReportCriteria) -> list[Criter
 
     # 2. False READY per hour (uses worst seed = max)
     if criteria.max_false_ready_per_hour is not None:
-        observed_ready = mode_sum.max_readys_per_hour
+        if replay is not None and replay.seeds:
+            observed_ready = replay.worst_readys_per_hour
+            source_ready = "replay"
+        else:
+            observed_ready = mode_sum.max_readys_per_hour
+            source_ready = "static"
         passed_ready = observed_ready <= criteria.max_false_ready_per_hour
         results.append(
             CriterionResult(
@@ -904,12 +926,18 @@ def evaluate_criteria(summary: Summary, criteria: ReportCriteria) -> list[Criter
                 passed=passed_ready,
                 observed=observed_ready,
                 limit=criteria.max_false_ready_per_hour,
+                source=source_ready,
             )
         )
 
     # 3. False OPEN per hour (uses worst seed = max)
     if criteria.max_false_open_per_hour is not None:
-        observed_open = mode_sum.max_opens_per_hour
+        if replay is not None and replay.seeds:
+            observed_open = replay.worst_opens_per_hour
+            source_open = "replay"
+        else:
+            observed_open = mode_sum.max_opens_per_hour
+            source_open = "static"
         passed_open = observed_open <= criteria.max_false_open_per_hour
         results.append(
             CriterionResult(
@@ -917,6 +945,7 @@ def evaluate_criteria(summary: Summary, criteria: ReportCriteria) -> list[Criter
                 passed=passed_open,
                 observed=observed_open,
                 limit=criteria.max_false_open_per_hour,
+                source=source_open,
             )
         )
 

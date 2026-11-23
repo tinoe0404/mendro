@@ -155,6 +155,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=1234,
         help="Base random seed for reproducible sequence spawning (default: 1234)",
     )
+    parser.add_argument(
+        "--replay-seeds",
+        type=_validate_non_negative_int,
+        default=2,
+        help="Number of seeds to run retrain-aware replay on (default: 2, 0 disables)",
+    )
 
     # Output options
     parser.add_argument(
@@ -264,6 +270,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         fault_onset_index=args.fault_onset_index,
         fault_duration_samples=args.fault_duration_samples,
         base_seed=args.base_seed,
+        replay_seeds=args.replay_seeds,
         detector_settings=det_settings,
     )
 
@@ -290,7 +297,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\nInterrupted by user.", file=sys.stderr)
         return 130
 
-    criteria_results = evaluate_criteria(report.summary, criteria) if criteria is not None else []
+    criteria_results = (
+        evaluate_criteria(report.summary, criteria, replay=report.replay)
+        if criteria is not None
+        else []
+    )
     text = format_text(report, criteria_results)
     print(text)
 

@@ -217,10 +217,49 @@ def format_text(report: Report, criteria_results: Sequence[CriterionResult] = ()
     else:
         for res in criteria_results:
             status = "PASS" if res.passed else "FAIL"
-            lines.append(
-                f"  {res.name}: {status} (observed: {res.observed:.3f}, limit: {res.limit:.3f})"
+            src_tag = (
+                f" (evaluated against {res.source})" if res.source in ("replay", "static") else ""
             )
+            obs_str = f"observed: {res.observed:.3f}, limit: {res.limit:.3f}"
+            lines.append(f"  {res.name}: {status} ({obs_str}){src_tag}")
     lines.append("")
+
+    # 6. Table 5: Retrain-aware Replay
+    if report.replay is not None and report.replay.seeds:
+        lines.append("-" * 80)
+        lines.append(
+            f"5. Retrain-aware Replay ({len(report.replay.seeds)} seeds, "
+            f"margin={report.config.detector_settings.exclusion_margin_s:.1f}s)"
+        )
+        lines.append("-" * 80)
+        header_t5 = (
+            f"{'Seed':<6} {'Retrains (OK/Starv)':<22} {'Opens/h (tot)':<16} "
+            f"{'Ready/h (tot)':<16} {'Flagged (%)':<13} {'Final Thresh (L/U)':<22}"
+        )
+        lines.append(header_t5)
+        lines.append("-" * 97)
+        for s in report.replay.seeds:
+            ret_str = f"{s.retrains_succeeded} / {s.retrains_starved}"
+            op_str = f"{s.opens_per_hour:.3f} ({s.opens})"
+            rd_str = f"{s.readys_per_hour:.3f} ({s.readys})"
+            fl_str = _format_pct(s.flagged_share)
+            if s.final_lower_threshold is not None and s.final_upper_threshold is not None:
+                th_str = f"{s.final_lower_threshold:.4f} / {s.final_upper_threshold:.4f}"
+            else:
+                th_str = "n/a"
+            row = (
+                f"{s.seed_index:<6} {ret_str:<22} {op_str:<16} "
+                f"{rd_str:<16} {fl_str:<13} {th_str:<22}"
+            )
+            lines.append(row)
+        lines.append("-" * 97)
+        worst_op = f"{report.replay.worst_opens_per_hour:.3f}"
+        worst_rd = f"{report.replay.worst_readys_per_hour:.3f}"
+        mean_op = f"{report.replay.mean_opens_per_hour:.3f}"
+        mean_rd = f"{report.replay.mean_readys_per_hour:.3f}"
+        lines.append(f"{'Worst:':<6} {'':<22} {worst_op:<16} {worst_rd:<16}")
+        lines.append(f"{'Mean:':<6} {'':<22} {mean_op:<16} {mean_rd:<16}")
+        lines.append("")
 
     return "\n".join(lines)
 
@@ -439,6 +478,146 @@ def build_csv_rows(report: Report) -> list[tuple[str, str, str, str, str, str]]:
                 "all",
                 "max_readys_per_hour",
                 repr(msum.max_readys_per_hour),
+            )
+        )
+
+    # 5. Replay metrics
+    if report.replay is not None:
+        for s in report.replay.seeds:
+            s_idx = str(s.seed_index)
+            rows.append(
+                (
+                    "replay",
+                    "model_plus_limits",
+                    "replay",
+                    s_idx,
+                    "opens_per_hour",
+                    str(s.opens_per_hour),
+                )
+            )
+            rows.append(
+                (
+                    "replay",
+                    "model_plus_limits",
+                    "replay",
+                    s_idx,
+                    "readys_per_hour",
+                    str(s.readys_per_hour),
+                )
+            )
+            rows.append(("replay", "model_plus_limits", "replay", s_idx, "opens", str(s.opens)))
+            rows.append(("replay", "model_plus_limits", "replay", s_idx, "readys", str(s.readys)))
+            rows.append(
+                (
+                    "replay",
+                    "model_plus_limits",
+                    "replay",
+                    s_idx,
+                    "retrains_succeeded",
+                    str(s.retrains_succeeded),
+                )
+            )
+            rows.append(
+                (
+                    "replay",
+                    "model_plus_limits",
+                    "replay",
+                    s_idx,
+                    "retrains_starved",
+                    str(s.retrains_starved),
+                )
+            )
+            rows.append(
+                (
+                    "replay",
+                    "model_plus_limits",
+                    "replay",
+                    s_idx,
+                    "flagged_share",
+                    str(s.flagged_share),
+                )
+            )
+            if s.final_lower_threshold is not None:
+                rows.append(
+                    (
+                        "replay",
+                        "model_plus_limits",
+                        "replay",
+                        s_idx,
+                        "final_lower_threshold",
+                        str(s.final_lower_threshold),
+                    )
+                )
+            if s.final_upper_threshold is not None:
+                rows.append(
+                    (
+                        "replay",
+                        "model_plus_limits",
+                        "replay",
+                        s_idx,
+                        "final_upper_threshold",
+                        str(s.final_upper_threshold),
+                    )
+                )
+        rep = report.replay
+        rows.append(
+            (
+                "replay",
+                "model_plus_limits",
+                "replay",
+                "all",
+                "worst_opens_per_hour",
+                str(rep.worst_opens_per_hour),
+            )
+        )
+        rows.append(
+            (
+                "replay",
+                "model_plus_limits",
+                "replay",
+                "all",
+                "worst_readys_per_hour",
+                str(rep.worst_readys_per_hour),
+            )
+        )
+        rows.append(
+            (
+                "replay",
+                "model_plus_limits",
+                "replay",
+                "all",
+                "mean_opens_per_hour",
+                str(rep.mean_opens_per_hour),
+            )
+        )
+        rows.append(
+            (
+                "replay",
+                "model_plus_limits",
+                "replay",
+                "all",
+                "mean_readys_per_hour",
+                str(rep.mean_readys_per_hour),
+            )
+        )
+        rows.append(
+            (
+                "replay",
+                "model_plus_limits",
+                "replay",
+                "all",
+                "total_starved",
+                str(rep.total_starved),
+            )
+        )
+        rows.append(
+            (
+                "replay",
+                "model_plus_limits",
+                "replay",
+                "all",
+                "total_succeeded",
+                str(rep.total_succeeded),
             )
         )
 

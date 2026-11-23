@@ -145,7 +145,7 @@ class TestWriteCsv:
         for r in rows:
             assert len(r) == 6
             section, mode, subject, seed, metric, val = r
-            assert section in ("fault", "normal", "saturation", "summary")
+            assert section in ("fault", "normal", "saturation", "summary", "replay")
             assert isinstance(seed, str)
             assert isinstance(metric, str)
 
