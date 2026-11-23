@@ -77,6 +77,8 @@ class StepGuard:
         try:
             result = fn(*args, **kwargs)
         except Exception as exc:
+            # Documented catch-all for step failure isolation: scheduled background steps
+            # must never die on third-party adapter errors. BaseException propagates immediately.
             with self._lock:
                 self._failures += 1
                 self._consecutive_failures += 1

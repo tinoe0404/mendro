@@ -58,11 +58,13 @@ def format_text(report: Report, criteria_results: Sequence[CriterionResult] = ()
 
     try:
         np_ver = importlib.metadata.version("numpy")
-    except Exception:
+    except importlib.metadata.PackageNotFoundError:
+        # Fall back to 'unknown' if numpy package metadata is not discovered
         np_ver = "unknown"
     try:
         skl_ver = importlib.metadata.version("scikit-learn")
-    except Exception:
+    except importlib.metadata.PackageNotFoundError:
+        # Fall back to 'unknown' if scikit-learn package metadata is not discovered
         skl_ver = "unknown"
 
     m_sum = report.summary.modes.get("model_plus_limits")

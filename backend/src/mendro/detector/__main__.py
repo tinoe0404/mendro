@@ -271,7 +271,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         policy = load_policy()
         limits = FixedLimits.from_thresholds(policy.thresholds)
-    except Exception as err:
+    except (FileNotFoundError, ValueError, KeyError) as err:
+        # CLI boundary: handle missing policy or malformed thresholds without Python traceback
         print(f"Error loading policy thresholds: {err}", file=sys.stderr)
         return 1
 
