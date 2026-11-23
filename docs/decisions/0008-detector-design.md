@@ -97,6 +97,16 @@ Section 15 of `docs/DETECTOR_DESIGN.md` defines twelve core design decisions for
 - **Why:** Reuses battle-tested fault isolation logic across background services (DRY), preserves incident onset markers in stored samples for exact margin calculations, avoids spurious error logs during normal cold start, and accelerates agent readiness upon reboot.
 - **Approval:** Implemented and verified in Prompt D7; subject to final review at T2 gate.
 
+### D15. Pipeline Composition, Fan-Out, and Detection Step (Prompt D8)
+- **Decision:**
+  - Storage Migration 2 introduces nullable `detection_level INTEGER CHECK (detection_level IN (0, 1, 2))` with constant `COL_DETECTION_LEVEL` and derived `LATEST_VERSION = len(MIGRATIONS)`.
+  - `SqliteSampleRepository.write_detection(timestamp, score, level)` updates row with bound parameters; raises `StorageError("no sample at that timestamp")` if missing. Level accepted as plain `int` (0..2), structurally satisfying `ScoreSink` without importing detector. Score read APIs deferred to V6.
+  - `FanOutExporter` in `collector/fanout.py` wraps ordered `SampleExporter` sequence. Executes all child exporters even when earlier ones fail, using a documented catch-all for `Exception` (never `BaseException`) recorded for D10 audit, raising a chained `ExportError` summarizing all failures.
+  - `DetectionStep` in `detector/step.py` structurally satisfies `SampleExporter`. Calls `detector.observe(sample)` first to update state, logs emitted events at INFO, then calls `sink.write_detection(...)`. Sink failures propagate without unwinding detector state.
+  - `build_pipeline` in `main.py` wires repository, fixed limits, cold-start detector, `DetectorFlags`, optional `OtelSampleExporter`, `DetectionStep`, `FanOutExporter`, `Collector`, `CollectorService`, `Retrainer`, and `DetectorService` into a `Pipeline` dataclass. Start order: `DetectorService` first, `CollectorService` second; stop in reverse.
+- **Why:** Connects collection, detection, and persistence safely without coupling layers or creating import cycles. Guarantees failure isolation between telemetry and detection, preserves historical levels, and ensures immediate model availability upon restart.
+- **Approval:** Implemented and verified in Prompt D8; subject to final review at T2 gate.
+
 
 ---
 

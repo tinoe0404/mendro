@@ -240,6 +240,13 @@ Decisions use sample timestamps only, never the wall clock, so the tracker is de
 - Retraining pipeline and service operate purely against `TrainingSource` protocol without touching storage (`InMemoryTrainingSource` test double records queries; `SqliteSampleRepository` will satisfy in D8).
 - `DetectorService` is permitted APScheduler access via import-linter contract in `pyproject.toml`, mirroring `CollectorService`. Full wiring into `main.py` and pipeline exporter fan-out deferred to D8 as planned.
 
+**As built (D8).**
+- **Migration 2 and `LATEST_VERSION`:** `storage/schema.py` defines `COL_DETECTION_LEVEL = "detection_level"`, `LATEST_VERSION = len(MIGRATIONS)`, and migration 2 adding nullable `detection_level INTEGER CHECK (detection_level IN (0, 1, 2))`. Idempotent migration with transactional `PRAGMA user_version` updates; databases newer than `LATEST_VERSION` raise `StorageError` and remain untouched.
+- **`write_detection` semantics:** `SqliteSampleRepository.write_detection(timestamp, score, level)` updates `anomaly_score` and `detection_level` by timestamp under lock with bound parameters. Rejects non-finite values and bools; raises `StorageError("no sample at that timestamp")` if 0 rows matched. Plain `int` parameter structurally satisfies `ScoreSink` protocol without importing detector. Score read methods are explicitly omitted until V6.
+- **`FanOutExporter`:** `collector/fanout.py` wraps an ordered sequence of `SampleExporter` instances. Executes all children even if earlier ones fail. Uses a documented catch-all for `Exception` (never `BaseException`) for failure isolation, raising a chained `ExportError` summarizing all failures.
+- **`DetectionStep`:** `detector/step.py` implements `SampleExporter` structurally. Invokes `detector.observe(sample)` first to advance incident tracking, logs emitted lifecycle events at INFO, then invokes `sink.write_detection(...)`. Sink errors propagate without unwinding detector state.
+- **`build_pipeline` and Service Start Order:** `main.py` wires repository, fixed limits, cold-start detector, `DetectorFlags`, optional `OtelSampleExporter`, `DetectionStep`, `FanOutExporter`, `Collector`, `CollectorService`, `Retrainer`, and `DetectorService` in a single factory returning a frozen `Pipeline` dataclass. Intended lifecycle: start `DetectorService` first (synchronous check exits cold start immediately if DB contains historical data), then start `CollectorService`; stop in reverse order. Neither scheduler is started at import or build time.
+
 ## 11. Settings (`DetectorSettings`)
 
 | Setting | Default | Note |
@@ -338,7 +345,7 @@ Objective 1 is **not** complete at T2. It completes at V2, when the detector fla
 
 - **V1:** every fault script must produce a measurable metric signature, and must write a label file with fault type, onset and end time.
 - **V2:** retrain on real load, re-tune the percentiles if the real false-alarm rate demands it, run a soak with no fault (expect no `READY_FOR_PLANNING`), and flag 5 of 5 real faults.
-- **V6 and the frontend:** `Overview.thresholds` and `ScoredSample.anomaly_score` do not exist in cold start. The agent API needs a `mode` field and the dashboard needs a cold-start state ("Mendro is learning this machine"). Raise this in Decision 0007 (API reconciliation).
+- **V6 and the frontend:** `Overview.thresholds` and `ScoredSample.anomaly_score` do not exist in cold start. The agent API needs a `mode` field and the dashboard needs a cold-start state ("Mendro is learning this machine"). Raise this in Decision 0007 (API reconciliation). V6 also needs score and level read methods on `SqliteSampleRepository` to serve historical scored samples to the API.
 - **T4:** supply a real `llm_running` provider and combine it with `DetectorFlags`.
 - **T3:** the planner trigger consumes `READY_FOR_PLANNING` events. Incident records and explanations are built later.
 - **Frontend settings page:** its 50 to 99 percent threshold inputs map to the fixed limits (the hard floor), not to the model percentiles. Record that in Decision 0007.
