@@ -56,6 +56,7 @@ _DET_SETTINGS = DetectorSettings(
     clear_samples=5,
     n_estimators=50,
     seed=42,
+    exclusion_margin_s=60.0,
 )
 
 
@@ -294,6 +295,11 @@ class TestLimitBreach:
                 r.getMessage() for r in caplog.records if r.name == "mendro.detector.step"
             ]
             assert any("CLEARED" in m for m in clear_msgs)
+
+            # Sample collected after CLEARED returns to during_incident=False
+            _tick_n(col_svc, clock, reader, ctr, 1)
+            after_clear = repo.latest(1)
+            assert after_clear[0].during_incident is False
 
 
 class TestIsolation:

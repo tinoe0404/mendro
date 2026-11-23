@@ -170,6 +170,12 @@ class Detector:
             return self._tracker.incident_open
 
     @property
+    def incident_confirmed(self) -> bool:
+        """Return True if an incident is confirmed (ready for planning), False otherwise."""
+        with self._lock:
+            return self._tracker.ready
+
+    @property
     def mode(self) -> DetectionMode:
         """Return current detector mode: MODEL if scorer is active, else COLD_START."""
         with self._lock:

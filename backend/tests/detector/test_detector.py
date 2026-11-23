@@ -100,6 +100,46 @@ class TestDetectorColdStart:
         assert detection.incident_open is True
         assert detector.incident_open is True
 
+    def test_incident_confirmed_lifecycle(self) -> None:
+        limits = FixedLimits(
+            cpu_pct=90.0,
+            ram_pct=90.0,
+            disk_pct=90.0,
+            disk_growth_pct_per_min=1.0,
+        )
+        settings = DetectorSettings(
+            persistence_m=2,
+            persistence_n=3,
+            clear_samples=2,
+            max_gap_s=15.0,
+        )
+        detector = Detector.from_settings(settings, limits)
+        assert bool(detector.incident_confirmed) is False
+
+        # First breach: OPENED but not READY
+        s1 = make_sample(timestamp=100.0, cpu_pct=95.0)
+        d1 = detector.observe(s1)
+        assert d1.incident_open is True
+        assert bool(detector.incident_open) is True
+        assert bool(detector.incident_confirmed) is False
+
+        # Second breach: confirms incident -> READY_FOR_PLANNING
+        s2 = make_sample(timestamp=105.0, cpu_pct=95.0)
+        d2 = detector.observe(s2)
+        assert d2.incident_open is True
+        assert bool(detector.incident_confirmed) is True
+
+        # Clear with 2 normal samples
+        s3 = make_sample(timestamp=110.0, cpu_pct=10.0)
+        detector.observe(s3)
+        assert bool(detector.incident_confirmed) is True
+
+        s4 = make_sample(timestamp=115.0, cpu_pct=10.0)
+        d4 = detector.observe(s4)
+        assert d4.incident_open is False
+        assert bool(detector.incident_open) is False
+        assert bool(detector.incident_confirmed) is False
+
 
 class TestDetectorLevelsAndSources:
     @pytest.mark.parametrize(
@@ -438,6 +478,7 @@ class TestDetectorThreadSafety:
                     detector.swap_bundle(scorer)
                     _ = detector.mode
                     _ = detector.incident_open
+                    _ = detector.incident_confirmed
                     _ = detector.thresholds
                     _ = detector.trained_at
                     _ = detector.scoring_failures
