@@ -296,6 +296,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Write CSV and figures if out_dir is set
     if args.out_dir is not None:
         out_dir = Path(args.out_dir)
+        if (
+            out_dir == Path("evaluation/out/detector")
+            and not Path("evaluation").is_dir()
+            and Path("../evaluation").is_dir()
+        ):
+            out_dir = Path("../evaluation/out/detector")
         out_dir.mkdir(parents=True, exist_ok=True)
         csv_path = out_dir / "report.csv"
         write_csv(csv_path, report)
