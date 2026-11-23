@@ -127,6 +127,17 @@ def test_sklearn_only_imported_by_detector_model() -> None:
         assert not loaded_sklearn, f"thresholds loaded sklearn: {loaded_sklearn}"
 
 
+def test_matplotlib_only_imported_by_report_figures() -> None:
+    # Verify importing detector.report does not pull in matplotlib
+    modules_before = set(sys.modules.keys())
+    importlib.import_module("mendro.detector.report")
+    loaded_matplotlib = [
+        mod for mod in sys.modules if mod == "matplotlib" or mod.startswith("matplotlib.")
+    ]
+    if "matplotlib" not in modules_before:
+        assert not loaded_matplotlib, f"report loaded matplotlib: {loaded_matplotlib}"
+
+
 def test_support_has_no_dependencies_on_other_mendro_layers() -> None:
     # Ensure mendro.support imports only standard library
     modules_before = set(sys.modules.keys())

@@ -226,3 +226,12 @@ ignore_imports = [
     "mendro.collector.reader -> psutil",
 ]
 
+[[tool.importlinter.contracts]]
+name = "Matplotlib isolation"
+type = "forbidden"
+source_modules = ["mendro"]
+forbidden_modules = ["matplotlib"]
+ignore_imports = [
+    "mendro.detector.report_figures -> matplotlib",
+]
+
