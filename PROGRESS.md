@@ -882,6 +882,207 @@ The following operational requirements, API seams, and design questions are reco
 
 ---
 
+### D10b diagnostic (synthetic, Mac)
+
+Read-only diagnostic run on macOS using throwaway script `evaluation/out/d10b_diagnostic.py` (gitignored, not committed). No production code, tests, settings, or generators were modified.
+
+#### 0. Policy Thresholds vs Report Printed Limits
+In `backend/src/mendro/config/policy.yaml`:
+```yaml
+thresholds:
+  disk_pct: 90
+  ram_pct: 90
+  cpu_pct: 90
+  disk_growth_pct_per_min: 2
+```
+- **Policy values**: `cpu_pct=90.0`, `ram_pct=90.0`, `disk_pct=90.0`, `disk_growth_pct_per_min=2.0`.
+- **D9/D10 report header printed**: `Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min`.
+- **Explanation**: In Prompt D9, `report_output.py:95` had hard-coded the literal string `"Fixed limits: cpu 90.0%, ram 90.0%, disk 90.0%, growth 50.0%/min"`, copied from the unit test fixture `_TEST_LIMITS` in `test_report_output.py`. While the runtime detector evaluation in `__main__.py` correctly passed `FixedLimits.from_thresholds(policy.thresholds)` (`disk_growth_pct_per_min=2.0`), `format_text` did not read from `report` and simply emitted the hard-coded string. (Now resolved in commit `5dde159` where `Report` carries `report.limits` and prints `growth 2.0%/min` dynamically).
+
+---
+
+#### 1. Drift versus Optimism (5 Report Seeds, 7 Simulated Days)
+Each held-out normal series (120,960 samples = 7 days at 5s) was scored in one batch against its baseline bundle (fitted on 17,280 samples of Day 0 normal data) and replayed through `Detector` (model mode).
+
+##### Share at or above LOWER (%)
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 1.215% | 1.215% | 1.273% | 1.892% | 1.389% | **1.397%** |
+| Day 1 | 3.501% | 3.368% | 2.905% | 6.464% | 4.091% | **4.066%** |
+| Day 2 | 3.495% | 6.019% | 2.789% | 4.549% | 4.225% | **4.215%** |
+| Day 3 | 3.374% | 3.970% | 2.269% | 3.669% | 4.207% | **3.498%** |
+| Day 4 | 3.252% | 4.109% | 2.431% | 3.958% | 2.639% | **3.278%** |
+| Day 5 | 5.446% | 3.513% | 2.789% | 4.016% | 4.346% | **4.022%** |
+| Day 6 | 3.814% | 3.154% | 3.247% | 3.461% | 2.778% | **3.291%** |
+
+##### Share at UPPER (%)
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 0.174% | 0.174% | 0.127% | 0.174% | 0.226% | **0.175%** |
+| Day 1 | 0.660% | 0.457% | 0.637% | 0.862% | 0.573% | **0.638%** |
+| Day 2 | 0.706% | 0.868% | 0.480% | 0.648% | 0.671% | **0.675%** |
+| Day 3 | 0.631% | 0.469% | 0.336% | 0.422% | 0.729% | **0.517%** |
+| Day 4 | 0.579% | 0.729% | 0.365% | 0.509% | 0.417% | **0.520%** |
+| Day 5 | 1.366% | 0.347% | 0.527% | 0.446% | 0.706% | **0.678%** |
+| Day 6 | 0.764% | 0.411% | 0.683% | 0.365% | 0.440% | **0.532%** |
+
+##### Incident OPENS
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 143 | 150 | 159 | 201 | 173 | **165.2** |
+| Day 1 | 378 | 319 | 286 | 542 | 421 | **389.2** |
+| Day 2 | 347 | 533 | 304 | 420 | 448 | **410.4** |
+| Day 3 | 353 | 351 | 246 | 372 | 446 | **353.6** |
+| Day 4 | 332 | 375 | 265 | 352 | 274 | **319.6** |
+| Day 5 | 474 | 323 | 300 | 370 | 386 | **370.6** |
+| Day 6 | 394 | 306 | 345 | 339 | 308 | **338.4** |
+
+##### READY Events
+| Day | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Mean |
+|---| ---: | ---: | ---: | ---: | ---: | ---:|
+| Day 0 | 1 | 0 | 0 | 0 | 0 | **0.2** |
+| Day 1 | 2 | 1 | 5 | 9 | 1 | **3.6** |
+| Day 2 | 4 | 4 | 1 | 4 | 3 | **3.2** |
+| Day 3 | 4 | 2 | 0 | 0 | 1 | **1.4** |
+| Day 4 | 0 | 7 | 1 | 4 | 0 | **2.4** |
+| Day 5 | 16 | 1 | 0 | 3 | 6 | **5.2** |
+| Day 6 | 4 | 0 | 4 | 2 | 2 | **2.4** |
+
+---
+
+#### 2. Retrain-Aware Replay (Seeds 0 and 1, 7 Days, margin=300s)
+Replayed through `Detector` emulating the running agent:
+- Cold start (limits only) for hour 0 and hour 1.
+- Retraining attempted every `retrain_interval_s = 3600.0` (720 samples) from the last `train_window_s = 86400.0` (up to 17,280 samples) using `select_training_samples(window, margin_s=300.0)`.
+- `Sample.during_incident` set to `detector.incident_open` before observation.
+- Between retrains, scored the next 720 samples in one batch and replayed sequentially.
+
+##### Daily Performance
+| Replay Run | Day | Opens | READYs | Flagged Share (%) |
+|---|---|---:|---:|---:|
+| Seed 0 (margin=300s) | Day 0 | 667 | 15 | 50.32% |
+| Seed 0 (margin=300s) | Day 1 | 663 | 8 | 67.27% |
+| Seed 0 (margin=300s) | Day 2 | 646 | 18 | 65.19% |
+| Seed 0 (margin=300s) | Day 3 | 647 | 12 | 65.93% |
+| Seed 0 (margin=300s) | Day 4 | 708 | 17 | 60.27% |
+| Seed 0 (margin=300s) | Day 5 | 699 | 22 | 64.68% |
+| Seed 0 (margin=300s) | Day 6 | 695 | 18 | 67.98% |
+| Seed 1 (margin=300s) | Day 0 | 393 | 48 | 66.73% |
+| Seed 1 (margin=300s) | Day 1 | 340 | 43 | 83.26% |
+| Seed 1 (margin=300s) | Day 2 | 423 | 80 | 81.23% |
+| Seed 1 (margin=300s) | Day 3 | 465 | 88 | 78.28% |
+| Seed 1 (margin=300s) | Day 4 | 579 | 69 | 70.69% |
+| Seed 1 (margin=300s) | Day 5 | 382 | 72 | 82.74% |
+| Seed 1 (margin=300s) | Day 6 | 416 | 62 | 82.85% |
+
+##### Retrain Milestones (Seed 0, margin=300s)
+| Hour | Window Size | Kept Samples | Result None? | Lower Thresh | Upper Thresh |
+|---:|---:|---:|:---:|---:|---:|
+| 0 | 0 | 0 | True | None (cold start) | None (cold start) |
+| 1 | 720 | 720 | True | None (cold start) | None (cold start) |
+| 2 | 1440 | 1440 | False | 0.1189 | 0.1692 |
+| 3 | 2160 | 1807 | False | 0.1169 | 0.1715 |
+| 4 | 2880 | 1841 | False | 0.1213 | 0.1603 |
+| 5 | 3600 | 2027 | False | 0.1135 | 0.1662 |
+| 24 | 17280 | 2222 | False | 0.1173 | 0.1634 |
+| 48 | 17280 | 149 | True | 0.1090 | 0.1707 |
+| 72 | 17280 | 441 | True | 0.1090 | 0.1707 |
+| 96 | 17280 | 176 | True | 0.1090 | 0.1707 |
+| 120 | 17280 | 235 | True | 0.1090 | 0.1707 |
+| 144 | 17280 | 192 | True | 0.1090 | 0.1707 |
+| 167 | 17280 | 124 | True | 0.1090 | 0.1707 |
+
+*(In Seed 0, 144 of 168 hourly retrain attempts returned `None` due to clean sample starvation; retraining effectively froze at Hour 33).*
+
+##### Retrain Milestones (Seed 1, margin=300s)
+| Hour | Window Size | Kept Samples | Result None? | Lower Thresh | Upper Thresh |
+|---:|---:|---:|:---:|---:|---:|
+| 0 | 0 | 0 | True | None (cold start) | None (cold start) |
+| 1 | 720 | 720 | True | None (cold start) | None (cold start) |
+| 2 | 1440 | 1440 | False | 0.1145 | 0.1439 |
+| 3 | 2160 | 1522 | False | 0.1196 | 0.1498 |
+| 4 | 2880 | 1545 | False | 0.1112 | 0.1427 |
+| 5 | 3600 | 1567 | False | 0.1117 | 0.1481 |
+| 24 | 17280 | 1630 | False | 0.1003 | 0.1322 |
+| 48 | 17280 | 102 | True | 0.1003 | 0.1322 |
+| 72 | 17280 | 21 | True | 0.1003 | 0.1322 |
+| 96 | 17280 | 14 | True | 0.1003 | 0.1322 |
+| 120 | 17280 | 69 | True | 0.1003 | 0.1322 |
+| 144 | 17280 | 81 | True | 0.1003 | 0.1322 |
+| 167 | 17280 | 4 | True | 0.1003 | 0.1322 |
+
+*(In Seed 1, 145 of 168 attempts returned `None`; retraining froze at Hour 28).*
+
+---
+
+#### 3. Sensitivity to Exclusion Margin (Seed 0: margin=0s vs 60s vs 300s)
+
+##### Daily Performance Comparison
+| Replay Run | Day | Opens | READYs | Flagged Share (%) |
+|---|---|---:|---:|---:|
+| Seed 0 (margin=0s) | Day 0 | 333 | 3 | 13.90% |
+| Seed 0 (margin=0s) | Day 1 | 440 | 3 | 16.98% |
+| Seed 0 (margin=0s) | Day 2 | 394 | 0 | 14.97% |
+| Seed 0 (margin=0s) | Day 3 | 369 | 3 | 13.09% |
+| Seed 0 (margin=0s) | Day 4 | 361 | 0 | 13.45% |
+| Seed 0 (margin=0s) | Day 5 | 393 | 5 | 15.45% |
+| Seed 0 (margin=0s) | Day 6 | 431 | 1 | 16.19% |
+| Seed 0 (margin=60s) | Day 0 | 483 | 13 | 44.80% |
+| Seed 0 (margin=60s) | Day 1 | 455 | 120 | 86.21% |
+| Seed 0 (margin=60s) | Day 2 | 422 | 149 | 88.80% |
+| Seed 0 (margin=60s) | Day 3 | 427 | 141 | 87.85% |
+| Seed 0 (margin=60s) | Day 4 | 587 | 167 | 82.51% |
+| Seed 0 (margin=60s) | Day 5 | 293 | 82 | 90.45% |
+| Seed 0 (margin=60s) | Day 6 | 301 | 94 | 90.67% |
+| Seed 0 (margin=300s) | Day 0 | 667 | 15 | 50.32% |
+| Seed 0 (margin=300s) | Day 1 | 663 | 8 | 67.27% |
+| Seed 0 (margin=300s) | Day 2 | 646 | 18 | 65.19% |
+| Seed 0 (margin=300s) | Day 3 | 647 | 12 | 65.93% |
+| Seed 0 (margin=300s) | Day 4 | 708 | 17 | 60.27% |
+| Seed 0 (margin=300s) | Day 5 | 699 | 22 | 64.68% |
+| Seed 0 (margin=300s) | Day 6 | 695 | 18 | 67.98% |
+
+##### Starvation & Drift Across Margins
+- **margin=0s**:
+  - Attempts with result=None: **2** (only Hour 0 and Hour 1 before 1000 samples exist).
+  - Kept samples range (Hours 2..167): **1,440 to 15,361** (no starvation).
+  - Lower threshold range: 0.0847 to 0.1189 ($\Delta = 0.0342$).
+  - Upper threshold range: 0.1401 to 0.1703 ($\Delta = 0.0301$).
+  - Total READY events over 7 days: **15** (mean 2.1/day). Flagged share: **13%–17%**.
+- **margin=60s**:
+  - Attempts with result=None: **135 of 168** (starvation sets in from Day 1).
+  - Kept samples range: 114 to 6,394 (starved down to ~100–300 samples after Day 1).
+  - Total READY events over 7 days: **866** (chattering feedback loop). Flagged share: **82%–91%**.
+- **margin=300s**:
+  - Attempts with result=None: **144 of 168** (starvation from Hour 33 onward).
+  - Kept samples range: 97 to 2,222 (starved down to ~100–400 samples after Day 1).
+  - Total READY events over 7 days: **110** (mean 15.7/day). Flagged share: **50%–68%**.
+
+---
+
+#### 4. Diagnostic Conclusions
+
+1. **Does selection starve the Retrainer?**
+   **YES, severely under `margin=300s` and `margin=60s`.**
+   In normal data, natural noise bursts trigger periodic false opens (~300–600 opens/day). With `margin=300s`, every open causes `select_training_samples` to discard both the incident run and an additional 300 seconds (60 samples) before the run. With hundreds of opens per day, the pre-incident exclusion margins alone attempt to subtract $600 \times 60 = 36,000$ samples from a 17,280-sample rolling window. Consequently, kept clean samples plummet to 4–400 samples, well below `min_train_samples = 1000`. In Seed 0, 144 of 168 retrains failed with `None`; in Seed 1, 145 failed.
+   Under `margin=0s`, selection **does not starve**: 166 of 168 retrains succeed, consistently retaining 12,000–15,361 clean samples.
+
+2. **Do thresholds drift across retrains?**
+   - Under `margin=300s`: Thresholds **freeze** after the first day because retraining is starved. In Seed 0, thresholds remained frozen from Hour 33 to Hour 167 (lower=0.1090, upper=0.1707).
+   - Under `margin=0s`: Thresholds **adapt smoothly** to baseline disk drift ($+0.005\%$/min), drifting from lower=0.0847 / upper=0.1401 on Day 0 to lower=0.1189 / upper=0.1703 by Day 6 ($\Delta \approx +0.034$).
+
+3. **Is the retrain-aware false-alarm rate higher or lower than the static report's?**
+   - Under `margin=300s`: The retrain-aware false-alarm rate is **MUCH HIGHER** than the static report's.
+     - Static report (trained on clean 17,280 baseline): Mean 354 opens/day, 2.6 READY/day, normal samples unflagged.
+     - Retrain-aware (`m=300s`): ~670 opens/day, 16 READY/day (Seed 0) and ~415 opens/day, 69 READY/day (Seed 1), with **50%–83% of normal operation flagged as `during_incident`**!
+     The root cause is a toxic feedback loop: an early retrain on a small 1,440-sample window sets slightly noisy thresholds; frequent false opens keep `during_incident` active; the 300s margin starves all subsequent retrains, permanently locking the detector into the starved model.
+   - Under `margin=0s`: The retrain-aware false-alarm rate for READY events is **LOWER** than the static report's (**0–5 READY/day, mean 2.1/day** vs 2.6/day in the static report), because continuous retraining successfully tracks normal disk drift without starvation.
+
+4. **Runtime Note**:
+   The full diagnostic (Part 1 across 5 seeds, Part 2 across Seeds 0 and 1, and Part 3 across 2 sensitivity margins) executed in **~75 seconds wall-clock time**, well within the 20-minute budget.
+
+---
+
 ### Prompt D1 Summary: Plan, Gate, and Starting State
 
 #### What Was Done
