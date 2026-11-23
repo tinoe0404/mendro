@@ -50,10 +50,10 @@ eval-mutations:
 	@exit 0
 
 detector-report:
-	cd backend && ../$(PYTHON) -m mendro.detector
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector
 
 detector-report-quick:
-	cd backend && ../$(PYTHON) -m mendro.detector --seeds 2 --train-samples 3000 --normal-samples 20000 --no-figures
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector --seeds 2 --train-samples 3000 --normal-samples 20000 --no-figures
 
 collector-smoke:
 	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.collector --count 10 --interval 2

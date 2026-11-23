@@ -6,8 +6,12 @@ using Figure directly, without importing matplotlib.pyplot (thread-safe, no glob
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from pathlib import Path
+
+if "MPLCONFIGDIR" not in os.environ:
+    os.environ["MPLCONFIGDIR"] = "/tmp/matplotlib"
 
 from matplotlib.figure import Figure
 
