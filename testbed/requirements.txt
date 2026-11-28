@@ -1,0 +1,4 @@
+# Test framework for running testbed unit, contract, and path-refusal tests
+pytest==9.2.0
+# Property-based testing library for invariant verification of path resolution
+hypothesis==6.170.15

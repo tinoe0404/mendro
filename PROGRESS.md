@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-1 (Plan and Gate). Branch: `phase-V1-testbed`.
-- **Next Step**: Developer approval of Phase V1 plan and install list before V1-2.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-2a (Testbed Skeleton, Settings, Sandbox Guard). Branch: `phase-V1-testbed`.
+- **Next Step**: Developer review of V1-2a and execution of VM steps before V1-2b.
 
 ## Build Order (Objectives)
 
@@ -379,6 +379,91 @@ systemctl is-active postgresql
 ```
 df -h /
 ```
+
+---
+
+### Prompt V1-2a: Testbed Skeleton, Settings, and Sandbox Guard
+
+#### Proposed Decision (for Developer Approval)
+- **Proposed Decision**: V1-2a uses the existing repo virtual environment (`.venv`), and creation of a separate testbed virtual environment (`~/testbed-venv`) is deferred to V1-2b, when `psycopg` is first needed.
+
+#### What Passed
+1. **Testbed Settings (`testbed/settings.py`)**:
+   - Implemented `TestbedSettings` frozen dataclass with `__test__ = False` to prevent pytest collection warnings.
+   - Fields strictly restricted to `sandbox_root: Path = Path("/sandbox")` and `labels_dir: Path = Path("/var/lib/mendro-testbed/labels")`.
+   - Derived properties built from `sandbox_root` matching `docs/V1_TESTBED_DESIGN.md` §4.2:
+     - `app_dir`: `/sandbox/app`
+     - `tmp_dir`: `/sandbox/app/tmp`
+     - `logs_dir`: `/sandbox/app/logs`
+     - `config_dir`: `/sandbox/app/config`
+     - `config_file`: `/sandbox/app/config/settings.yaml`
+     - `ballast_dir`: `/sandbox/ballast`
+   - Loader `load_settings()` supporting environment overrides (`TESTBED_SANDBOX_ROOT`, `TESTBED_LABELS_DIR`).
+2. **Sandbox Security Guard (`testbed/sandbox.py`)**:
+   - Exception hierarchy: `SandboxError(Exception)`, `SandboxNotMounted(SandboxError)`, `SandboxViolation(SandboxError)`.
+   - `SandboxGuard(root, is_mount=os.path.ismount)`:
+     - `require_mounted()`: enforces that `root` exists and `is_mount(root)` is true; raises `SandboxNotMounted` with plain message `"Refusing to run: <root> is not a mount point. This command runs only in the VM."`
+     - `resolve(path)`: resolves symlinks and parent directory components with `Path.resolve()`, checks containment with `Path.is_relative_to(resolved_root)` (rejecting string prefix tricks like `/sandbox2`), and allows the root itself.
+     - Module-level factory `guard_from_settings(settings=None)`.
+3. **Testbed Requirements (`testbed/requirements.txt`)**:
+   - Pinned only packages already installed in the Mac virtual environment used by V1-2a:
+     - `pytest==9.2.0` (with comment line above)
+     - `hypothesis==6.170.15` (with comment line above)
+4. **Testbed Test Suite (`testbed/tests/`)**:
+   - Tests written first, verified failing, then passing (19 tests):
+     - `test_settings.py`: defaults match V1 design, object is frozen, environment variable overrides work, derived paths follow `sandbox_root`.
+     - `test_sandbox.py`: accepts file inside root and root itself, refuses outside paths, refuses `..` escapes, refuses symlinks pointing outside root, refuses symlink chains, refuses sibling folders starting with root name.
+     - Hypothesis property test: invariant testing proving `resolve()` either raises `SandboxViolation` or returns a path strictly inside resolved root.
+     - `require_mounted()` tests: raises on `is_mount=False`, passes on `is_mount=True` with existing root, raises on missing root, raises default guard on Mac (skipped if `/sandbox` exists and is mounted in VM).
+     - `test_no_mendro_import.py`: scans all `.py` files under `testbed/` with `ast` and asserts 0 imports of or from `mendro`.
+5. **Tooling & CI Integration (`Makefile`)**:
+   - Added `testbed-test` target running `PYTHONPATH=. $(PYTEST) -v testbed/tests/`.
+   - Extended `lint` to cover `testbed/` with `$(RUFF) check backend testbed` and `$(RUFF) format --check backend testbed`.
+   - Extended `typecheck` with `--strict` to cover `testbed/` under `backend/pyproject.toml`.
+6. **Verification**:
+   - `make testbed-test`: 19 passed in 0.27s (zero warnings).
+   - `make check`: PASSED (ruff clean, ruff format clean, mypy strict clean across 50 files, mypy full clean across 112 files, 13 arch contracts kept, 741 backend tests passed).
+
+#### What Failed
+- Nothing. All gates, linters, type checks, and tests passed.
+
+#### What is Next
+- Phase V1-2b: Shop application core (FastAPI app, PostgreSQL database layer behind interface with fake, product/sale CRUD endpoints, `/health`, settings hot reload).
+
+#### VM Steps for the Developer (Phase V1-2a)
+Marked: developer runs, pastes output back.
+
+Run the following commands in the VM terminal (`ssh mendro@192.168.64.2`):
+
+```
+ssh mendro@192.168.64.2
+```
+
+```
+cd ~/mendro
+```
+
+```
+git fetch --all
+```
+
+```
+git checkout phase-V1-testbed
+```
+
+```
+git pull
+```
+
+```
+source .venv/bin/activate
+```
+
+```
+make testbed-test
+```
+
+*(Expected: all testbed tests pass in the VM. Nothing needs installing for V1-2a. The "default guard refuses on the Mac" test must be skipped or adjusted in the VM only if `/sandbox` exists there, and the skip reason must be printed.)*
 
 ---
 
