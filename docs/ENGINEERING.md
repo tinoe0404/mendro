@@ -178,7 +178,7 @@ Fixed in phase T0. Changing one needs the developer's written approval. Full fie
 
 ## 6. Build plan
 
-The project is built in objectives, in order. Objective N+1 does not start until Objective N is done, including its VM validation where applicable. T-phases run on the Mac, V-phases in the VM.
+The project is built in objectives, in order. Objective N+1 does not start until Objective N is done, including its VM validation where applicable. T-phases run on the Mac, V-phases in the VM. In V-phases the Mac agent writes the code and the developer runs the VM steps and pastes the output back (decision 0010).
 
 T0 is done. The dashboard (old T6) was delivered early as Track F and is complete, tagged `frontend-v1`.
 
@@ -301,27 +301,18 @@ Each reason code has fixed plain-language wording, so key facts cannot be invent
 Hard rules: work only inside the repository, no `sudo`, no system-wide installs, no mounting volumes, no real services. Any code that deletes, moves or truncates files refuses unless a sandbox root is configured, and on the Mac it is unset. Tests use pytest temporary folders and fakes. Read-only sampling with `psutil` on the Mac is allowed (it reads process and system counters without changing anything). Python 3.12 and Node 20 come from Homebrew, and the developer approves each install.
 
 ### Track B in the VM
-Everything runs in an Ubuntu 24.04 arm64 VM (UTM, QEMU backend, 4 to 6 CPUs, 12 to 14 GB RAM, 40 GB disk). The coding agent runs inside it with the repository cloned there.
+All destructive work runs in an Ubuntu 24.04 arm64 VM (UTM, QEMU backend, 4 CPUs, 12 GB RAM, 40 GB disk, NAT, no shared folders). **No coding agent is installed in the VM** (decision 0010). The Mac agent writes the code and pushes it to GitHub. The developer pulls it in the VM, runs the real steps and pastes the output back.
 
-One-time setup by the developer:
-
-1. Install UTM and download the Ubuntu Server 24.04 arm64 ISO.
-2. Create the VM with the QEMU backend (snapshots need it). Add no shared folders with the Mac.
-3. Snapshot `clean-os`. Break something on purpose, restore it, and check it came back.
-4. Inside the VM, install git and the coding agent, and sign in there.
-5. Create an SSH key inside the VM and add it to the `mendro` repository as a deploy key with write access. Do not put your main GitHub login in the VM.
-6. Clone the repository, add the docs under `docs/`, and snapshot `repo-ready`.
+V0 is done: the VM `mendro-vm` exists with snapshots `clean-os` (restore proven) and `repo-ready`, SSH access from the Mac, a GitHub deploy key with write access created inside the VM, and git, make, Python 3.12, build-essential, PostgreSQL 16 and stress-ng installed. The details are in `docs/VM_TRACK_DESIGN.md` section 4.
 
 Safety rules:
 
-- Snapshot before every phase and push to GitHub often.
-- The sandbox is a 2 GB file mounted as a loop device, created by `make sandbox`. Every destructive test stays on it.
-- The agent gets narrow `sudo`: only the exact service commands for the test app.
-- No Mac files or credentials are reachable from the VM.
+- Snapshot before every phase run, push to GitHub often, and copy results out before any restore, because a restore rewinds the guest.
+- The sandbox is a 2 GB ext4 image loop-mounted at `/sandbox`, created with the commands `make sandbox` prints. Every destructive test stays on it. Testbed targets refuse to run unless `/sandbox` is a mount point, so they fail on the Mac.
+- The only privileged commands are the sandbox mount and a narrow sudoers file, reviewed and installed by the developer, that allows `systemctl start|stop|restart|is-active` for the four project units only.
+- The VM holds no agent credentials, only the repository deploy key. No Mac files or credentials are reachable from the VM.
 - Real secrets (WhatsApp, SMTP) are added only in V6, and only test ones.
 - The VM network is NAT. The offline demo disables the adapter.
-
----
 
 ## 9. Evaluation design
 
@@ -413,7 +404,7 @@ A phase is done only when its acceptance command passes, `make check` passes, `P
 | Verifier approves something harmful | Default to `DEFER`, property tests, protected-target list, explicit limits in the report |
 | WhatsApp test-number restrictions | Register the demo phone early, email is the guaranteed channel |
 | Demo failure on the day | Reset command, fixed seeds, backup video |
-| Agent damages the machine | Track A confined to the repo, Track B confined to the VM with snapshots |
+| Agent damages the machine | The Mac agent is confined to the repo. Destructive code runs only in the VM sandbox, started by the developer, with snapshots |
 | Schedule slip | Objective 3 (Verify) must start by 11 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation. |
 
 If time runs short, cut in this order: cloud LLM comparison, relay and remote dashboard, WhatsApp, settings page and polish. Never cut the verifier, the evaluation or the offline demo. Windows and macOS targets are out of scope.
@@ -426,7 +417,7 @@ If time runs short, cut in this order: cloud LLM comparison, relay and remote da
 | Exact thresholds and M-of-N values | From baseline data in T2 and V2 | Open |
 | False-block threshold for the success criterion | Before V7 | Open |
 | Five target faults confirmed by supervisor | Before T0 | Open |
-| VM snapshots confirmed working in UTM with QEMU | V0 | Open |
+| VM snapshots confirmed working in UTM with QEMU | V0 | Done |
 | Remote dashboard host and login method | V6 | Open |
 
 ## 17. Before the agent starts

@@ -357,6 +357,7 @@ Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session
 - Do not change contracts, policy.yaml, docs/mutations.md or success criteria without written approval.
 - Work only inside this repository. No sudo, no system installs, no mounting, no real services.
 - Any code that deletes or moves files must refuse unless a sandbox root is configured. Test only in temporary folders.
+- Never run testbed targets (`make sandbox`, `make reset`, `make fault-*`, `make signature-check`) on the Mac. They refuse unless `/sandbox` is a mount point. VM steps are run by the developer, and VM numbers are pasted in and labelled as such.
 - The verifier must never import planners, matcher or explain. make arch must pass.
 - No network calls from the agent core. Secrets only in .env, never committed.
 - Never invent results. Evaluation numbers come from runs that can be repeated.
