@@ -16,8 +16,8 @@ VM numbers in `PROGRESS.md` are explicitly labelled "from VM run, pasted by deve
 All testbed targets (`make sandbox`, `make reset`, `make fault-*`, `make signature-check`) refuse to run unless `/sandbox` exists and is an active mount point, preventing accidental execution on the Mac.
 
 ## Alternatives considered
-- **Agent inside the VM:** The original proposal ran the coding agent inside the VM. Rejected due to credential exposure, blast radius next to destructive faults, and the requirement that the VM network adapter be switched off during soak runs and offline demos (which would disconnect cloud-backed coding agents).
-- **Shared folder between Mac and VM:** Having the Mac agent edit files directly in a folder shared with the VM. Rejected because UTM/QEMU snapshots require no shared folders by design, and file-sharing across host and guest risks host filesystem leakage during destructive runs.
+- **Agent inside the VM:** The original proposal ran the coding agent inside the VM. Rejected due to credential exposure and blast radius next to destructive faults. (The coding agent is simply not in the VM, so agent network access is not a reason; the VM network adapter stays on and idle during soak runs with no SSH sessions or downloads, and is switched off only for the 30-minute offline check and the offline demo.)
+- **Shared folder between Mac and VM:** Having the Mac agent edit files directly in a folder shared with the VM. Rejected because the VM was deliberately built with no shared folders, so that destructive runs cannot reach the Mac filesystem. A shared folder would break that isolation.
 
 ## Consequences
 - The Mac agent cannot directly inspect VM terminal output; all VM numbers and outputs are pasted in by the developer, and the agent never invents numbers.
