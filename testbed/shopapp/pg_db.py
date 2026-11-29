@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from testbed.shopapp.db import (
     DatabaseUnavailableError,
     InsufficientStockError,
@@ -13,23 +15,33 @@ from testbed.shopapp.models import Product, ProductIn, Sale, SaleItem, SaleItemI
 class PostgresShopDatabase:
     """ShopDatabase backed by PostgreSQL via psycopg (VM only)."""
 
-    def __init__(self, conninfo: str) -> None:
-        try:
-            import psycopg  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise ImportError(
-                "psycopg is required for PostgresShopDatabase. "
-                "Install it in the VM with: pip install 'psycopg[binary]'"
-            ) from exc
-        self._conn: psycopg.Connection[tuple[object, ...]] = psycopg.connect(conninfo)
-        self._conn.autocommit = False
+    def __init__(self, conninfo: str, psycopg_module: Any = None) -> None:
+        if psycopg_module is None:
+            try:
+                import psycopg  # type: ignore[import-not-found]
+            except ImportError as exc:
+                raise ImportError(
+                    "psycopg is required for PostgresShopDatabase. "
+                    "Install it in the VM with: pip install 'psycopg[binary]'"
+                ) from exc
+            psycopg_module = psycopg
+        self._conninfo = conninfo
+        self._psycopg: Any = psycopg_module
+        self._conn: Any = None
+
+    def _connect(self) -> Any:
+        if self._conn is None:
+            self._conn = self._psycopg.connect(self._conninfo)
+            self._conn.autocommit = False
+        return self._conn
 
     def ping(self) -> bool:
         try:
-            with self._conn.cursor() as cur:
+            with self._connect().cursor() as cur:
                 cur.execute("SELECT 1")
             return True
-        except Exception:  # noqa: BLE001 - health check must degrade to False on any DB error
+        except (self._psycopg.Error, OSError):
+            self._conn = None
             return False
 
     def add_product(self, data: ProductIn) -> Product:
@@ -212,8 +224,5 @@ class PostgresShopDatabase:
         return [self.get_sale(sid) for sid in sale_ids]
 
     def _ensure_available(self) -> None:
-        try:
-            with self._conn.cursor() as cur:
-                cur.execute("SELECT 1")
-        except Exception as exc:
-            raise DatabaseUnavailableError("Database connection lost") from exc
+        if not self.ping():
+            raise DatabaseUnavailableError("Database connection lost")
