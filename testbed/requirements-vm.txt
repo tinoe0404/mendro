@@ -1,2 +1,4 @@
 # PostgreSQL database adapter with binary C extensions for Linux VM
 psycopg[binary]==3.2.3
+# ASGI server for running FastAPI shop application in the Linux VM
+uvicorn==0.54.0

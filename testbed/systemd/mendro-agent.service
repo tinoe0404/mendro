@@ -1,0 +1,28 @@
+# NOT READY: do not install or start before V2-3
+# This service file is a stub contract for Phase V2.
+# The executable module python -m mendro.run does not exist until V2-3.
+
+[Unit]
+Description=Mendro Autonomous SRE Agent
+After=network.target
+
+[Service]
+Type=simple
+User=mendro
+Group=mendro
+WorkingDirectory=/home/mendro/mendro
+
+ExecStart=/home/mendro/mendro/.venv/bin/python -m mendro.run
+
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+# Note: Deliberately omitted install section so this service is never enabled on boot.

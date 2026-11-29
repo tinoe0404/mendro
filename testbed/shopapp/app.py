@@ -24,7 +24,7 @@ from testbed.shopapp.db import (
 from testbed.shopapp.faults import FaultFlags
 from testbed.shopapp.models import ProductIn, SaleItemIn
 from testbed.shopapp.reports import ReportCache
-from testbed.shopapp.workers import Sleeper, TimeSleeper
+from testbed.shopapp.workers import Sleeper, TimeSleeper, WorkerPool
 
 _DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset(
     {"127.0.0.1", "::1", "localhost", "testclient"}
@@ -49,6 +49,7 @@ def create_app(
     sleeper: Sleeper | None = None,
     max_retry_attempts: int = DEFAULT_MAX_RETRY_ATTEMPTS,
     retry_delay_s: float = DEFAULT_RETRY_DELAY_S,
+    worker_pool: WorkerPool | None = None,
 ) -> FastAPI:
     """Create the shop FastAPI application with injected dependencies."""
     flags = fault_flags if fault_flags is not None else FaultFlags()
@@ -92,6 +93,11 @@ def create_app(
     def _maybe_reload_config() -> None:
         """Rate-limited config reload using the injected clock."""
         config_store.reload_if_changed()
+        if worker_pool is not None:
+            worker_pool.apply_config(
+                config_store.config.background_workers,
+                config_store.config.report_interval_s,
+            )
 
     @app.middleware("http")
     async def request_lifecycle_middleware(

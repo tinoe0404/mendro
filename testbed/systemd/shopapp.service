@@ -1,0 +1,29 @@
+[Unit]
+Description=Mendro Testbed Shop Application
+After=postgresql.service
+
+[Service]
+Type=simple
+User=mendro
+Group=mendro
+WorkingDirectory=/home/mendro/mendro
+
+ExecStart=/home/mendro/mendro/.venv/bin/python -m testbed.shopapp --host 127.0.0.1 --port 8000
+
+# MemoryMax caps memory at 1G so the memory_leak fault cannot crash the VM (OOM capped by systemd)
+MemoryMax=1G
+
+Restart=on-failure
+RestartSec=5s
+
+# Hardening measures
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/sandbox
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+# Note: Deliberately omitted install section so this service is never enabled on boot.

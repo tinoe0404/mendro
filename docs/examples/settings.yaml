@@ -1,0 +1,6 @@
+# Initial healthy shop application configuration
+reload_interval_s: 5.0
+log_level: INFO
+background_workers: 1
+report_interval_s: 60.0
+report_payload_kb: 1
