@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-6a (Fault Label Schema, Mac only) complete. Branch: `phase-V1-testbed`.
-- **Next Step**: V1-4b (VM systemd units and sudoers) or V1-6b (fault scripts).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-Mac-Audit (Standards Audit and Checkpoint) complete. Branch: `phase-V1-testbed`.
+- **Next Step**: Switch to VM session for V1-4b (Systemd & Sudoers) and V1-5 (Sandbox scripts).
 
 ## Build Order (Objectives)
 
@@ -828,6 +828,117 @@ it against a real server, CPU calibration, fault scripts, labels.
 - `docs/examples/fault_label_example.json` must be loaded by the `mendro` comparison tool (`backend/tests/detector/test_fault_label_contract.py`).
 - The `mendro` test will validate the example against `mendro`'s own internal label reader model without importing `testbed` (neither package imports the other).
 - Assertions: `schema_version == 1`, valid `run_id`, recognized `FaultType`, valid half-open interval `[onset_ts, end_ts)` where `end_ts > onset_ts`, and numeric `params`.
+
+---
+
+### Phase V1-Mac-Audit: Standards Audit and Checkpoint
+
+#### Plan
+1. Execute and document the 10 evidence checks across `testbed/` with real command outputs.
+2. Audit `testbed/` against the 10 engineering standards and classify findings as FIX NOW or LEAVE.
+3. Fix any finding classified FIX NOW with tests first, without weakening existing tests.
+4. Verify all verification gates (`testbed-test`, `lint`, `typecheck`, `arch`, `check`).
+5. Record the final Mac checkpoint and remaining VM deliverables in `PROGRESS.md`.
+
+#### Part 1: Evidence Checks (Real Command Outputs)
+
+1. **Deletion Code**:
+   Command: `grep -rnE "unlink|rmtree|remove\(|os\.remove|rmdir|truncate" testbed/ --include="*.py"`
+   - `testbed/shopapp/app.py:216:            resolved_path.unlink()` (Production code: healthy mode export cleanup targeting strictly the single file created for that request, resolved via `SandboxGuard.resolve`).
+   - `testbed/faults/labels.py`: 0 hits (no deletion code in faults).
+   - Test files (`testbed/tests/test_config.py:116`, `testbed/tests/test_labels.py:133`, `testbed/tests/test_labels.py:382` AST check for zero `.unlink`/`.rmdir`/`os.remove` in `testbed/faults/`).
+   - Conclusion: PASS. Production deletion exists ONLY in the healthy-mode export cleanup.
+
+2. **Retry Loop Bound**:
+   - Constants: `DEFAULT_MAX_RETRY_ATTEMPTS = 5` and `DEFAULT_RETRY_DELAY_S = 0.05` in `testbed/shopapp/app.py`.
+   - Test: `testbed/tests/test_retry.py::TestDatabaseRetryLoop::test_fault_bounded_attempts_with_sleeps_and_logs` proves it stops deterministically with `FakeSleeper` (`db.call_count == 5`, `sleeper.sleeps == [0.05, 0.05, 0.05, 0.05]`).
+   - Conclusion: PASS.
+
+3. **Worker Clamp and Config Leniency**:
+   - Clamp: Applied in `testbed/shopapp/workers.py:100` (`self.count = max(1, min(background_workers, MAX_WORKERS))` where `MAX_WORKERS = 16`), not in `AppConfig`.
+   - Leniency Test: `testbed/tests/test_config.py::TestConfigStoreLoad::test_faulty_but_well_typed_values_load` proves `background_workers: 8`, `reload_interval_s: 0.0`, and `report_interval_s: 0.0` load without error.
+   - Conclusion: PASS.
+
+4. **Admin Host Check**:
+   - Test: `testbed/tests/test_faults.py::TestAdminEndpoints::test_admin_forbidden_from_unauthorized_host` proves client with IP `192.168.1.100` receives status code 403 on `/admin/faults` GET and POST.
+   - Conclusion: PASS.
+
+5. **Threads**:
+   - Real threads: Zero background threads left running after any test.
+   - Single real thread test: `testbed/tests/test_workers.py::TestWorkerPoolUnit::test_deterministic_single_start_and_stop_threads` starts 2 threads in a `WorkerPool` and cleanly joins them via `pool.stop(timeout_s=0.5)` with `pool.running_threads_count == 0`.
+   - Conclusion: PASS.
+
+6. **Healthy Defaults**:
+   - Export: `testbed/tests/test_export.py::TestExportEndpoint::test_healthy_leaves_zero_files` proves 5 sequential `GET /export` requests leave `len(list(tmp_dir.glob("*.csv"))) == 0`.
+   - Cache: `testbed/tests/test_reports.py::TestReportEndpoint::test_healthy_cache_never_exceeds_bound` proves 10 requests to unique keys keep cache bounded at `len(cache) == 3`.
+   - Conclusion: PASS.
+
+7. **Load Client Hardening**:
+   - `testbed/load/client.py`: `HttpxClient` initializes `httpx.Client(trust_env=False, follow_redirects=False)` and calls `_validate_loopback_url(base_url)` using `urllib.parse.urlparse` to enforce scheme `http` and host in `{"127.0.0.1", "::1", "localhost"}`.
+   - Guard order: `testbed/load/__main__.py` calls `guard = guard_from_settings(); guard.require_mounted()` at lines 62-67 BEFORE constructing `HttpxClient(args.base_url)` at line 84.
+   - Conclusion: PASS.
+
+8. **Host Independence**:
+   - `TESTBED_SANDBOX_ROOT` and `require_mounted`: All tests use `monkeypatch.setenv("TESTBED_SANDBOX_ROOT", str(tmp_path))` or direct instantiation `SandboxGuard(tmp_path / "sandbox", ...)`.
+   - `/sandbox` on Mac vs VM: `test_default_guard_refuses_on_mac_when_sandbox_not_mounted` skips cleanly if `/sandbox` exists and is a mount point (`os.path.ismount`), and asserts refusal otherwise. No test fails if `/sandbox` exists or is absent.
+   - Conclusion: PASS.
+
+9. **Label Store**:
+   - Exclusive start: `testbed/faults/labels.py:173-174` checks `if target.exists(): raise FileExistsError(...)`.
+   - Atomic write: `testbed/faults/labels.py:141-152` uses `tempfile.NamedTemporaryFile(dir=self._resolved_dir, prefix=f".{target.stem}.", suffix=".tmp")` followed by `tmp.flush()`, `os.fsync(tmp.fileno())`, and atomic `os.replace(tmp.name, target)`.
+   - Conclusion: PASS.
+
+10. **Defect-to-Fault-Signature Table**:
+    - The mapping table for Phase V1-7 exists in `PROGRESS.md:741-750` detailing `disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, and `config_error` mechanisms, accelerated modes, and minimum signature thresholds.
+    - Conclusion: PASS.
+
+#### Part 2: Standards Audit (testbed/ Package)
+
+| # | Standard | Findings | Classification | Justification |
+|---|---|---|---|---|
+| 1 | DRY | `FakeClock`, `FakeSleeper`, `config_dir`, `build_load_profile` centralized in `testbed/tests/conftest.py`. No duplicate doubles. | LEAVE | Code is DRY; shared fixtures in one place. |
+| 2 | KISS / YAGNI | All properties in `TestbedSettings` and `AppConfig` are used and required for sandbox isolation and fault runner. | LEAVE | Simple and focused; no speculative options. |
+| 3 | SOLID | SRP: single responsibility per module. OCP/DIP: `Clock`, `LoadClient`, `DatabaseStore` protocols with injected fakes. LSP/ISP: minimal protocols. | LEAVE | Adheres strictly to SOLID principles. |
+| 4 | Separation of Concerns | 0 production files import from `tests/`. 0 imports of `mendro` from `testbed/` (verified by AST tests). | LEAVE | Strict physical separation maintained. |
+| 5 | Clean Architecture | Clear dependency direction: `testbed/faults` and `testbed/load` do not import `shopapp` or each other. Contract via schema JSON. | LEAVE | Clean boundaries intact. |
+| 6 | Coupling & Cohesion | Highly cohesive domain modules (`shopapp`, `load`, `faults`); loose coupling via protocols and DI. | LEAVE | Decoupled cleanly. |
+| 7 | Security by Design | Path resolution verified by `SandboxGuard.resolve`; symlinks rejected; loopback restricted URL and admin checks; atomic replace writes. | LEAVE | Secure by construction. |
+| 8 | Design Patterns | Factory function `guard_from_settings()`, protocols for clocks and clients, atomic file writing pattern. | LEAVE | Idiomatic and consistent. |
+| 9 | Testing Quality | All 231 tests pass deterministically in ~7.7s. Gap identified: `test_faulty_but_well_typed_values_load` lacked explicit `report_interval_s: 0` assertion. | **FIX NOW** | Fixed in `testbed/tests/test_config.py` with assertion that `report_interval_s: 0` loads cleanly. |
+| 10 | Refactoring Safety | Mypy `--strict` passes with 0 errors across 150 files. No bare `except:`, 0 `except Exception:`. All `type: ignore` qualified with error codes. | LEAVE | Safe, typed, and fully covered. |
+
+#### Fixes Applied
+- **Commit `99b2699`**: `testbed: test that background_workers and report_interval_s 0 load` in `testbed/tests/test_config.py`.
+
+#### Verification Gates Results (Mac)
+- `make testbed-test`: **231 passed in 7.76s** (0 warnings).
+- `make lint`: **All checks passed! 151 files already formatted.**
+- `make typecheck`: **Success: no issues found in 150 source files** (`--strict` mode).
+- `make arch`: **13 contracts kept, 0 broken.**
+- `make check`: **741 passed, 8 deselected in 202.17s** (98% test coverage).
+
+#### Mac Checkpoint Summary & Remaining VM Deliverables
+All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The working tree is clean.
+
+**Remaining Deliverables for the VM Session**:
+1. **Phase V1-4b (VM Systemd & Sudoers)**:
+   - `testbed/systemd/shopapp.service`, `testbed/systemd/shopload.service`, `testbed/systemd/mendro-agent.service`.
+   - `testbed/sudoers/mendro-testbed` (least privilege for `mendro` service user).
+2. **Phase V1-5 (Sandbox & Reset Scripts)**:
+   - `testbed/scripts/create_sandbox.sh` (`make sandbox`).
+   - `testbed/scripts/create_ballast.sh`.
+   - `testbed/scripts/reset_sandbox.sh` (`make reset`).
+3. **Phase V1-6b (Fault Scripts & Runner)**:
+   - `testbed/faults/{disk_temp_files,disk_logs,memory_leak,service_down,config_error}.py`.
+   - `testbed/faults/runner.py` / CLI entrypoint (`python -m testbed.faults`).
+   - Make targets: `make fault-temp`, `make fault-logs`, `make fault-memory`, `make fault-db`, `make fault-config`.
+4. **Phase V1-7 (Signature Check)**:
+   - `testbed/scripts/signature_check.py` (`make signature-check`).
+   - Automated baseline measurement and verification against VM Fault Signatures Table.
+5. **Phase V1-8 (VM Close-Out)**:
+   - Execution of standards audit in the VM.
+   - Verification of manual remediation procedures per fault.
+   - Final developer sign-off and UTM baseline snapshot.
 
 ---
 
