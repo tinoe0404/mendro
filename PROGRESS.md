@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4b (Composition Root, Systemd Units, Sudoers Text, VM Runbook) in progress. Branch: `phase-V1-testbed`.
-- **Next Step**: Write V1-4b plan, tests first, shopapp composition root, systemd units, sudoers, runbook.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4c (Fix-up from Review, Mac only) in progress. Branch: `phase-V1-testbed`.
+- **Next Step**: Write failing tests and apply the 6 review fixes in individual commits.
 
 ## Build Order (Objectives)
 
@@ -964,6 +964,21 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`
+
+---
+
+### Phase V1-4c: Fix-up from Review
+
+#### Plan
+- **Goal**: Address all 6 review findings from V1-4b (tests first, then one commit per fix, Mac only).
+- **Fixes**:
+  1. `testbed/sudoers/mendro-testbed`: Change `(ALL)` to `(root)` and update `test_systemd_and_sudoers.py` to assert run-as is `(root)` and rule count is 16.
+  2. `testbed/systemd/shopapp.service`: Increase `MemoryMax=3G` with comment explaining the 15% of 12 GB (~1.8 GB) memory_leak signature cap; update unit test to parse `MemoryMax` >= 2G.
+  3. `testbed/shopapp/__main__.py`: Use `parse_args` instead of `parse_known_args`; catch `SystemExit` to return its code; support `--help` returning 0 before mount guard; test unknown flag and `--help` behavior.
+  4. `testbed/shopapp/__main__.py`: Add `allowed_hosts` parameter to `build_runtime` defaulting to `{"127.0.0.1", "::1"}` (removing `"testclient"` and `"localhost"` from production defaults); update existing test to pass `"testclient"` explicitly and add test for default set.
+  5. `testbed/faults/labels.py`: Make `LabelStore.start` create exclusively via temp file + `os.link(temp, target)` with temp cleanup so `FileExistsError` is atomic even if `exists()` is bypassed; preserve `os.replace` in `complete()` and keep the no-deletion AST test passing without weakening it.
+  6. `docs/runbooks/v1-4b-vm-steps.md`: Update sudoers install (`sudo visudo -cf`, `sudo install -m 0440 -o root -g root`, `sudo visudo -cf`), add `sudo -n` verification rules (`shopapp.service` passes, `ssh` refused), use `sudo systemctl start shopload.service` and `vmstat 5 60` instead of direct run + `top -b -n 1`.
+- **Verification**: `make testbed-test`, `make lint`, `make typecheck`, `make arch`, `make check`.
 
 ---
 
