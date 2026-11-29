@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +39,10 @@ def create_app(
     sandbox_guard: SandboxGuard | None = None,
     tmp_dir: Path | None = None,
     report_cache: ReportCache | None = None,
+    logs_dir: Path | None = None,
+    verbose_log_lines: int = 200,
 ) -> FastAPI:
     """Create the shop FastAPI application with injected dependencies."""
-    app = FastAPI(title="Mendro Shop Testbed")
     flags = fault_flags if fault_flags is not None else FaultFlags()
     admin_hosts = (
         frozenset(allowed_hosts)
@@ -49,14 +53,62 @@ def create_app(
     export_tmp_dir = tmp_dir if tmp_dir is not None else guard.root / "app" / "tmp"
     cache = report_cache if report_cache is not None else ReportCache()
 
+    # Set up access logger (FileHandler if logs_dir is injected, else NullHandler)
+    file_handler: logging.Handler
+    if logs_dir is not None:
+        log_file_path = guard.resolve(logs_dir / "access.log")
+        log_file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = logging.FileHandler(log_file_path, encoding="utf-8")
+        file_handler.setFormatter(
+            logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+        )
+    else:
+        file_handler = logging.NullHandler()
+
+    app_logger = logging.getLogger(f"shopapp.{uuid.uuid4().hex}")
+    app_logger.setLevel(logging.INFO)
+    app_logger.addHandler(file_handler)
+    app_logger.propagate = False
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncGenerator[None, None]:
+        yield
+        file_handler.close()
+        app_logger.removeHandler(file_handler)
+
+    app = FastAPI(title="Mendro Shop Testbed", lifespan=lifespan)
+    app.state.logger = app_logger
+    app.state.log_handler = file_handler
+
     def _maybe_reload_config() -> None:
         """Rate-limited config reload using the injected clock."""
         config_store.reload_if_changed()
 
     @app.middleware("http")
-    async def reload_config_middleware(request: Request, call_next: Any) -> Response:
+    async def request_lifecycle_middleware(
+        request: Request, call_next: Any
+    ) -> Response:
         _maybe_reload_config()
-        return await call_next(request)  # type: ignore[no-any-return]
+        response: Response = await call_next(request)
+        if flags.get("verbose_logging"):
+            padding = " " + ("X" * 128)
+            for i in range(verbose_log_lines):
+                app_logger.info(
+                    "VERBOSE [%d] %s %s status=%d%s",
+                    i,
+                    request.method,
+                    request.url.path,
+                    response.status_code,
+                    padding,
+                )
+        else:
+            app_logger.info(
+                "REQUEST %s %s status=%d",
+                request.method,
+                request.url.path,
+                response.status_code,
+            )
+        return response
 
     @app.exception_handler(NotFoundError)
     async def not_found_handler(request: Request, exc: NotFoundError) -> JSONResponse:
