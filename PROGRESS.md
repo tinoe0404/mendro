@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-4a (Load Generator, Mac only) complete. Branch: `phase-V1-testbed`.
-- **Next Step**: V1-4b (VM systemd units and sudoers) and label schema.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-6a (Fault Label Schema, Mac only) complete. Branch: `phase-V1-testbed`.
+- **Next Step**: V1-4b (VM systemd units and sudoers) or V1-6b (fault scripts).
 
 ## Build Order (Objectives)
 
@@ -747,6 +747,87 @@ it against a real server, CPU calibration, fault scripts, labels.
 | `memory_leak` (`unbounded_cache`) | `GET /report/{key}` with unique keys, unbounded cache | ~+20 RAM pts in 15 min | system RAM up >=15 pts, capped by `MemoryMax` |
 | `service_down` (`db_retry_loop`) | Stop `postgresql.service`, retry loop with short delay & failure log | n/a | CPU level changes by >=10 pts for >=60 s |
 | `config_error` (`workers`) | `settings.yaml` interval set to 0, workers spin | n/a | CPU up >=30 pts |
+
+---
+
+### Prompt V1-6a: Fault Label Schema (Mac only)
+
+#### Plan
+
+**Goal**: Define the label contract between the testbed and the V2 comparison tool: a documented JSON schema, a shared example file, a validated `FaultLabel` Pydantic model, and an atomic, append-only `LabelStore`. NOT in this prompt: fault scripts, `make fault-*` targets, anything that starts/stops a fault, or the `mendro`-side loader.
+
+**Files created**:
+- `docs/fault_label_schema.md` — full specification of fields, `[onset_ts, end_ts)` half-open window, POSIX guest-clock timestamps, `end_ts: null` while running, `schema_version: 1`, allowed `fault_type` and `mode` values, immutability/no-delete rule, and cross-package contract-test approach.
+- `docs/examples/fault_label_example.json` — one valid completed label shared as the contract file for V2.
+- `testbed/faults/__init__.py` — docstring only, zero side effects on import.
+- `testbed/faults/labels.py` — `FaultType` enum, `FaultMode` enum (or Literal), `Clock` protocol, frozen `FaultLabel` (`extra="forbid"`), and `LabelStore(labels_dir, clock)` with `start()`, `complete()`, `load()`, `list_runs()` (and zero delete methods or delete calls).
+- `testbed/tests/test_labels.py` — unit, safety, atomicity, AST no-deletion, contract, and boundary tests.
+
+**Tests written first (TDD)**:
+1. Model validation: JSON round-trip, frozen check, rejects bad `schema_version`, unknown `fault_type`, unknown `mode`, bad `run_id` (empty, `../x`, `a/b`, `a.b`, >64 chars, spaces), non-finite `onset_ts`/`end_ts` (`nan`, `inf`), `end_ts <= onset_ts`, `bool` or `str` in `params`, extra fields.
+2. Store safety (`tmp_path` + `FakeClock`): `start` writes `<run_id>.json` with `end_ts: null`; `start` twice with same `run_id` refused and first file unchanged; `complete` sets `end_ts` and preserves all other fields; `complete` twice refused; `complete` unknown run refused; `complete` with clock `<= onset_ts` refused; `load` validates and rejects corrupted/hand-edited bad file; `list_runs` returns sorted run IDs and ignores non-label/temp files; missing `labels_dir` raises; symlinked `labels_dir` or symlinked label file refused; traversal `run_id` never touches filesystem.
+3. Atomicity: monkeypatch `os.replace` to raise on write and assert no label file and no stray temp file remains.
+4. No deletion: AST scan of `testbed/faults/` confirms zero calls to `unlink`, `rmtree`, `remove`, `rmdir`, `truncate`, or `os.remove`.
+5. Contract: loads `docs/examples/fault_label_example.json` with `FaultLabel`, verifies it validates and matches the field table and `fault_type` values in `docs/fault_label_schema.md`.
+6. Boundary & import safety: `testbed/faults` imports nothing from `mendro`, `testbed.shopapp`, or `testbed.load`; importing has no side effects.
+
+**Verification commands**:
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`
+
+**Commits (one per concern)**:
+1. `docs: fault label schema and contract example` (`docs/fault_label_schema.md`, `docs/examples/fault_label_example.json`)
+2. `testbed: FaultLabel model and validation tests` (`testbed/faults/__init__.py`, `testbed/faults/labels.py` model, `testbed/tests/test_labels.py`)
+3. `testbed: atomic append-only LabelStore` (`testbed/faults/labels.py` store, `testbed/tests/test_labels.py`)
+4. `docs: record V1-6a fault label schema in PROGRESS.md` (`PROGRESS.md`)
+
+#### What Passed
+1. **Schema Document & Example (`docs/fault_label_schema.md`, `docs/examples/fault_label_example.json`)**:
+   - Comprehensive schema documentation detailing fields, half-open interval `[onset_ts, end_ts)`, POSIX seconds from guest clock, `end_ts: null` while running, `schema_version: 1`, allowed `fault_type` and `mode` values, append-only lifecycle, and the contract-testing approach where neither side imports the other.
+   - Standard example file `docs/examples/fault_label_example.json` verified to match all field definitions and constraints.
+2. **`FaultLabel` Model (`testbed/faults/labels.py`)**:
+   - Frozen Pydantic model (`extra="forbid"`) with fields: `schema_version: Literal[1]`, `run_id: str` matching `^[A-Za-z0-9_-]{1,64}$`, `fault_type: FaultType` enum (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, `config_error`), `mode: FaultMode` enum (`realistic`, `accelerated`), `onset_ts: float`, `end_ts: float | None = None`, `params: dict[str, int | float]`.
+   - Strict validators: `schema_version` rejects bool, `run_id` rejects dots, slashes, spaces, or traversal strings, `onset_ts` and `end_ts` reject `nan`/`inf`, `end_ts` must be strictly greater than `onset_ts` when present, `params` strictly rejects bool/string values and non-finite floats.
+3. **`LabelStore` (`testbed/faults/labels.py`)**:
+   - Injected `labels_dir: Path` and `Clock` protocol.
+   - Refuses if `labels_dir` is missing, not a directory, or a symlink.
+   - `start(run_id, fault_type, mode, params) -> FaultLabel`: writes `<run_id>.json` with `end_ts: null`, refusing if run_id already exists.
+   - `complete(run_id) -> FaultLabel`: updates `end_ts` from clock, refusing if run_id not found, if already completed, or if clock is not later than onset.
+   - `load(run_id) -> FaultLabel`: loads and validates against `FaultLabel`.
+   - `list_runs() -> list[str]`: returns sorted list of valid run IDs, ignoring temp files (`.run.*.tmp`), hidden files, and non-`.json` files.
+   - Security invariants: resolved path must have `labels_dir.resolve()` as exact parent; traversal attempts fail before filesystem access; symlinked label files are rejected.
+   - Atomic writes via `tempfile.NamedTemporaryFile` + `fsync` + `os.replace`; simulated `os.replace` failure leaves zero files and zero stray temp files.
+   - Immutability: zero delete functions (`unlink`, `rmtree`, `remove`, `rmdir`, `truncate`, `os.remove`) across the package, verified by AST scan.
+4. **Contract & Boundary Verification (`testbed/tests/test_labels.py`)**:
+   - Contract test loads `docs/examples/fault_label_example.json` with `FaultLabel`, verifying valid structure, and parses `docs/fault_label_schema.md` tables asserting exact 1:1 match for field names and `fault_type` values.
+   - AST boundary test verifies `testbed/faults` imports nothing from `mendro`, `testbed.shopapp`, or `testbed.load`.
+   - Import safety verifies importing `testbed.faults` installs no signal handlers and starts no threads.
+5. **Verification**:
+   - `make testbed-test`: **231 passed in 8.08s** (0 warnings)
+   - `make lint`: All checks passed, 151 files formatted
+   - `make typecheck`: Success in 88 strict files and 150 full files
+   - `make arch`: 13 contracts kept, 0 broken
+   - `make check`: **741 passed, 8 deselected** in 173.26s (98% backend coverage)
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- V1-4b: Systemd service units (`shopapp.service`, `shopload.service`, `mendro-agent.service`) and sudoers configuration (`testbed/sudoers/mendro-testbed`) for VM deployment.
+- V1-6b: Fault injection scripts (`testbed/faults/disk_temp.py`, `disk_logs.py`, `memory_leak.py`, `service_down.py`, `config_error.py`) and CLI entrypoint.
+
+#### What V1-6b (Fault Scripts) Will Need From This Store
+- `LabelStore.start(run_id, fault_type, mode, params)` called at fault start to write `<run_id>.json` with `end_ts: null` and exact fault parameters.
+- `LabelStore.complete(run_id)` called on fault termination (or when `--max-duration` elapses) to record the stop timestamp.
+- Default `labels_dir` sourced from `testbed.settings.load_settings().labels_dir` (`/var/lib/mendro-testbed/labels`), overrideable via `TESTBED_LABELS_DIR` environment variable.
+
+#### What the V2 Mendro-Side Contract Test Must Read
+- `docs/examples/fault_label_example.json` must be loaded by the `mendro` comparison tool (`backend/tests/detector/test_fault_label_contract.py`).
+- The `mendro` test will validate the example against `mendro`'s own internal label reader model without importing `testbed` (neither package imports the other).
+- Assertions: `schema_version == 1`, valid `run_id`, recognized `FaultType`, valid half-open interval `[onset_ts, end_ts)` where `end_ts > onset_ts`, and numeric `params`.
 
 ---
 
