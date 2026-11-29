@@ -133,7 +133,9 @@ class TestLabelStore:
         assert raw["end_ts"] is None
         assert raw["fault_type"] == "disk_temp_files"
 
-    def test_start_twice_same_run_id_refused_and_unchanged(self, tmp_path: Path) -> None:
+    def test_start_twice_same_run_id_refused_and_unchanged(
+        self, tmp_path: Path
+    ) -> None:
         clock = FakeClock(start=1000.0)
         store = LabelStore(tmp_path, clock=clock)
 
@@ -147,7 +149,9 @@ class TestLabelStore:
         after = (tmp_path / "run_1.json").read_text(encoding="utf-8")
         assert after == before
 
-    def test_complete_sets_end_ts_and_preserves_other_fields(self, tmp_path: Path) -> None:
+    def test_complete_sets_end_ts_and_preserves_other_fields(
+        self, tmp_path: Path
+    ) -> None:
         clock = FakeClock(start=1000.0)
         store = LabelStore(tmp_path, clock=clock)
 
@@ -193,7 +197,9 @@ class TestLabelStore:
     def test_load_rejects_corrupted_file(self, tmp_path: Path) -> None:
         store = LabelStore(tmp_path, clock=FakeClock(start=1000.0))
         bad_file = tmp_path / "bad_run.json"
-        bad_file.write_text('{"schema_version": 99, "run_id": "bad_run"}', encoding="utf-8")
+        bad_file.write_text(
+            '{"schema_version": 99, "run_id": "bad_run"}', encoding="utf-8"
+        )
 
         with pytest.raises(ValidationError):
             store.load("bad_run")
@@ -228,7 +234,9 @@ class TestLabelStore:
 
     def test_symlinked_label_file_refused(self, tmp_path: Path) -> None:
         outside = tmp_path / "outside.json"
-        outside.write_text(json.dumps(_valid_payload(run_id="sym_run")), encoding="utf-8")
+        outside.write_text(
+            json.dumps(_valid_payload(run_id="sym_run")), encoding="utf-8"
+        )
         link_file = tmp_path / "sym_run.json"
         os.symlink(outside, link_file)
 
@@ -263,7 +271,9 @@ class TestLabelStoreAtomicity:
         monkeypatch.setattr(os, "replace", failing_replace)
 
         with pytest.raises(OSError, match="Simulated disk full"):
-            store.start("atomic_run", FaultType.DISK_TEMP_FILES, FaultMode.ACCELERATED, {})
+            store.start(
+                "atomic_run", FaultType.DISK_TEMP_FILES, FaultMode.ACCELERATED, {}
+            )
 
         assert list(tmp_path.iterdir()) == []
 
@@ -291,8 +301,8 @@ class TestNoDeletionInFaultsPackage:
                     elif isinstance(func, ast.Name) and func.id in forbidden_names:
                         violations.append(f"{py_file.name}:{node.lineno}: {func.id}()")
 
-        assert not violations, "Deletion calls are forbidden in testbed/faults:\n" + "\n".join(
-            violations
+        assert not violations, (
+            "Deletion calls are forbidden in testbed/faults:\n" + "\n".join(violations)
         )
 
 
@@ -314,7 +324,9 @@ class TestFaultLabelContract:
 
         # Parse field names from section 3 table: | `field_name` | ...
         fields_section = schema_text.split("## 3. Fields")[1].split("## 4.")[0]
-        doc_fields = set(re.findall(r"^\|\s*`([a-z_]+)`\s*\|", fields_section, re.MULTILINE))
+        doc_fields = set(
+            re.findall(r"^\|\s*`([a-z_]+)`\s*\|", fields_section, re.MULTILINE)
+        )
         model_fields = set(FaultLabel.model_fields.keys())
         assert doc_fields == model_fields, (
             f"Schema doc fields {doc_fields} != model fields {model_fields}"
@@ -322,7 +334,9 @@ class TestFaultLabelContract:
 
         # Parse fault_type values from section 4 table
         faults_section = schema_text.split("## 4. Allowed")[1].split("## 5.")[0]
-        doc_faults = set(re.findall(r"^\|\s*`([a-z_]+)`\s*\|", faults_section, re.MULTILINE))
+        doc_faults = set(
+            re.findall(r"^\|\s*`([a-z_]+)`\s*\|", faults_section, re.MULTILINE)
+        )
         enum_faults = {ft.value for ft in FaultType}
         assert doc_faults == enum_faults, (
             f"Schema doc fault_types {doc_faults} != FaultType enum {enum_faults}"
