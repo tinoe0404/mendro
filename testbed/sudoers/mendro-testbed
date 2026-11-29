@@ -6,25 +6,25 @@
 #   sudo visudo -cf /etc/sudoers.d/mendro-testbed
 
 # shopapp.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl start shopapp.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop shopapp.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart shopapp.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-active shopapp.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl start shopapp.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl stop shopapp.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl restart shopapp.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl is-active shopapp.service
 
 # postgresql.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl start postgresql.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop postgresql.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart postgresql.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-active postgresql.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl start postgresql.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl stop postgresql.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl restart postgresql.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl is-active postgresql.service
 
 # shopload.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl start shopload.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop shopload.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart shopload.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-active shopload.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl start shopload.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl stop shopload.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl restart shopload.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl is-active shopload.service
 
 # mendro-agent.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl start mendro-agent.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop mendro-agent.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart mendro-agent.service
-mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-active mendro-agent.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl start mendro-agent.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl stop mendro-agent.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl restart mendro-agent.service
+mendro ALL=(root) NOPASSWD: /usr/bin/systemctl is-active mendro-agent.service

@@ -32,7 +32,11 @@ class TestSystemdUnits:
         assert "RestartSec=" in content
         assert "After=postgresql.service" in content
         assert "MemoryMax=" in content
-        assert "1G" in content or "1024M" in content
+        mem_match = re.search(r"^MemoryMax=(\d+)([GMK])$", content, re.MULTILINE)
+        assert mem_match is not None, "MemoryMax must specify a numeric size with unit (G/M/K)"
+        val, unit = int(mem_match.group(1)), mem_match.group(2)
+        size_gb = val if unit == "G" else (val / 1024 if unit == "M" else val / (1024 * 1024))
+        assert size_gb >= 2.0, f"MemoryMax must be at least 2G, got {mem_match.group(0)}"
         assert "0.0.0.0" not in content
         assert "User=root" not in content
         assert "--host 127.0.0.1" in content
@@ -114,11 +118,14 @@ class TestSudoersConfiguration:
         found_pairs: set[tuple[str, str]] = set()
 
         for line in rule_lines:
-            # Rule format: mendro ALL=(ALL) NOPASSWD: /usr/bin/systemctl <verb> <service>
+            # Rule format: mendro ALL=(root) NOPASSWD: /usr/bin/systemctl <verb> <service>
             assert not any(wild in line for wild in ["*", "?", "[", "]"]), (
                 f"Wildcard in rule: {line}"
             )
             assert "ALL as a command" not in line
+            # Ensure run-as is strictly (root), never (ALL)
+            assert "ALL=(root)" in line, f"Rule must run as (root), got: {line}"
+            assert "(ALL)" not in line, f"Rule must not use (ALL), got: {line}"
             # Ensure command is strictly /usr/bin/systemctl
             parts = line.split()
             assert parts[0] == "mendro"
@@ -145,8 +152,18 @@ class TestRunbook:
         assert "systemctl enable" not in content, (
             "Runbook must never enable services on boot"
         )
+        assert "visudo -f" not in content, (
+            "Runbook must not use visudo -f; use install -m 0440 + visudo -cf"
+        )
+        assert "sudo visudo -cf testbed/sudoers/mendro-testbed" in content
+        assert "sudo install -m 0440 -o root -g root testbed/sudoers/mendro-testbed /etc/sudoers.d/mendro-testbed" in content
+        assert "sudo visudo -cf /etc/sudoers.d/mendro-testbed" in content
+        assert "sudo -n /usr/bin/systemctl is-active shopapp.service" in content
+        assert "sudo -n /usr/bin/systemctl is-active ssh" in content
+        assert "sudo systemctl start shopload.service" in content
+        assert "vmstat 5 60" in content
 
-        # Check code blocks: no trailing comments on command lines, and no command installs mendro-agent.service
+        # Check code blocks: no trailing comments on command lines, no mendro-agent, no top -b
         code_blocks = re.findall(r"```(?:bash|sh)?\n(.*?)```", content, re.DOTALL)
         for block in code_blocks:
             for line in block.strip().splitlines():
@@ -155,6 +172,9 @@ class TestRunbook:
                     continue
                 assert "mendro-agent" not in stripped, (
                     f"Runbook command must not reference mendro-agent: {line}"
+                )
+                assert "top -b" not in stripped, (
+                    f"Runbook must use vmstat instead of top -b: {line}"
                 )
                 if not stripped.startswith("#"):
                     assert not re.search(r"\s+#", stripped), (
