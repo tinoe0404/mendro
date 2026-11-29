@@ -63,12 +63,19 @@ class TestConfigStoreLoad:
     def test_faulty_but_well_typed_values_load(self, config_dir: Path) -> None:
         cfg_file = config_dir / "settings.yaml"
         cfg_file.write_text(
-            yaml.dump({"reload_interval_s": 0, "background_workers": 8})
+            yaml.dump(
+                {
+                    "reload_interval_s": 0,
+                    "background_workers": 8,
+                    "report_interval_s": 0,
+                }
+            )
         )
         store = ConfigStore(cfg_file, clock=FakeClock())
         store.load()
         assert store.config.reload_interval_s == 0.0
         assert store.config.background_workers == 8
+        assert store.config.report_interval_s == 0.0
         assert store.last_error is None
 
 
