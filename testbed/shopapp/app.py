@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from testbed.sandbox import SandboxGuard, guard_from_settings
 from testbed.shopapp.config import Clock, ConfigStore
 from testbed.shopapp.db import (
     DatabaseUnavailableError,
@@ -29,6 +32,8 @@ def create_app(
     clock: Clock,
     fault_flags: FaultFlags | None = None,
     allowed_hosts: set[str] | frozenset[str] | None = None,
+    sandbox_guard: SandboxGuard | None = None,
+    tmp_dir: Path | None = None,
 ) -> FastAPI:
     """Create the shop FastAPI application with injected dependencies."""
     app = FastAPI(title="Mendro Shop Testbed")
@@ -38,6 +43,8 @@ def create_app(
         if allowed_hosts is not None
         else _DEFAULT_ALLOWED_HOSTS
     )
+    guard = sandbox_guard if sandbox_guard is not None else guard_from_settings()
+    export_tmp_dir = tmp_dir if tmp_dir is not None else guard.root / "app" / "tmp"
 
     def _maybe_reload_config() -> None:
         """Rate-limited config reload using the injected clock."""
@@ -107,6 +114,29 @@ def create_app(
     @app.get("/sales/{sale_id}")
     def get_sale(sale_id: int) -> dict[str, Any]:
         return db.get_sale(sale_id).model_dump()
+
+    # --- Export route ---
+
+    @app.get("/export")
+    def export_sales() -> Response:
+        sales = db.list_sales()
+        rows = ["id,total_cents,created_at,item_count"]
+        for s in sales:
+            rows.append(f"{s.id},{s.total_cents},{s.created_at},{len(s.items)}")
+        csv_data = "\n".join(rows) + "\n"
+        filename = f"export_{uuid.uuid4().hex}.csv"
+        target_path = export_tmp_dir / filename
+        resolved_path = guard.resolve(target_path)
+        resolved_path.parent.mkdir(parents=True, exist_ok=True)
+        resolved_path.write_text(csv_data, encoding="utf-8")
+        content = resolved_path.read_text(encoding="utf-8")
+        if not flags.get("export_leak"):
+            resolved_path.unlink()
+        return Response(
+            content=content,
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     # --- Health ---
 
