@@ -20,6 +20,7 @@ from testbed.shopapp.db import (
 )
 from testbed.shopapp.faults import FaultFlags
 from testbed.shopapp.models import ProductIn, SaleItemIn
+from testbed.shopapp.reports import ReportCache
 
 _DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset(
     {"127.0.0.1", "::1", "localhost", "testclient"}
@@ -34,6 +35,7 @@ def create_app(
     allowed_hosts: set[str] | frozenset[str] | None = None,
     sandbox_guard: SandboxGuard | None = None,
     tmp_dir: Path | None = None,
+    report_cache: ReportCache | None = None,
 ) -> FastAPI:
     """Create the shop FastAPI application with injected dependencies."""
     app = FastAPI(title="Mendro Shop Testbed")
@@ -45,6 +47,7 @@ def create_app(
     )
     guard = sandbox_guard if sandbox_guard is not None else guard_from_settings()
     export_tmp_dir = tmp_dir if tmp_dir is not None else guard.root / "app" / "tmp"
+    cache = report_cache if report_cache is not None else ReportCache()
 
     def _maybe_reload_config() -> None:
         """Rate-limited config reload using the injected clock."""
@@ -137,6 +140,29 @@ def create_app(
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    # --- Report route ---
+
+    @app.get("/report/{key}")
+    def get_report(key: str) -> dict[str, Any]:
+        cached_payload = cache.get(key)
+        if cached_payload is not None:
+            return {
+                "key": key,
+                "cached": True,
+                "payload_len": len(cached_payload),
+                "cache_size": len(cache),
+            }
+        payload_kb = config_store.config.report_payload_kb
+        payload = "X" * (payload_kb * 1024)
+        is_unbounded = flags.get("unbounded_cache")
+        cache.put(key, payload, unbounded=is_unbounded)
+        return {
+            "key": key,
+            "cached": False,
+            "payload_len": len(payload),
+            "cache_size": len(cache),
+        }
 
     # --- Health ---
 

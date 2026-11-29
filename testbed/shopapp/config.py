@@ -22,6 +22,7 @@ class AppConfig(BaseModel, frozen=True):
     log_level: str = "INFO"
     background_workers: int = 1
     report_interval_s: float = 60.0
+    report_payload_kb: int = 1
 
 
 class ConfigStore:
