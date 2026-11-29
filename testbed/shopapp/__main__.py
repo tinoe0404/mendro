@@ -72,13 +72,15 @@ def build_runtime(
 
 def main(argv: list[str] | None = None) -> int:
     """Run the shop application server."""
-    parser = argparse.ArgumentParser(
-        description="Mendro shop application server", add_help=False
-    )
+    parser = argparse.ArgumentParser(description="Mendro shop application server")
     parser.add_argument("--host", default="127.0.0.1", type=str)
     parser.add_argument("--port", default="8000", type=str)
 
-    args, _ = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
+    try:
+        args = parser.parse_args(argv if argv is not None else sys.argv[1:])
+    except SystemExit as exc:
+        code = exc.code
+        return code if isinstance(code, int) else 1
 
     # a. Validate host and port
     if args.host != "127.0.0.1":
