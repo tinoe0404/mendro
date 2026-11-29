@@ -1,0 +1,2 @@
+# PostgreSQL database adapter with binary C extensions for Linux VM
+psycopg[binary]==3.2.3
