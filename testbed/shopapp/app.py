@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -24,10 +24,15 @@ from testbed.shopapp.db import (
 from testbed.shopapp.faults import FaultFlags
 from testbed.shopapp.models import ProductIn, SaleItemIn
 from testbed.shopapp.reports import ReportCache
+from testbed.shopapp.workers import Sleeper, TimeSleeper
 
 _DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset(
     {"127.0.0.1", "::1", "localhost", "testclient"}
 )
+DEFAULT_MAX_RETRY_ATTEMPTS: int = 5
+DEFAULT_RETRY_DELAY_S: float = 0.05
+
+T = TypeVar("T")
 
 
 def create_app(
@@ -41,6 +46,9 @@ def create_app(
     report_cache: ReportCache | None = None,
     logs_dir: Path | None = None,
     verbose_log_lines: int = 200,
+    sleeper: Sleeper | None = None,
+    max_retry_attempts: int = DEFAULT_MAX_RETRY_ATTEMPTS,
+    retry_delay_s: float = DEFAULT_RETRY_DELAY_S,
 ) -> FastAPI:
     """Create the shop FastAPI application with injected dependencies."""
     flags = fault_flags if fault_flags is not None else FaultFlags()
@@ -52,6 +60,7 @@ def create_app(
     guard = sandbox_guard if sandbox_guard is not None else guard_from_settings()
     export_tmp_dir = tmp_dir if tmp_dir is not None else guard.root / "app" / "tmp"
     cache = report_cache if report_cache is not None else ReportCache()
+    retry_sleeper = sleeper if sleeper is not None else TimeSleeper()
 
     # Set up access logger (FileHandler if logs_dir is injected, else NullHandler)
     file_handler: logging.Handler
@@ -126,28 +135,46 @@ def create_app(
     ) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
 
+    def _with_db_retry(op: Callable[[], T]) -> T:
+        if not flags.get("db_retry_loop"):
+            return op()
+        attempts = 0
+        while True:
+            try:
+                return op()
+            except DatabaseUnavailableError:
+                attempts += 1
+                app_logger.warning(
+                    "Database unavailable, retry attempt %d/%d",
+                    attempts,
+                    max_retry_attempts,
+                )
+                if attempts >= max_retry_attempts:
+                    raise
+                retry_sleeper.sleep(retry_delay_s)
+
     # --- Product routes ---
 
     @app.post("/products", status_code=201)
     def create_product(data: ProductIn) -> dict[str, Any]:
-        product = db.add_product(data)
+        product = _with_db_retry(lambda: db.add_product(data))
         return product.model_dump()
 
     @app.get("/products")
     def list_products() -> list[dict[str, Any]]:
-        return [p.model_dump() for p in db.list_products()]
+        return [p.model_dump() for p in _with_db_retry(db.list_products)]
 
     @app.get("/products/{product_id}")
     def get_product(product_id: int) -> dict[str, Any]:
-        return db.get_product(product_id).model_dump()
+        return _with_db_retry(lambda: db.get_product(product_id)).model_dump()
 
     @app.put("/products/{product_id}")
     def update_product(product_id: int, data: ProductIn) -> dict[str, Any]:
-        return db.update_product(product_id, data).model_dump()
+        return _with_db_retry(lambda: db.update_product(product_id, data)).model_dump()
 
     @app.delete("/products/{product_id}", status_code=204)
     def delete_product(product_id: int) -> None:
-        db.delete_product(product_id)
+        _with_db_retry(lambda: db.delete_product(product_id))
 
     # --- Sale routes ---
 
@@ -159,22 +186,22 @@ def create_app(
             return JSONResponse(  # type: ignore[return-value]
                 status_code=422, content={"detail": exc.errors()}
             )
-        sale = db.create_sale(items)
+        sale = _with_db_retry(lambda: db.create_sale(items))
         return sale.model_dump()
 
     @app.get("/sales")
     def list_sales() -> list[dict[str, Any]]:
-        return [s.model_dump() for s in db.list_sales()]
+        return [s.model_dump() for s in _with_db_retry(db.list_sales)]
 
     @app.get("/sales/{sale_id}")
     def get_sale(sale_id: int) -> dict[str, Any]:
-        return db.get_sale(sale_id).model_dump()
+        return _with_db_retry(lambda: db.get_sale(sale_id)).model_dump()
 
     # --- Export route ---
 
     @app.get("/export")
     def export_sales() -> Response:
-        sales = db.list_sales()
+        sales = _with_db_retry(db.list_sales)
         rows = ["id,total_cents,created_at,item_count"]
         for s in sales:
             rows.append(f"{s.id},{s.total_cents},{s.created_at},{len(s.items)}")

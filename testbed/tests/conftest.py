@@ -23,9 +23,24 @@ class FakeClock:
         self._now = t
 
 
+class FakeSleeper:
+    """A sleeper test double that records sleeps without blocking."""
+
+    def __init__(self) -> None:
+        self.sleeps: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+
+
 @pytest.fixture
 def fake_clock() -> FakeClock:
     return FakeClock(start=1000.0)
+
+
+@pytest.fixture
+def fake_sleeper() -> FakeSleeper:
+    return FakeSleeper()
 
 
 @pytest.fixture
