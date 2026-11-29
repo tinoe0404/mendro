@@ -33,10 +33,16 @@ class TestSystemdUnits:
         assert "After=postgresql.service" in content
         assert "MemoryMax=" in content
         mem_match = re.search(r"^MemoryMax=(\d+)([GMK])$", content, re.MULTILINE)
-        assert mem_match is not None, "MemoryMax must specify a numeric size with unit (G/M/K)"
+        assert mem_match is not None, (
+            "MemoryMax must specify a numeric size with unit (G/M/K)"
+        )
         val, unit = int(mem_match.group(1)), mem_match.group(2)
-        size_gb = val if unit == "G" else (val / 1024 if unit == "M" else val / (1024 * 1024))
-        assert size_gb >= 2.0, f"MemoryMax must be at least 2G, got {mem_match.group(0)}"
+        size_gb = (
+            val if unit == "G" else (val / 1024 if unit == "M" else val / (1024 * 1024))
+        )
+        assert size_gb >= 2.0, (
+            f"MemoryMax must be at least 2G, got {mem_match.group(0)}"
+        )
         assert "0.0.0.0" not in content
         assert "User=root" not in content
         assert "--host 127.0.0.1" in content
@@ -156,7 +162,10 @@ class TestRunbook:
             "Runbook must not use visudo -f; use install -m 0440 + visudo -cf"
         )
         assert "sudo visudo -cf testbed/sudoers/mendro-testbed" in content
-        assert "sudo install -m 0440 -o root -g root testbed/sudoers/mendro-testbed /etc/sudoers.d/mendro-testbed" in content
+        assert (
+            "sudo install -m 0440 -o root -g root testbed/sudoers/mendro-testbed /etc/sudoers.d/mendro-testbed"
+            in content
+        )
         assert "sudo visudo -cf /etc/sudoers.d/mendro-testbed" in content
         assert "sudo -n /usr/bin/systemctl is-active shopapp.service" in content
         assert "sudo -n /usr/bin/systemctl is-active ssh" in content

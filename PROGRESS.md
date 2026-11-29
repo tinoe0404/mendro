@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4c (Fix-up from Review, Mac only) in progress. Branch: `phase-V1-testbed`.
-- **Next Step**: Write failing tests and apply the 6 review fixes in individual commits.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4c (Fix-up from Review, Mac only) complete. Branch: `phase-V1-testbed`.
+- **Next Step**: Run VM steps in `docs/runbooks/v1-4b-vm-steps.md` or proceed to V1-5 (Sandbox scripts).
 
 ## Build Order (Objectives)
 
@@ -978,7 +978,8 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
   4. `testbed/shopapp/__main__.py`: Add `allowed_hosts` parameter to `build_runtime` defaulting to `{"127.0.0.1", "::1"}` (removing `"testclient"` and `"localhost"` from production defaults); update existing test to pass `"testclient"` explicitly and add test for default set.
   5. `testbed/faults/labels.py`: Make `LabelStore.start` create exclusively via temp file + `os.link(temp, target)` with temp cleanup so `FileExistsError` is atomic even if `exists()` is bypassed; preserve `os.replace` in `complete()` and keep the no-deletion AST test passing without weakening it.
   6. `docs/runbooks/v1-4b-vm-steps.md`: Update sudoers install (`sudo visudo -cf`, `sudo install -m 0440 -o root -g root`, `sudo visudo -cf`), add `sudo -n` verification rules (`shopapp.service` passes, `ssh` refused), use `sudo systemctl start shopload.service` and `vmstat 5 60` instead of direct run + `top -b -n 1`.
-- **Verification**: `make testbed-test`, `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Verification**: `make testbed-test` (247 passed, 0 warnings), `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Outcome**: All 6 fixes committed individually (`d841061`, `e1afeda`, `4792ef3`, `928408b`, `29b2a72`, `e805f4c`). Working tree clean.
 
 ---
 
