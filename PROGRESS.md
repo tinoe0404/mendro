@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-Mac-Audit (Standards Audit and Checkpoint) complete. Branch: `phase-V1-testbed`.
-- **Next Step**: Switch to VM session for V1-4b (Systemd & Sudoers) and V1-5 (Sandbox scripts).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4b (Composition Root, Systemd Units, Sudoers Text, VM Runbook) in progress. Branch: `phase-V1-testbed`.
+- **Next Step**: Write V1-4b plan, tests first, shopapp composition root, systemd units, sudoers, runbook.
 
 ## Build Order (Objectives)
 
@@ -939,6 +939,31 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
    - Execution of standards audit in the VM.
    - Verification of manual remediation procedures per fault.
    - Final developer sign-off and UTM baseline snapshot.
+
+---
+
+### Phase V1-4b: Composition Root, Systemd Units, Sudoers Text, VM Runbook
+
+#### Plan
+- **Goal**: Produce everything the VM session needs to run the shop app and load generator as services, as TEXT plus tested code. Zero execution of services, database, systemd, or sudoers on Mac.
+- **Files**:
+  - `testbed/shopapp/__main__.py`: CLI entrypoint with `--host 127.0.0.1` and `--port` (1024-65535) validation; `SandboxGuard.require_mounted()` before building runtime; `build_runtime(settings, db, clock, sleeper)` pure factory function returning `tuple[FastAPI, WorkerPool]`; `PostgresShopDatabase` construction from peer DSN; lazy uvicorn import and execution; clean SIGINT/SIGTERM handlers and worker pool shutdown.
+  - `testbed/requirements-vm.txt`: Add `uvicorn==0.54.0` pinned to version on Mac with one-line rationale.
+  - `testbed/systemd/shopapp.service`: Hardened systemd unit running as `mendro` with `MemoryMax=1G`, `ReadWritePaths=/sandbox`, `ProtectSystem=strict`, `NoNewPrivileges=true`, no `[Install]`.
+  - `testbed/systemd/shopload.service`: Hardened systemd unit running `testbed.load` with finite duration, `Requires=shopapp.service`, no `[Install]`.
+  - `testbed/systemd/mendro-agent.service`: Stub unit marked with prominent "NOT READY: do not install or start before V2-3", no `[Install]`.
+  - `testbed/sudoers/mendro-testbed`: Exactly 16 rules for `mendro` running `/usr/bin/systemctl {start,stop,restart,is-active}` against the 4 services, no wildcards, no shell access.
+  - `docs/examples/settings.yaml`: Initial healthy application configuration.
+  - `docs/runbooks/v1-4b-vm-steps.md`: Exact, copy-pasteable VM step-by-step instructions for developer.
+- **Tests First**:
+  - `testbed/tests/test_shopapp_main.py`: Test `__main__` import safety (no side effects, no uvicorn in sys.modules, signal unchanged); host and port validation; mount guard refusal before DB or uvicorn; `build_runtime` returns valid app and unstarted pool; DSN default and env override without logging/printing.
+  - `testbed/tests/test_systemd_and_sudoers.py`: Text parser tests for all 3 unit files (User=mendro, no [Install], hardening flags, MemoryMax, finite duration, NOT READY comment); sudoers file parser (16 exact rules, no wildcards, no ALL); runbook validation (no `systemctl enable`, no trailing `#` comments, no mendro-agent installation).
+- **Verification Commands**:
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`
 
 ---
 
