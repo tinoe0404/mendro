@@ -1,11 +1,14 @@
-"""Fault label Pydantic model and validation."""
+"""Fault label Pydantic model and atomic append-only LabelStore."""
 
 from __future__ import annotations
 
 import math
+import os
 import re
+import tempfile
 from enum import Enum
-from typing import Any, Literal
+from pathlib import Path
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
@@ -27,6 +30,12 @@ class FaultMode(str, Enum):
 
     REALISTIC = "realistic"
     ACCELERATED = "accelerated"
+
+
+class Clock(Protocol):
+    """Minimal clock protocol returning POSIX seconds."""
+
+    def time(self) -> float: ...
 
 
 class FaultLabel(BaseModel):
@@ -90,3 +99,122 @@ class FaultLabel(BaseModel):
                 f"end_ts ({self.end_ts}) must be greater than onset_ts ({self.onset_ts})"
             )
         return self
+
+
+class LabelStore:
+    """Atomic, append-only store for FaultLabel JSON files.
+
+    Never creates parent directories, never follows symlinks, and never
+    deletes label files.
+    """
+
+    def __init__(self, labels_dir: Path, clock: Clock) -> None:
+        if labels_dir.is_symlink():
+            raise ValueError(f"Refusing symlinked labels_dir: {labels_dir}")
+        if not labels_dir.exists() or not labels_dir.is_dir():
+            raise FileNotFoundError(
+                f"labels_dir does not exist or is not a directory: {labels_dir}"
+            )
+        self._labels_dir = labels_dir
+        self._resolved_dir = labels_dir.resolve()
+        self._clock = clock
+
+    def _label_path(self, run_id: str) -> Path:
+        if not _RUN_ID_PATTERN.fullmatch(run_id):
+            raise ValueError(
+                f"run_id must match ^[A-Za-z0-9_-]{{1,64}}$, got {run_id!r}"
+            )
+        if self._labels_dir.is_symlink():
+            raise ValueError(f"Refusing symlinked labels_dir: {self._labels_dir}")
+        candidate = self._labels_dir / f"{run_id}.json"
+        if candidate.is_symlink():
+            raise ValueError(f"Refusing symlinked label file: {candidate}")
+        resolved = candidate.resolve()
+        if resolved.parent != self._resolved_dir:
+            raise ValueError(
+                f"Label path {resolved} escapes labels_dir {self._resolved_dir}"
+            )
+        return resolved
+
+    def _atomic_write(self, target: Path, content: str) -> None:
+        """Write content atomically via a temp file in labels_dir + os.replace."""
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=self._resolved_dir,
+            prefix=f".{target.stem}.",
+            suffix=".tmp",
+            delete=True,
+        ) as tmp:
+            tmp.write(content)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, target)
+
+    def start(
+        self,
+        run_id: str,
+        fault_type: FaultType,
+        mode: FaultMode,
+        params: dict[str, int | float],
+    ) -> FaultLabel:
+        """Create a new running label file atomically. Refuses if run_id exists."""
+        onset_ts = float(self._clock.time())
+        label = FaultLabel(
+            schema_version=1,
+            run_id=run_id,
+            fault_type=fault_type,
+            mode=mode,
+            onset_ts=onset_ts,
+            end_ts=None,
+            params=params,
+        )
+        target = self._label_path(run_id)
+        if target.exists():
+            raise FileExistsError(f"Label for run_id {run_id!r} already exists")
+        self._atomic_write(target, label.model_dump_json(indent=2) + "\n")
+        return label
+
+    def complete(self, run_id: str) -> FaultLabel:
+        """Complete an existing running label by setting end_ts from the clock."""
+        target = self._label_path(run_id)
+        if not target.exists():
+            raise FileNotFoundError(f"Label for run_id {run_id!r} not found")
+        existing = self.load(run_id)
+        if existing.end_ts is not None:
+            raise ValueError(f"Label for run_id {run_id!r} is already completed")
+        end_ts = float(self._clock.time())
+        completed = FaultLabel(
+            schema_version=existing.schema_version,
+            run_id=existing.run_id,
+            fault_type=existing.fault_type,
+            mode=existing.mode,
+            onset_ts=existing.onset_ts,
+            end_ts=end_ts,
+            params=existing.params,
+        )
+        self._atomic_write(target, completed.model_dump_json(indent=2) + "\n")
+        return completed
+
+    def load(self, run_id: str) -> FaultLabel:
+        """Load and validate a label file by run_id."""
+        target = self._label_path(run_id)
+        if not target.exists():
+            raise FileNotFoundError(f"Label for run_id {run_id!r} not found")
+        raw = target.read_text(encoding="utf-8")
+        return FaultLabel.model_validate_json(raw)
+
+    def list_runs(self) -> list[str]:
+        """Return sorted valid run_ids present in labels_dir."""
+        if self._labels_dir.is_symlink():
+            raise ValueError(f"Refusing symlinked labels_dir: {self._labels_dir}")
+        runs: list[str] = []
+        for entry in self._labels_dir.iterdir():
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if entry.name.startswith(".") or entry.suffix != ".json":
+                continue
+            stem = entry.stem
+            if _RUN_ID_PATTERN.fullmatch(stem):
+                runs.append(stem)
+        return sorted(runs)
