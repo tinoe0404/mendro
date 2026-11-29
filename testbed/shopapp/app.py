@@ -15,16 +15,29 @@ from testbed.shopapp.db import (
     NotFoundError,
     ShopDatabase,
 )
+from testbed.shopapp.faults import FaultFlags
 from testbed.shopapp.models import ProductIn, SaleItemIn
+
+_DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset(
+    {"127.0.0.1", "::1", "localhost", "testclient"}
+)
 
 
 def create_app(
     db: ShopDatabase,
     config_store: ConfigStore,
     clock: Clock,
+    fault_flags: FaultFlags | None = None,
+    allowed_hosts: set[str] | frozenset[str] | None = None,
 ) -> FastAPI:
     """Create the shop FastAPI application with injected dependencies."""
     app = FastAPI(title="Mendro Shop Testbed")
+    flags = fault_flags if fault_flags is not None else FaultFlags()
+    admin_hosts = (
+        frozenset(allowed_hosts)
+        if allowed_hosts is not None
+        else _DEFAULT_ALLOWED_HOSTS
+    )
 
     def _maybe_reload_config() -> None:
         """Rate-limited config reload using the injected clock."""
@@ -107,5 +120,33 @@ def create_app(
             "config_mtime": config_store.config_mtime,
             "config_last_error": config_store.last_error,
         }
+
+    # --- Admin routes ---
+
+    def _check_admin_host(request: Request) -> JSONResponse | None:
+        if request.client is None or request.client.host not in admin_hosts:
+            return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+        return None
+
+    @app.get("/admin/faults")
+    def get_faults(request: Request) -> Any:
+        forbidden = _check_admin_host(request)
+        if forbidden is not None:
+            return forbidden
+        return flags.all_flags()
+
+    @app.post("/admin/faults/{name}")
+    def set_fault(name: str, data: dict[str, Any], request: Request) -> Any:
+        forbidden = _check_admin_host(request)
+        if forbidden is not None:
+            return forbidden
+        try:
+            flags.set(name, bool(data.get("enabled", False)))
+        except KeyError:
+            return JSONResponse(
+                status_code=404,
+                content={"detail": f"Unknown fault flag '{name}'"},
+            )
+        return {"name": name, "enabled": flags.get(name)}
 
     return app
