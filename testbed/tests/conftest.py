@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from testbed.load.profile import LoadProfile
 
 
 class FakeClock:
@@ -48,3 +51,19 @@ def config_dir(tmp_path: Path) -> Path:
     d = tmp_path / "config"
     d.mkdir()
     return d
+
+
+def build_load_profile(**overrides: Any) -> LoadProfile:
+    """Shared test builder for LoadProfile with deterministic defaults."""
+    defaults: dict[str, Any] = {
+        "seed": 42,
+        "base_rps": 10.0,
+        "cycle_period_s": 100.0,
+        "cycle_amplitude": 0.5,
+        "burst_probability_per_min": 0.0,
+        "burst_multiplier": 3.0,
+        "burst_duration_s": 5.0,
+        "max_requests_per_step": 1000,
+    }
+    defaults.update(overrides)
+    return LoadProfile(**defaults)
