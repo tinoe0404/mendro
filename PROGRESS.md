@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-3 (The Defects) complete. Branch: `phase-V1-testbed`.
-- **Next Step**: Developer VM run of `make testbed-test` and sign-off before Phase V1-4 (Load Generator and Services).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-4a (Load Generator, Mac only) complete. Branch: `phase-V1-testbed`.
+- **Next Step**: V1-4b (VM systemd units and sudoers) and label schema.
 
 ## Build Order (Objectives)
 
@@ -652,6 +652,91 @@ make testbed-test
 #### What is Next
 - Developer runs `make testbed-test` in the VM on branch `phase-V1-testbed`, pastes output back, and signs off.
 - Proceed to Phase V1-4 (Load Generator and Services).
+
+---
+
+### Prompt V1-4a: Load Generator (Mac only)
+
+#### Plan
+
+**Goal**: A seeded, deterministic load generator that drives the shop app only through HTTP.
+The same code runs in tests (in-process TestClient adapter, fake clock and sleeper) and later
+in the VM (real httpx against localhost). NOT in this prompt: systemd units, sudoers, running
+it against a real server, CPU calibration, fault scripts, labels.
+
+**Dependency**: `httpx==0.28.1` (already in Mac `.venv/`, pinned in `testbed/requirements.txt`).
+
+**Files created**:
+- `testbed/load/__init__.py` — package marker, no logic
+- `testbed/load/profile.py` — `LoadProfile` frozen dataclass with all rate/mix/burst knobs
+- `testbed/load/planner.py` — `LoadPlanner` pure logic (no I/O, no clock), `PlanResult`, `RequestSpec`
+- `testbed/load/client.py` — `HttpClient` protocol, `TestClientAdapter`, `HttpxClient`
+- `testbed/load/runner.py` — `LoadRunner` with setup/run/stop, `RunSummary`
+- `testbed/load/__main__.py` — CLI entry point (import-safe, mount guard before client)
+- `testbed/tests/test_load_profile.py` — validation boundary tests
+- `testbed/tests/test_load_planner.py` — determinism, sine cycle, bursts, mix, unique keys, cap, no global random
+- `testbed/tests/test_load_client.py` — MockTransport, loopback validation, scheme check, redirect, trust_env
+- `testbed/tests/test_load_runner.py` — setup, run, stop, rejection/restock, errors, determinism
+- `testbed/tests/test_load_e2e.py` — end-to-end in-process defect exercise tests
+- `testbed/tests/test_load_boundary.py` — AST boundary scan (no shopapp/mendro imports from load)
+- `testbed/tests/test_load_import_safety.py` — import safety (no side effects on import)
+- `testbed/tests/test_load_cli.py` — CLI --help, missing --duration-s, non-loopback URL, mount guard
+
+**Tests written first (TDD order)**:
+1. `test_load_profile.py`: validation rejects negative rates, zero-sum weights, amplitude outside [0,1], max_requests_per_step <1
+2. `test_load_planner.py`: seed determinism, sine cycle rate, bursts, mix proportions, unique report keys, per-step cap, no global random
+3. `test_load_client.py`: MockTransport status/ok, connection error → status 0, loopback validation, redirect blocking, trust_env=False
+4. `test_load_runner.py`: setup creates products, run determinism, no-bound raises, stop, rejection/restock, error counting
+5. `test_load_e2e.py`: export leak OFF → 0 files, export leak ON → files grow; unbounded cache ON → cache grows
+6. `test_load_boundary.py`: AST scan of testbed/load/ for shopapp/mendro imports
+7. `test_load_import_safety.py`: importing modules has no side effects
+8. `test_load_cli.py`: --help exits 0, missing --duration-s exits non-zero, non-loopback URL exits non-zero, mount guard refuses
+
+**Verification commands**:
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test` (all pass, 0 warnings)
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check` (backend still 741)
+
+**Commits (one per concern)**:
+1. `testbed: load profile with validation` (profile.py, test_load_profile.py)
+2. `testbed: load planner with deterministic planning` (planner.py, test_load_planner.py)
+3. `testbed: HTTP client adapters with loopback safety` (client.py, test_load_client.py)
+4. `testbed: load runner with setup/run/stop` (runner.py, test_load_runner.py)
+5. `testbed: load CLI with mount guard` (__main__.py, test_load_cli.py)
+6. `testbed: load end-to-end and boundary tests` (test_load_e2e.py, test_load_boundary.py, test_load_import_safety.py)
+7. `docs: record V1-4a load generator in PROGRESS.md`
+
+**VM calibration knobs** (not measured yet, for V1-4b VM session):
+- `base_rps`: requests per second (target: CPU in 15–40% band)
+- `export_per_min` / `weight_export`: export rate for disk faults
+- `weight_report` / `report_unique_fraction`: report rate and unique-key fraction for memory leak
+- `burst_probability_per_min`, `burst_multiplier`, `burst_duration_s`: burst parameters
+- `max_requests_per_step`: per-step safety cap
+- **No CPU figure has been measured yet**; all defaults are proposals only.
+
+#### What Passed
+1. **Dependency (`testbed/requirements.txt`)**: Pinned `httpx==0.28.1` (already installed in Mac `.venv/`, no `pip install` run).
+2. **Load Profile (`testbed/load/profile.py`, `testbed/tests/test_load_profile.py`)**: Frozen `LoadProfile` validating non-negative rates, positive `cycle_period_s`, `cycle_amplitude` and `report_unique_fraction` in `[0, 1]`, `max_requests_per_step >= 1`, and positive-sum non-negative mix weights.
+3. **Load Planner (`testbed/load/planner.py`, `testbed/tests/test_load_planner.py`)**: Pure logic (`LoadPlanner.plan(t_s, dt_s) -> PlanResult`) using a single `random.Random(profile.seed)` instance (verified via AST scan and monkeypatched `random.random`). Implements sine cycle, seeded bursts with `burst_duration_s` expiry, weighted mix, deterministic counter-based unique report keys + bounded hot keys, and per-step clamping.
+4. **HTTP Client Adapters (`testbed/load/client.py`, `testbed/tests/test_load_client.py`)**: `HttpClient` protocol, `TestClientAdapter`, and `HttpxClient`. `HttpxClient` validates loopback URLs via `urllib.parse.urlparse` (rejects non-`http` schemes and non-loopback hosts including userinfo bypasses like `http://127.0.0.1@evil.example`), sets `trust_env=False` and `follow_redirects=False`, and converts `httpx.HTTPError` to `Response(status=0, ok=False)`.
+5. **Load Runner (`testbed/load/runner.py`, `testbed/tests/test_load_runner.py`, `testbed/tests/test_load_e2e.py`)**: `LoadRunner` with `setup()` reading created product IDs from responses, `run(max_steps=..., max_duration_s=...)` requiring at least one bound, `stop()`, 409/422 expected rejection counting with next-step restock, 5xx/0 error counting without raising, and deterministic `RunSummary` + `RequestLog`. End-to-end in-process tests confirm `export_leak` and `unbounded_cache` toggled via `/admin/faults/*` grow temp files and cache entries while remaining bounded when OFF.
+6. **CLI (`testbed/load/__main__.py`, `testbed/tests/test_load_cli.py`)**: Import-safe CLI (`python -m testbed.load --help` exits 0), requires `--duration-s`, checks `guard_from_settings().require_mounted()` BEFORE constructing `HttpxClient`, validates loopback URL, and installs `SIGINT`/`SIGTERM` handlers inside `main()` only.
+7. **Boundary & Import Safety (`testbed/tests/test_load_boundary.py`, `testbed/tests/test_load_import_safety.py`, `testbed/tests/conftest.py`)**: Shared `build_load_profile` in `conftest.py`; AST boundary test proves `testbed/load/` imports nothing from `testbed.shopapp` or `mendro`; import-safety test proves importing `testbed.load` and `testbed.load.__main__` changes no signal handlers and starts no threads.
+8. **Verification**:
+   - `make testbed-test`: **187 passed in 7.69s** (0 warnings)
+   - `make lint`: All checks passed, 148 files formatted
+   - `make typecheck`: Success in 85 strict files and 147 full files
+   - `make arch`: 13 contracts kept, 0 broken
+   - `make check`: **741 passed, 8 deselected** in 191.46s (98% coverage)
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- V1-4b: VM systemd units (`shopapp.service`, `shopload.service`, `mendro-agent.service`) and sudoers file (`testbed/sudoers/mendro-testbed`), plus VM calibration of the load generator knobs.
+- Label schema (`docs/fault_label_schema.md`) and fault scripts (V1-6).
 
 #### VM Fault Signatures Table (for Phase V1-7)
 
