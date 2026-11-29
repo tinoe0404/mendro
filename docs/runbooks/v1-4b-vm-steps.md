@@ -216,22 +216,36 @@ Review sudoers file text:
 cat testbed/sudoers/mendro-testbed
 ```
 
-Install sudoers configuration using visudo:
+Validate the file syntax before installing:
 
 ```bash
-sudo visudo -f /etc/sudoers.d/mendro-testbed
+sudo visudo -cf testbed/sudoers/mendro-testbed
 ```
 
-Verify syntax with `visudo -cf`:
+Install sudoers configuration with strict permissions (`0440`, owned by `root:root`):
+
+```bash
+sudo install -m 0440 -o root -g root testbed/sudoers/mendro-testbed /etc/sudoers.d/mendro-testbed
+```
+
+Verify syntax of the installed file:
 
 ```bash
 sudo visudo -cf /etc/sudoers.d/mendro-testbed
 ```
 
-Test sudo privilege without password (should output `inactive` or `active`):
+Note that user `mendro` may also have general password-authenticated `sudo` access on the VM, so testing with `sudo -n` (non-interactive, passwordless) is the real check that the `NOPASSWD` rules work and are scoped properly.
+
+Verify an allowed rule works without a password (should output `inactive` or `active`):
 
 ```bash
-sudo /usr/bin/systemctl is-active shopapp.service
+sudo -n /usr/bin/systemctl is-active shopapp.service
+```
+
+Verify an unpermitted service is refused without a password (must fail with a password prompt error):
+
+```bash
+sudo -n /usr/bin/systemctl is-active ssh
 ```
 
 ---
@@ -260,19 +274,19 @@ curl -s http://127.0.0.1:8000/health
 
 ## 10. Run Short Load Generator Test (5 Minutes)
 
-Run load generator directly for a short 5-minute calibration run (300 seconds):
+Start the load generator service:
 
 ```bash
-.venv/bin/python -m testbed.load --base-url http://127.0.0.1:8000 --seed 1 --base-rps 10.0 --duration-s 300
+sudo systemctl start shopload.service
 ```
 
-In a separate SSH session or terminal window, observe CPU usage:
+Observe system CPU usage over 5 minutes (60 samples at 5-second intervals). Note that `top -b -n 1` is not used because its first pass reports a since-boot average rather than current CPU load:
 
 ```bash
-top -b -n 1 | head -n 20
+vmstat 5 60
 ```
 
-Record the observed CPU percentage as real VM output for the agent.
+Record the observed `vmstat` CPU output as real VM output for the agent.
 
 ---
 
