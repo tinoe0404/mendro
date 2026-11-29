@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-2c (Fix-Up). Branch: `phase-V1-testbed`.
-- **Next Step**: Developer review of V1-2b/V1-2c and VM `make testbed-test` verification before V1-3 (The Five Defects).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-3 (The Defects) complete. Branch: `phase-V1-testbed`.
+- **Next Step**: Developer VM run of `make testbed-test` and sign-off before Phase V1-4 (Load Generator and Services).
 
 ## Build Order (Objectives)
 
@@ -573,6 +573,95 @@ make testbed-test
 
 #### What is Next
 - Developer runs `make testbed-test` in the VM (`phase-V1-testbed`), pastes output back, and signs off before Phase V1-3 (The Five Defects).
+
+---
+
+### Prompt V1-3: The Defects
+
+#### Plan
+1. **Files created/modified**:
+   - `testbed/shopapp/faults.py` (`FaultFlags`: thread-safe in-memory store for `export_leak`, `unbounded_cache`, `verbose_logging`, `db_retry_loop`).
+   - `testbed/shopapp/reports.py` (`ReportCache`: LRU bounded cache in healthy mode vs unbounded in fault mode).
+   - `testbed/shopapp/workers.py` (`Worker`, `WorkerPool`, `Sleeper` protocol, `TimeSleeper`: CPU tick workload, spin vs sleep, safety clamp at 16).
+   - `testbed/shopapp/config.py` (add `report_payload_kb: int = 1` to `AppConfig`).
+   - `testbed/shopapp/app.py` (admin endpoints `/admin/faults`, `/export` CSV with sandbox cleanup, `/report/{key}`, request logging handler with teardown cleanup, and DB retry loop with bounded attempts and injected sleeper).
+   - `testbed/tests/conftest.py` (add `FakeSleeper` fixture).
+   - Test files: `test_faults.py`, `test_export.py`, `test_reports.py`, `test_logging.py`, `test_retry.py`, `test_workers.py`.
+2. **Tests written first (TDD)**:
+   - Prove all flags default False and defects inert by default.
+   - Prove admin endpoints: host-based authentication (403 for non-allowed hosts), unknown flag 404, toggle works via GET/POST.
+   - Prove export: healthy deletes file, fault leaves file, paths outside sandbox raise `SandboxViolation`.
+   - Prove cache: healthy obeys LRU bound, fault grows monotonically with unique keys, hits return cached value.
+   - Prove logging: healthy emits 1 line, fault emits 200 lines, log writes inside logs dir, no handler leaks on app teardown.
+   - Prove DB retry: healthy returns 503 on 1st attempt, fault retries up to bounded max with log lines and `FakeSleeper` then 503, recovers if DB comes up mid-loop.
+   - Prove workers: interval 0 spins (0 sleeps), interval > 0 sleeps, pool clamps at 16 workers, deterministic single start/stop test.
+3. **Verification commands**:
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test` (all pass, 0 warnings)
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check` (backend count 741)
+4. **Commits (one per concern)**:
+   - `testbed: fault flags and local admin endpoints`
+   - `testbed: export endpoint with sandbox cleanup and leak fault`
+   - `testbed: report endpoint with bounded cache and memory leak fault`
+   - `testbed: request logging with teardown cleanup and verbose fault`
+   - `testbed: database retry loop with bounded attempts and fault`
+   - `testbed: background worker pool with spin logic and safety clamp`
+   - `docs: record V1-3 defects in PROGRESS.md`
+
+#### What Passed
+1. **Fault Flags and Local Admin Endpoints (`testbed/shopapp/faults.py`, `testbed/shopapp/app.py`, `testbed/tests/test_faults.py`)**:
+   - Implemented thread-safe `FaultFlags` with flags `export_leak`, `unbounded_cache`, `verbose_logging`, `db_retry_loop`, all defaulting `False`.
+   - Admin endpoints `GET /admin/faults` and `POST /admin/faults/{name}` restricted to injected `allowed_hosts` (default loopback / testclient); foreign clients receive 403, unknown flag returns 404.
+   - Tested default inertness, toggles, and IP gating (8 unit tests).
+2. **Export Endpoint with Sandbox Cleanup and Leak Fault (`testbed/shopapp/app.py`, `testbed/tests/test_export.py`)**:
+   - `GET /export` writes sales CSV to `tmp_dir` within sandbox.
+   - In healthy mode (`export_leak` off), file is unlinked immediately after reading response bytes; in fault mode (`export_leak` on), file is left intact.
+   - All paths strictly resolved via `SandboxGuard.resolve`; paths outside sandbox raise `SandboxViolation`.
+   - Tested cleanup on/off and sandbox bounds (4 unit tests).
+3. **Report Endpoint with Bounded Cache and Memory Leak Fault (`testbed/shopapp/reports.py`, `testbed/shopapp/config.py`, `testbed/shopapp/app.py`, `testbed/tests/test_reports.py`)**:
+   - Implemented `ReportCache` using `collections.OrderedDict` LRU cache.
+   - In healthy mode (`unbounded_cache` off), enforces `max_entries` bound (default 100). In fault mode (`unbounded_cache` on), retains unlimited entries.
+   - Config field `report_payload_kb` dynamically sized (default 1 KB).
+   - Tested LRU eviction, unbounded growth, and cache hits (6 unit tests).
+4. **Request Logging with Teardown Cleanup and Verbose Fault (`testbed/shopapp/app.py`, `testbed/tests/test_logging.py`)**:
+   - Request logger writes `access.log` to `logs_dir`.
+   - Healthy mode logs 1 line per request at INFO; fault mode (`verbose_logging` on) logs configurable burst (default 200 lines) with padding.
+   - Handlers safely managed via FastAPI `lifespan` context to prevent handler leaks across tests; falls back cleanly to `logging.NullHandler` when `logs_dir` is omitted.
+   - Tested single vs burst logging and lifespan handler cleanup (3 unit tests).
+5. **Database Retry Loop with Bounded Attempts and Fault (`testbed/shopapp/workers.py`, `testbed/shopapp/app.py`, `testbed/tests/test_retry.py`, `testbed/tests/conftest.py`)**:
+   - Wrapped data routes in `_with_db_retry`.
+   - When database raises `DatabaseUnavailableError`: healthy mode immediately returns 503; fault mode (`db_retry_loop` on) retries up to bounded ceiling (5 attempts) with 0.05s delay via injected `Sleeper` protocol, logging each failed attempt, returning 503 if still down or recovering if DB returns mid-loop.
+   - Tested zero-retry failure, bounded retry exhaustion with `FakeSleeper`, and mid-loop recovery (3 unit tests).
+6. **Background Worker Pool with Spin Logic and Safety Clamp (`testbed/shopapp/workers.py`, `testbed/tests/test_workers.py`)**:
+   - Implemented `Worker` with fixed CPU `tick()` workload and `WorkerPool` with configurable `count`, `interval_s`, and injected `Sleeper`.
+   - Interval 0 spins with 0 sleeps; interval > 0 sleeps between ticks.
+   - Safety cap clamps `count` to hard ceiling of 16 (`MAX_WORKERS`) and flags `clamped=True`.
+   - `create_app` does not auto-start pool.
+   - Tested tick workload, spin vs sleep counts, safety clamp, config reload updates, and deterministic thread start/stop joining cleanly within tight timeout (7 unit tests).
+7. **Verification**:
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`: **123 passed in 1.16s** (0 warnings).
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`: All checks passed, 134 files formatted.
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`: Success in 71 strict files and 133 full files.
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`: 13 contracts kept, 0 broken.
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- Developer runs `make testbed-test` in the VM on branch `phase-V1-testbed`, pastes output back, and signs off.
+- Proceed to Phase V1-4 (Load Generator and Services).
+
+#### VM Fault Signatures Table (for Phase V1-7)
+
+| Defect / Fault | Mechanism | Accelerated Mode | Minimum Signature (V1-7) |
+|---|---|---|---|
+| `disk_temp_files` (`export_leak`) | `GET /export` at set rate, files not unlinked in `/sandbox/app/tmp` | ~1.5 disk pts/min (<2/min limit) | growth >=0.5 pts/min for 5 min, disk reaches 90% |
+| `disk_logs` (`verbose_logging`) | Admin switch turns on verbose logging into `/sandbox/app/logs` | ~0.5 disk pts/min | growth >=0.2 pts/min for 5 min |
+| `memory_leak` (`unbounded_cache`) | `GET /report/{key}` with unique keys, unbounded cache | ~+20 RAM pts in 15 min | system RAM up >=15 pts, capped by `MemoryMax` |
+| `service_down` (`db_retry_loop`) | Stop `postgresql.service`, retry loop with short delay & failure log | n/a | CPU level changes by >=10 pts for >=60 s |
+| `config_error` (`workers`) | `settings.yaml` interval set to 0, workers spin | n/a | CPU up >=30 pts |
 
 ---
 
