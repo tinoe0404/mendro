@@ -10,8 +10,9 @@ WorkingDirectory=/home/mendro/mendro
 
 ExecStart=/home/mendro/mendro/.venv/bin/python -m testbed.shopapp --host 127.0.0.1 --port 8000
 
-# MemoryMax caps memory at 1G so the memory_leak fault cannot crash the VM (OOM capped by systemd)
-MemoryMax=1G
+# The memory_leak signature needs system RAM up at least 15 points of 12 GB (about 1.8 GB),
+# so MemoryMax must sit above that while still protecting the VM from OOM. Proposal only; calibrate in V1-7.
+MemoryMax=3G
 
 Restart=on-failure
 RestartSec=5s
