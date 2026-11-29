@@ -251,5 +251,5 @@ Run `sudo poweroff`, restore `repo-ready` or the last phase snapshot in UTM, sta
 - [ ] Message Mr Nzou to confirm the five target faults.
 - [ ] Decide whether to rename the hostname to `mendro-vm` (do it before V1, then take a fresh snapshot, otherwise a restore brings `mendrovn` back).
 - [ ] Copy `VM_TRACK_DESIGN.md` and this file into `docs/` in the repo.
-- [x] Decision numbering: `VM_TRACK_DESIGN.md` uses 0010 for both the V1 plan and the V2 criteria. Use **0010 for the V1 working model** and **0011 for the V2 criteria**, and fix the V2 reference.
+- [x] Decision numbering: `VM_TRACK_DESIGN.md` uses 0010 for both the V1 plan and the V2 criteria. Use **0010 for the V1 working model**, **0011 for the shop app core**, and **0012 for the V2 criteria**, and fix the V2 reference.
 - [ ] Choose the Mac coding agent and confirm it follows `AGENTS.md`.

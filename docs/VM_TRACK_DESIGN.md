@@ -27,7 +27,7 @@ At the T2 merge: 741 tests passing, 98 percent coverage, 13 `import-linter` cont
 ### 0.3 Other facts a new chat needs
 
 - The code is the source of truth. My earlier prompts used guessed names. Real names: `score_to_level` (the only score-to-level mapping), `score_sample`, `score_samples`, `Scorer` protocol, `ModelBundle`, `fit_bundle`, `StepGuard` in `mendro/support`.
-- Decision numbers: 0006 collector, 0008 detector design, 0009 detector thresholds. **0007 is reserved** for the API reconciliation (frontend types versus the backend, settings store, demo mode, local PIN login, relay scope, cold-start state). It is not needed until V6. **0010 is the V1 working model** (no coding agent in the VM) and **0011 is the V2 criteria**. The next free number after that is 0012.
+- Decision numbers: 0006 collector, 0008 detector design, 0009 detector thresholds. **0007 is reserved** for the API reconciliation (frontend types versus the backend, settings store, demo mode, local PIN login, relay scope, cold-start state). It is not needed until V6. **0010 is the V1 working model** (no coding agent in the VM), **0011 is the shop app core**, and **0012 is the V2 criteria**. The next free number after that is 0013.
 - Three catch-all `except Exception` sites exist by design (`StepGuard`, the OpenTelemetry adapter boundary, and `FanOutExporter` if it kept its own). No bare `except` anywhere.
 - Open items outside this track: the supervisor (Mr Nzou) has not yet confirmed the five target faults; the cloud relay and WhatsApp accounts are not started.
 - Windows and macOS targets are out of scope. The prototype is Linux only.
@@ -230,7 +230,7 @@ Total wall-clock time is about 2 days including the soak. Plan the schedule arou
 The developer decides. Thresholds and persistence are **not** changed to make V2 pass. If the soak false-READY rate or the detection rates miss the criteria, the agent reports the real numbers and stops. The options are then: accept and document, change the percentiles or persistence (a recorded decision), or change the features (for example a RAM trend feature) as a separate small phase with its own audit. Any change goes through the report in `mendro.detector` and the V2 tools again.
 
 ### 7.7 V2 acceptance (Objective 1)
-Proposed criteria. The developer confirms or changes them before the soak starts, and writes them in `docs/decisions/0011-v2-criteria.md`:
+Proposed criteria. The developer confirms or changes them before the soak starts, and writes them in `docs/decisions/0012-v2-criteria.md`:
 
 | Criterion | Proposed |
 |---|---|
@@ -258,7 +258,7 @@ Same working model as V1: the Mac agent writes the code, the developer runs the 
 
 | # | Prompt | Output |
 |---|---|---|
-| V2-1 | Plan and gate | State check, plan, `0011-v2-criteria.md` draft for the developer to confirm, no code |
+| V2-1 | Plan and gate | State check, plan, `0012-v2-criteria.md` draft for the developer to confirm, no code |
 | V2-2 | Linux metric verification | `make verify-metrics`, own-process demo. The developer runs it in the VM and pastes the numbers back to be recorded |
 | V2-3 | The runner | `mendro.run`, heartbeat, systemd unit, tests |
 | V2-4 | Read path and live-check logic | repository read method, pure replay and scoring, tests |
