@@ -58,7 +58,11 @@ class TestBuildRuntime:
         sleeper = FakeSleeper()
 
         app, pool = build_runtime(
-            settings=settings, db=db, clock=clock, sleeper=sleeper
+            settings=settings,
+            db=db,
+            clock=clock,
+            sleeper=sleeper,
+            allowed_hosts={"127.0.0.1", "::1", "testclient"},
         )
 
         # WorkerPool is created with config settings but NOT started
@@ -74,8 +78,71 @@ class TestBuildRuntime:
             assert data["status"] == "ok"
             assert data["db_ok"] is True
 
+    def test_build_runtime_default_allowed_hosts_only_loopback(
+        self, tmp_path: Path
+    ) -> None:
+        """Default allowed_hosts in build_runtime has only the two loopback addresses."""
+        import inspect
+
+        from testbed.shopapp.__main__ import build_runtime
+
+        sig = inspect.signature(build_runtime)
+        assert "allowed_hosts" in sig.parameters
+        default_hosts = sig.parameters["allowed_hosts"].default
+        assert set(default_hosts) == {"127.0.0.1", "::1"}
+
+        sandbox_root = tmp_path / "sandbox"
+        sandbox_root.mkdir(parents=True, exist_ok=True)
+        settings = TestbedSettings(sandbox_root=sandbox_root)
+        app, _pool = build_runtime(
+            settings=settings,
+            db=InMemoryShopDatabase(),
+            clock=FakeClock(start=1000.0),
+            sleeper=FakeSleeper(),
+        )
+        with TestClient(app) as client:
+            # TestClient uses host "testclient", which must be forbidden by default
+            assert client.get("/admin/faults").status_code == 403
+
 
 class TestShopappMainCLI:
+    def test_unknown_flag_exits_nonzero_and_builds_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Unknown CLI flags exit non-zero before guard, DB, or uvicorn."""
+        from testbed.shopapp.__main__ import main
+
+        def bomb(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("Should not be reached!")
+
+        monkeypatch.setattr(SandboxGuard, "require_mounted", bomb)
+        monkeypatch.setattr("testbed.shopapp.pg_db.PostgresShopDatabase.__init__", bomb)
+        monkeypatch.setattr("uvicorn.Server.run", bomb, raising=False)
+
+        result = main(["--nonexistent-flag"])
+        assert result != 0
+
+    def test_help_returns_zero_before_mount_guard_and_builds_nothing(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """--help prints help and returns 0 before mount guard, DB, or uvicorn."""
+        from testbed.shopapp.__main__ import main
+
+        def bomb(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("Should not be reached!")
+
+        monkeypatch.setattr(SandboxGuard, "require_mounted", bomb)
+        monkeypatch.setattr("testbed.shopapp.pg_db.PostgresShopDatabase.__init__", bomb)
+        monkeypatch.setattr("uvicorn.Server.run", bomb, raising=False)
+
+        result = main(["--help"])
+        assert result == 0
+        captured = capsys.readouterr()
+        assert "--host" in captured.out
+        assert "--port" in captured.out
+
     def test_invalid_host_arguments_exit_nonzero(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:

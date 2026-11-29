@@ -32,6 +32,7 @@ def build_runtime(
     db: ShopDatabase | None = None,
     clock: Clock | None = None,
     sleeper: Sleeper | None = None,
+    allowed_hosts: set[str] | frozenset[str] = frozenset({"127.0.0.1", "::1"}),
 ) -> tuple[FastAPI, WorkerPool]:
     """Pure factory function wiring the FastAPI app and WorkerPool.
 
@@ -64,7 +65,7 @@ def build_runtime(
         logs_dir=app_settings.logs_dir,
         sleeper=app_sleeper,
         worker_pool=pool,
-        allowed_hosts={"127.0.0.1", "::1", "localhost", "testclient"},
+        allowed_hosts=allowed_hosts,
     )
 
     return app, pool
