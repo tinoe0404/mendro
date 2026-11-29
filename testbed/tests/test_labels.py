@@ -258,12 +258,15 @@ class TestLabelStore:
 
 
 class TestLabelStoreAtomicity:
-    """Failed atomic writes leave no label file and no stray temp file."""
+    """Failed atomic writes leave no stray temp file."""
 
     def test_failed_os_replace_leaves_no_files(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        store = LabelStore(tmp_path, clock=FakeClock(start=1000.0))
+        clock = FakeClock(start=1000.0)
+        store = LabelStore(tmp_path, clock=clock)
+        store.start("atomic_run", FaultType.DISK_TEMP_FILES, FaultMode.ACCELERATED, {})
+        clock.advance(10.0)
 
         def failing_replace(src: Any, dst: Any) -> None:
             raise OSError("Simulated disk full")
@@ -271,11 +274,29 @@ class TestLabelStoreAtomicity:
         monkeypatch.setattr(os, "replace", failing_replace)
 
         with pytest.raises(OSError, match="Simulated disk full"):
-            store.start(
-                "atomic_run", FaultType.DISK_TEMP_FILES, FaultMode.ACCELERATED, {}
-            )
+            store.complete("atomic_run")
 
-        assert list(tmp_path.iterdir()) == []
+        assert [p.name for p in tmp_path.iterdir()] == ["atomic_run.json"]
+
+    def test_start_exclusive_create_atomically_even_if_exists_returns_false(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With Path.exists() monkeypatched to False while file exists, start() raises FileExistsError,
+
+        the original file is byte-identical, and no temp file is left.
+        """
+        store = LabelStore(tmp_path, clock=FakeClock(start=1000.0))
+        store.start("dup_run", FaultType.DISK_TEMP_FILES, FaultMode.REALISTIC, {"a": 1})
+        target = tmp_path / "dup_run.json"
+        original_bytes = target.read_bytes()
+
+        monkeypatch.setattr(Path, "exists", lambda self: False)
+
+        with pytest.raises(FileExistsError):
+            store.start("dup_run", FaultType.MEMORY_LEAK, FaultMode.ACCELERATED, {})
+
+        assert target.read_bytes() == original_bytes
+        assert [p.name for p in tmp_path.iterdir()] == ["dup_run.json"]
 
 
 class TestNoDeletionInFaultsPackage:

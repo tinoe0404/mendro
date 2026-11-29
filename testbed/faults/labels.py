@@ -136,8 +136,15 @@ class LabelStore:
             )
         return resolved
 
-    def _atomic_write(self, target: Path, content: str) -> None:
-        """Write content atomically via a temp file in labels_dir + os.replace."""
+    def _atomic_write(
+        self, target: Path, content: str, *, exclusive: bool = False
+    ) -> None:
+        """Write content atomically via a temp file in labels_dir.
+
+        When exclusive=True, uses os.link(tmp.name, target) so an existing target
+        raises FileExistsError atomically. When exclusive=False, uses os.replace.
+        NamedTemporaryFile(delete=True) cleans up the temp path on exit.
+        """
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -149,7 +156,10 @@ class LabelStore:
             tmp.write(content)
             tmp.flush()
             os.fsync(tmp.fileno())
-            os.replace(tmp.name, target)
+            if exclusive:
+                os.link(tmp.name, target)
+            else:
+                os.replace(tmp.name, target)
 
     def start(
         self,
@@ -172,7 +182,9 @@ class LabelStore:
         target = self._label_path(run_id)
         if target.exists():
             raise FileExistsError(f"Label for run_id {run_id!r} already exists")
-        self._atomic_write(target, label.model_dump_json(indent=2) + "\n")
+        self._atomic_write(
+            target, label.model_dump_json(indent=2) + "\n", exclusive=True
+        )
         return label
 
     def complete(self, run_id: str) -> FaultLabel:
