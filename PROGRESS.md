@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-2b (Shop App Core). Branch: `phase-V1-testbed`.
-- **Next Step**: Developer review of V1-2b and VM unit test run before V1-3 (The Five Defects).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-2c (Fix-Up). Branch: `phase-V1-testbed`.
+- **Next Step**: Developer review of V1-2b/V1-2c and VM `make testbed-test` verification before V1-3 (The Five Defects).
 
 ## Build Order (Objectives)
 
@@ -543,6 +543,36 @@ make testbed-test
 ```
 
 *(Expected: all 89 testbed tests pass in the VM; `test_pg_db` passes without requiring `psycopg` installed yet.)*
+
+---
+
+### Prompt V1-2c: Fix-Up
+
+#### Plan
+1. Narrow the warning filter in `testbed/tests/test_app.py` to match only the exact `StarletteDeprecationWarning` message and category around `TestClient` import, and add a `pytest.warns` test proving unrelated `UserWarning`s pass through.
+2. Replace `except Exception  # noqa: BLE001` in `testbed/shopapp/pg_db.py` with `except (self._psycopg.Error, OSError)` using the lazily imported `psycopg` module stored on the instance (plus optional `psycopg_module` parameter for injection).
+3. Add unit tests in `testbed/tests/test_pg_db.py` exercising `ping()` against tiny fake modules (one whose `connect()` raises a fake `Error` subclass, one whose `connect()` succeeds) without a real database.
+4. Update `docs/decisions/0011-shopapp-core.md` with one line noting the injected `psycopg_module` / narrowed `ping()` error handling.
+5. Verify with `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check` (or direct `.venv/bin` tools if Xcode blocks `make`) and commit one fix per commit on `phase-V1-testbed`.
+
+#### What Passed
+1. **Narrow Warning Filter (`testbed/tests/test_app.py`)**:
+   - Replaced module-wide `UserWarning` filter with a `warnings.catch_warnings()` block scoped around `from starlette.testclient import TestClient`, matching `category=StarletteDeprecationWarning` and exact regex `^Using \`httpx\` with \`starlette\.testclient\` is deprecated; install \`httpx2\` instead\.$`.
+   - Added `test_unrelated_user_warning_not_suppressed` using `pytest.warns(UserWarning, match="unrelated test warning")`.
+2. **Scoped `pg_db.ping()` Error Handling (`testbed/shopapp/pg_db.py`, `testbed/tests/test_pg_db.py`, `docs/decisions/0011-shopapp-core.md`)**:
+   - Added optional `psycopg_module: Any = None` parameter to `PostgresShopDatabase.__init__` and lazy `_connect()` helper; stored the psycopg module on `self._psycopg`.
+   - Replaced `except Exception  # noqa: BLE001` in `ping()` with `except (self._psycopg.Error, OSError):` (resetting `self._conn = None` on error) and delegated `_ensure_available()` to `ping()`, removing duplicated `SELECT 1` / catch-all logic (+9 net lines in `pg_db.py`).
+   - Added fake-module unit tests `test_pg_db_ping_returns_false_on_psycopg_error` and `test_pg_db_ping_returns_true_when_connect_succeeds` (no real database).
+   - Updated `docs/decisions/0011-shopapp-core.md` with one line documenting `psycopg_module` injection and `(psycopg.Error, OSError)` handling.
+3. **Verification**:
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`: **92 passed in 0.80s** (0 warnings).
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`: PASSED (`ruff check` clean, `ruff format --check` 125 files formatted, `mypy --strict` 62 files clean, `mypy` full 124 files clean, `arch` 13 contracts kept / 0 broken, `pytest` backend **741 passed, 8 deselected in 198.82s**, 98% coverage).
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- Developer runs `make testbed-test` in the VM (`phase-V1-testbed`), pastes output back, and signs off before Phase V1-3 (The Five Defects).
 
 ---
 
