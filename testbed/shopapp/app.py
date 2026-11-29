@@ -1,0 +1,111 @@
+"""FastAPI shop application factory."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from testbed.shopapp.config import Clock, ConfigStore
+from testbed.shopapp.db import (
+    DatabaseUnavailableError,
+    InsufficientStockError,
+    NotFoundError,
+    ShopDatabase,
+)
+from testbed.shopapp.models import ProductIn, SaleItemIn
+
+
+def create_app(
+    db: ShopDatabase,
+    config_store: ConfigStore,
+    clock: Clock,
+) -> FastAPI:
+    """Create the shop FastAPI application with injected dependencies."""
+    app = FastAPI(title="Mendro Shop Testbed")
+
+    def _maybe_reload_config() -> None:
+        """Rate-limited config reload using the injected clock."""
+        config_store.reload_if_changed()
+
+    @app.middleware("http")
+    async def reload_config_middleware(request: Request, call_next: Any) -> Response:
+        _maybe_reload_config()
+        return await call_next(request)  # type: ignore[no-any-return]
+
+    @app.exception_handler(NotFoundError)
+    async def not_found_handler(request: Request, exc: NotFoundError) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    @app.exception_handler(InsufficientStockError)
+    async def insufficient_stock_handler(
+        request: Request, exc: InsufficientStockError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    @app.exception_handler(DatabaseUnavailableError)
+    async def db_unavailable_handler(
+        request: Request, exc: DatabaseUnavailableError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+
+    # --- Product routes ---
+
+    @app.post("/products", status_code=201)
+    def create_product(data: ProductIn) -> dict[str, Any]:
+        product = db.add_product(data)
+        return product.model_dump()
+
+    @app.get("/products")
+    def list_products() -> list[dict[str, Any]]:
+        return [p.model_dump() for p in db.list_products()]
+
+    @app.get("/products/{product_id}")
+    def get_product(product_id: int) -> dict[str, Any]:
+        return db.get_product(product_id).model_dump()
+
+    @app.put("/products/{product_id}")
+    def update_product(product_id: int, data: ProductIn) -> dict[str, Any]:
+        return db.update_product(product_id, data).model_dump()
+
+    @app.delete("/products/{product_id}", status_code=204)
+    def delete_product(product_id: int) -> None:
+        db.delete_product(product_id)
+
+    # --- Sale routes ---
+
+    @app.post("/sales", status_code=201)
+    def create_sale(data: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+        try:
+            items = [SaleItemIn(**item) for item in data["items"]]
+        except ValidationError as exc:
+            return JSONResponse(  # type: ignore[return-value]
+                status_code=422, content={"detail": exc.errors()}
+            )
+        sale = db.create_sale(items)
+        return sale.model_dump()
+
+    @app.get("/sales")
+    def list_sales() -> list[dict[str, Any]]:
+        return [s.model_dump() for s in db.list_sales()]
+
+    @app.get("/sales/{sale_id}")
+    def get_sale(sale_id: int) -> dict[str, Any]:
+        return db.get_sale(sale_id).model_dump()
+
+    # --- Health ---
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        db_ok = db.ping()
+        return {
+            "status": "ok" if db_ok else "degraded",
+            "db_ok": db_ok,
+            "config_version": config_store.version,
+            "config_mtime": config_store.config_mtime,
+            "config_last_error": config_store.last_error,
+        }
+
+    return app
