@@ -7,14 +7,20 @@ from pathlib import Path
 
 import pytest
 import yaml
-
-warnings.filterwarnings("ignore", message=".*httpx.*starlette.*", category=UserWarning)
-from starlette.testclient import TestClient
+from starlette.exceptions import StarletteDeprecationWarning
 
 from testbed.shopapp.app import create_app
 from testbed.shopapp.config import ConfigStore
 from testbed.shopapp.memory_db import InMemoryShopDatabase
 from testbed.tests.conftest import FakeClock
+
+with warnings.catch_warnings():
+    warnings.filterwarnings(
+        "ignore",
+        message=r"^Using `httpx` with `starlette\.testclient` is deprecated; install `httpx2` instead\.$",
+        category=StarletteDeprecationWarning,
+    )
+    from starlette.testclient import TestClient
 
 
 @pytest.fixture
@@ -217,3 +223,9 @@ class TestConfigReloadViaHealth:
         clock.advance(5.0)
         resp = client.get("/health")
         assert resp.json()["config_version"] > v1
+
+
+def test_unrelated_user_warning_not_suppressed() -> None:
+    """Narrow Starlette filter must not suppress unrelated UserWarnings."""
+    with pytest.warns(UserWarning, match="unrelated test warning"):
+        warnings.warn("unrelated test warning", UserWarning, stacklevel=2)
