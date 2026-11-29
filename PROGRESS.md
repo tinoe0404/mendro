@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-2a (Testbed Skeleton, Settings, Sandbox Guard). Branch: `phase-V1-testbed`.
-- **Next Step**: Developer review of V1-2a and execution of VM steps before V1-2b.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Prompt V1-2b (Shop App Core). Branch: `phase-V1-testbed`.
+- **Next Step**: Developer review of V1-2b and VM unit test run before V1-3 (The Five Defects).
 
 ## Build Order (Objectives)
 
@@ -464,6 +464,85 @@ make testbed-test
 ```
 
 *(Expected: all testbed tests pass in the VM. Nothing needs installing for V1-2a. The "default guard refuses on the Mac" test must be skipped or adjusted in the VM only if `/sandbox` exists there, and the skip reason must be printed.)*
+
+---
+
+### Prompt V1-2b: Shop App Core
+
+#### Plan
+- **Files created/updated**:
+  - `docs/decisions/0011-shopapp-core.md` (decision record: cents money, lenient config parsing, `/health` reports not fails, lazy `psycopg` import); renumbered V2 criteria references to `0012` in `docs/VM_TRACK_DESIGN.md` and `docs/V1_TESTBED_DESIGN.md`.
+  - `testbed/requirements-vm.txt` (`psycopg[binary]==3.2.3`, VM only).
+  - `testbed/shopapp/__init__.py`, `models.py`, `db.py`, `memory_db.py`, `pg_db.py`, `schema.sql`, `config.py`, `app.py`.
+  - `testbed/tests/conftest.py` (`FakeClock`, `config_dir`), `test_models.py`, `test_memory_db.py`, `test_pg_db.py`, `test_config.py`, `test_app.py`.
+- **Tests written first**: model validation, in-memory DB CRUD/atomic sales/outage simulation, lazy `pg_db` import guard, `ConfigStore` rate-limited hot reload with last-good semantics, and FastAPI `TestClient` route + `/health` tests.
+- **Commands**: `ruff check backend testbed`, `ruff format --check backend testbed`, `mypy` strict + full, `lint-imports`, `pytest -v testbed/tests/`, `pytest --cov=src/mendro --cov-report=term-missing tests/`.
+
+#### Note on VM Virtual Environment
+- `psycopg[binary]==3.2.3` is placed in `testbed/requirements-vm.txt` (VM-only). Mac tests use `InMemoryShopDatabase` and `TestClient`, so no Mac install was needed and separate VM `~/testbed-venv` provisioning remains deferred until PostgreSQL integration is exercised in the VM.
+
+#### What Passed
+1. **Models (`testbed/shopapp/models.py`)**:
+   - Implemented frozen Pydantic models `ProductIn`, `Product`, `SaleItemIn`, `SaleItem`, `Sale` with integer-cent monetary fields and boundary constraints (`name` min length 1, `price_cents >= 0`, `stock >= 0`, `quantity >= 1`).
+   - Verified in `testbed/tests/test_models.py` (14 tests passed).
+2. **Database Interface, Fake, and PostgreSQL Adapter (`db.py`, `memory_db.py`, `pg_db.py`, `schema.sql`)**:
+   - Defined `ShopDatabase` protocol and errors (`NotFoundError`, `InsufficientStockError`, `DatabaseUnavailableError`).
+   - Implemented `InMemoryShopDatabase` with `set_available()` toggle and two-phase atomic `create_sale`.
+   - Implemented `PostgresShopDatabase` with parameterised SQL, transactional `create_sale`, and lazy `import psycopg` inside `__init__` (never instantiated or run on Mac).
+   - Added `schema.sql` (`products`, `sales`, `sale_items`, index) as text only.
+   - Verified in `testbed/tests/test_memory_db.py` (20 tests passed) and `testbed/tests/test_pg_db.py` (2 tests passed).
+3. **Config Store (`testbed/shopapp/config.py`, `testbed/tests/conftest.py`)**:
+   - Defined `Clock` protocol, `FakeClock` test helper, frozen `AppConfig`, and `ConfigStore` with mtime/size-checked hot reload, clock rate-limiting, `yaml.safe_load`, lenient validation (accepts well-typed faulty values like `reload_interval_s=0` for V1-3), and last-good retention on missing/invalid files.
+   - Verified in `testbed/tests/test_config.py` (12 tests passed).
+4. **Shop Application Routes (`testbed/shopapp/app.py`)**:
+   - Implemented `create_app(db, config_store, clock)` with CRUD routes for `/products` and `/sales`, `/health` (returns HTTP 200 `"ok"` or `"degraded"` with `db_ok`, `config_version`, `config_mtime`, `config_last_error`), HTTP middleware triggering rate-limited config reload, and exception handlers (`404`, `409`, `422`, `503`).
+   - Verified in `testbed/tests/test_app.py` (22 tests passed).
+5. **Verification**:
+   - `ruff check backend testbed`: All checks passed.
+   - `ruff format --check backend testbed`: 125 files already formatted.
+   - `mypy --config-file backend/pyproject.toml --strict ... testbed`: Success: no issues found in 62 source files.
+   - `mypy --config-file backend/pyproject.toml backend/src backend/tests testbed`: Success: no issues found in 124 source files.
+   - `lint-imports` (`arch`): 13 contracts kept, 0 broken.
+   - `pytest -v testbed/tests/`: **89 passed in 0.71s** (0 warnings).
+   - `pytest --cov=src/mendro --cov-report=term-missing tests/`: **741 passed, 8 deselected in 294.07s** (98% coverage).
+   - *(Note: `/usr/bin/make` failed on this Mac with the Xcode license prompt, so the exact `Makefile` target commands were run directly via `.venv/bin/`.)*
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- Phase V1-3: The five defects (`disk_temp_files` `/export`, `disk_logs` verbose logging, `memory_leak` `/report/{key}`, `service_down` DB retry loop, `config_error` worker loop) and local admin endpoints.
+
+#### VM Steps for the Developer (Phase V1-2b)
+Marked: developer runs, pastes output back.
+
+Run the following commands in the VM terminal (`ssh mendro@192.168.64.2`):
+
+```
+cd ~/mendro
+```
+
+```
+git fetch --all
+```
+
+```
+git checkout phase-V1-testbed
+```
+
+```
+git pull
+```
+
+```
+source .venv/bin/activate
+```
+
+```
+make testbed-test
+```
+
+*(Expected: all 89 testbed tests pass in the VM; `test_pg_db` passes without requiring `psycopg` installed yet.)*
 
 ---
 
