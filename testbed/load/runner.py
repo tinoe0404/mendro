@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from testbed.load.client import HttpClient
+from testbed.load.client import HttpClient, Response
+from testbed.load.executor import FutureLike, RequestExecutor, SyncExecutor
 from testbed.load.planner import (
     KIND_SALE,
     KIND_WRITE,
@@ -52,6 +53,9 @@ class RunSummary:
     errors: int
     expected_rejections: int
     clamped_steps: int
+    late_steps: int = 0
+    workers: int = 1
+    elapsed_s: float = 0.0
     request_log: list[RequestLog] = field(default_factory=list)
 
 
@@ -63,11 +67,20 @@ def compute_error_rate(summary: RunSummary) -> float:
     return summary.errors / total
 
 
+def compute_achieved_rps(summary: RunSummary) -> float:
+    """Return total_sent / elapsed_s, or 0.0 when elapsed_s <= 0."""
+    if summary.elapsed_s <= 0:
+        return 0.0
+    total = sum(summary.sent_by_kind.values())
+    return total / summary.elapsed_s
+
+
 def format_summary(summary: RunSummary) -> str:
     """Format a RunSummary as stable key: value lines for pasting."""
     total_sent = sum(summary.sent_by_kind.values())
     error_rate = compute_error_rate(summary)
     success_count = total_sent - summary.errors - summary.expected_rejections
+    achieved_rps = compute_achieved_rps(summary)
 
     lines: list[str] = []
     lines.append(f"steps: {summary.steps}")
@@ -80,6 +93,9 @@ def format_summary(summary: RunSummary) -> str:
     lines.append(f"expected_rejections: {summary.expected_rejections}")
     lines.append(f"clamped_steps: {summary.clamped_steps}")
     lines.append(f"error_rate: {error_rate:.2%}")
+    lines.append(f"late_steps: {summary.late_steps}")
+    lines.append(f"workers: {summary.workers}")
+    lines.append(f"achieved_rps: {achieved_rps:.2f}")
     return "\n".join(lines)
 
 
@@ -93,15 +109,24 @@ class LoadRunner:
         clock: Clock,
         sleeper: Sleeper,
         tick_s: float = 1.0,
+        executor: RequestExecutor | None = None,
     ) -> None:
         self._planner = planner
         self._client = client
         self._clock = clock
         self._sleeper = sleeper
         self._tick_s = tick_s
+        self._executor = executor if executor is not None else SyncExecutor()
         self._product_ids: list[int] = []
         self._stopped = False
         self._restock_ids: list[int] = []
+
+    def _send_request(self, spec: RequestSpec) -> Response:
+        """Execute a single request via the client, catching exceptions as status 0."""
+        try:
+            return self._client.request(spec.method, spec.path, json=spec.json_body)
+        except Exception:  # noqa: BLE001
+            return Response(status=0, ok=False)
 
     def setup(self) -> list[int]:
         """Create a small fixed set of products and remember their IDs from responses."""
@@ -139,6 +164,7 @@ class LoadRunner:
         errors = 0
         expected_rejections = 0
         clamped_steps = 0
+        late_steps = 0
         step = 0
         request_log: list[RequestLog] = []
         start_t = self._clock.time()
@@ -152,6 +178,8 @@ class LoadRunner:
             t = self._clock.time()
             if max_duration_s is not None and (t - start_t) >= max_duration_s:
                 break
+
+            step_start = self._clock.time()
 
             # Restock any products that had insufficient stock
             for pid in self._restock_ids:
@@ -167,12 +195,19 @@ class LoadRunner:
             if plan.clamped:
                 clamped_steps += 1
 
-            # Bind product IDs and send
-            for spec in plan.requests:
-                bound = self._bind_product_id(spec)
-                resp = self._client.request(
-                    bound.method, bound.path, json=bound.json_body
-                )
+            # Bind product IDs and submit to executor
+            bound_specs = [self._bind_product_id(spec) for spec in plan.requests]
+            futures: list[tuple[RequestSpec, FutureLike]] = []
+            for bound in bound_specs:
+                fut = self._executor.submit(self._send_request, bound)
+                futures.append((bound, fut))
+
+            # Collect results IN PLAN ORDER and tally in main thread
+            for bound, fut in futures:
+                try:
+                    resp = fut.result()
+                except Exception:  # noqa: BLE001
+                    resp = Response(status=0, ok=False)
 
                 log_entry = RequestLog(
                     method=bound.method,
@@ -204,7 +239,16 @@ class LoadRunner:
                     errors += 1
 
             step += 1
-            self._sleeper.sleep(self._tick_s)
+
+            # Pacing: budget of tick_s measured with injected clock
+            batch_elapsed = self._clock.time() - step_start
+            if batch_elapsed >= self._tick_s:
+                late_steps += 1
+            else:
+                self._sleeper.sleep(self._tick_s - batch_elapsed)
+
+        elapsed_s = self._clock.time() - start_t
+        workers = self._executor.workers
 
         return RunSummary(
             steps=step,
@@ -212,6 +256,9 @@ class LoadRunner:
             errors=errors,
             expected_rejections=expected_rejections,
             clamped_steps=clamped_steps,
+            late_steps=late_steps,
+            workers=workers,
+            elapsed_s=elapsed_s,
             request_log=request_log,
         )
 

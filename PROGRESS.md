@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4d (Load Summary Output and Calibration Runbook) completed on Mac. Branch: `phase-V1-testbed`.
-- **Next Step**: Developer runs V1-4b setup and V1-4d calibration sweep (`docs/runbooks/v1-4d-load-calibration.md`) in the VM, pastes results.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4e (Concurrent Load Runner and Re-calibration Runbook) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Developer runs V1-4e recalibration sweep (`docs/runbooks/v1-4e-load-recalibration.md`) in the VM, pastes results.
 
 ## Build Order (Objectives)
 
@@ -999,6 +999,29 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
   - Created `docs/runbooks/v1-4d-load-calibration.md` with calibration sweep (50, 100, 200 rps), `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table template.
   - Added 19 new tests in `testbed/tests/test_load_cli.py` (total 24 tests in module, total 266 in testbed suite). All pass.
   - Verification gates pass: testbed 266 passed, lint clean, typecheck clean, arch clean, backend 741 passed. Working tree clean.
+
+---
+
+### Phase V1-4e: Concurrent Load Runner and Re-calibration Runbook
+
+#### Plan
+- **Goal**: Implement concurrent request execution for `LoadRunner` via an injected `RequestExecutor` protocol, maintain strict plan-order tallying and determinism, expose `--workers` (1..8, default 4) and default `--tick-s` to 0.25 on the CLI, record Decision 0013, and provide `docs/runbooks/v1-4e-load-recalibration.md` (Mac only).
+- **Files**:
+  - `testbed/load/executor.py`: Define `FutureLike` and `RequestExecutor` protocols, `SyncExecutor` (runs inline, default for tests and single-worker), and `ThreadExecutor` (wraps `concurrent.futures.ThreadPoolExecutor`, worker range 1..8 validation).
+  - `testbed/load/runner.py`: Add `executor` param to `LoadRunner` (default `SyncExecutor`); main thread plans, binds, and restocks; worker calls `client.request` returning `Response`; main collects results in plan order; late steps tracked when batch exceeds `tick_s`; sleep remainder; add `late_steps`, `workers`, `elapsed_s`, and `achieved_rps` to `RunSummary` and `format_summary`.
+  - `testbed/load/__main__.py`: Add `--workers` (1..8, usage error on invalid), change `--tick-s` default to 0.25; construct `ThreadExecutor` after mount guard and loopback check; clean shutdown on exit.
+  - `docs/decisions/0013-concurrent-load-runner.md`: Document concurrent runner decision, determinism scope (plan and summary deterministic, arrival order decoupled), VM saturation motivation (sequential runner saturated at ~27-31 req/s).
+  - `docs/runbooks/v1-4e-load-recalibration.md`: VM recalibration runbook for rates 50, 100, 150 with `--workers 4`, `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table.
+  - `testbed/tests/test_load_concurrency.py` (and additions in `testbed/tests/test_load_cli.py`): Tests first for sync vs reversed order determinism, worker exception handling, late step pacing, no overlapping batches, ThreadExecutor validation & thread safety on import, CLI `--workers` rejection (0 and 9) before guard, CLI defaults, and format_summary additions.
+- **Verification**: `make testbed-test`, `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Outcome**:
+  - Defined `FutureLike` and `RequestExecutor` protocols, `SyncExecutor` (runs inline, default for tests and single-worker), and `ThreadExecutor` (wraps `concurrent.futures.ThreadPoolExecutor`, worker range 1..8 validation) in `testbed/load/executor.py`.
+  - Updated `LoadRunner` in `testbed/load/runner.py` with injected executor, plan-order tallying in main thread, worker exception trapping to `Response(status=0, ok=False)`, step pacing against `tick_s`, late step tracking without sleep, and summary fields `late_steps`, `workers`, `elapsed_s`, and `achieved_rps`.
+  - Added `--workers` (1..8, usage error on invalid values before mount guard) and changed default `--tick-s` to 0.25 in `testbed/load/__main__.py`.
+  - Recorded architecture rationale and VM throughput motivation in `docs/decisions/0013-concurrent-load-runner.md`.
+  - Added `docs/runbooks/v1-4e-load-recalibration.md` with recalibration sweep commands for 50, 100, 150 req/s with `--workers 4`, `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table template.
+  - Added 9 tests in `testbed/tests/test_load_concurrency.py` and 10 tests in `testbed/tests/test_load_cli.py` (total 285 tests in testbed suite). All pass.
+  - Verification gates pass: testbed 285 passed (0 warnings), lint clean, typecheck clean, arch clean (13 kept, 0 broken), backend 741 passed. Working tree clean.
 
 ---
 

@@ -5,6 +5,7 @@ summary output, error-rate exit code, --tick-s flag, calibration runbook.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -147,6 +148,9 @@ class TestFormatSummary:
             errors=5,
             expected_rejections=3,
             clamped_steps=1,
+            late_steps=2,
+            workers=4,
+            elapsed_s=10.0,
         )
 
     def test_contains_all_keys(self) -> None:
@@ -156,6 +160,32 @@ class TestFormatSummary:
         assert "errors: 5" in text
         assert "expected_rejections: 3" in text
         assert "clamped_steps: 1" in text
+        assert "late_steps: 2" in text
+        assert "workers: 4" in text
+        assert "achieved_rps: 10.00" in text
+
+    def test_keys_order_stable(self) -> None:
+        """New keys append after error_rate in stable order."""
+        text = format_summary(self._make_summary())
+        lines = [
+            line.split(":")[0].strip()
+            for line in text.splitlines()
+            if not line.startswith("  ")
+        ]
+        expected_prefix = [
+            "steps",
+            "total_sent",
+            "sent_by_kind",
+            "success_count",
+            "errors",
+            "expected_rejections",
+            "clamped_steps",
+            "error_rate",
+            "late_steps",
+            "workers",
+            "achieved_rps",
+        ]
+        assert lines == expected_prefix
 
     def test_success_count(self) -> None:
         """success = total_sent - errors - expected_rejections."""
@@ -185,10 +215,14 @@ class TestFormatSummary:
             errors=0,
             expected_rejections=0,
             clamped_steps=0,
+            late_steps=0,
+            workers=1,
+            elapsed_s=0.0,
         )
         text = format_summary(s)
         assert "error_rate: 0.00%" in text
         assert "total_sent: 0" in text
+        assert "achieved_rps: 0.00" in text
 
 
 # ── Exit code from error rate ──────────────────────────────────────
@@ -377,6 +411,90 @@ class TestTickSFlag:
         assert captured_tick == [0.5]
 
 
+# ── --workers flag and defaults ────────────────────────────────────
+
+
+class TestWorkersFlag:
+    """--workers flag validation and CLI defaults."""
+
+    def test_workers_zero_exits_nonzero_before_guard(self) -> None:
+        """--workers 0 exits non-zero without touching mount guard or client."""
+
+        # Note: no monkeypatching of guard_from_settings, meaning if it ran the guard,
+        # it would execute guard logic. But even if guard were to bomb:
+        def bomb_guard() -> None:
+            raise RuntimeError("Guard should not be called!")
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("testbed.load.__main__.guard_from_settings", bomb_guard)
+            rc = main(["--duration-s", "10", "--workers", "0"])
+            assert rc != 0
+
+    def test_workers_nine_exits_nonzero_before_guard(self) -> None:
+        """--workers 9 exits non-zero without touching mount guard or client."""
+
+        def bomb_guard() -> None:
+            raise RuntimeError("Guard should not be called!")
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("testbed.load.__main__.guard_from_settings", bomb_guard)
+            rc = main(["--duration-s", "10", "--workers", "9"])
+            assert rc != 0
+
+    def test_defaults_workers_four_and_tick_quarter(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        """Default arguments: workers=4, tick_s=0.25."""
+        monkeypatch.setattr(
+            "testbed.load.__main__.guard_from_settings",
+            lambda: SandboxGuard(root=tmp_path, is_mount=lambda _: True),
+        )
+
+        monkeypatch.setattr(
+            "testbed.load.__main__.HttpxClient",
+            type(
+                "FakeClient",
+                (),
+                {
+                    "__init__": lambda self, *a, **kw: None,
+                    "request": lambda self, *a, **kw: None,
+                    "close": lambda self: None,
+                },
+            ),
+        )
+
+        captured_kwargs: dict[str, Any] = {}
+
+        class CapturingRunner:
+            def __init__(self, **kwargs: object) -> None:
+                captured_kwargs.update(kwargs)
+
+            def setup(self) -> list[int]:
+                return []
+
+            def run(self, **kwargs: object) -> RunSummary:
+                return RunSummary(
+                    steps=0,
+                    sent_by_kind={},
+                    errors=0,
+                    expected_rejections=0,
+                    clamped_steps=0,
+                )
+
+            def stop(self) -> None:
+                pass
+
+        monkeypatch.setattr("testbed.load.__main__.LoadRunner", CapturingRunner)
+
+        main(["--duration-s", "10"])
+        assert captured_kwargs.get("tick_s") == 0.25
+        executor = captured_kwargs.get("executor")
+        assert executor is not None
+        assert executor.workers == 4
+
+
 # ── Calibration runbook ────────────────────────────────────────────
 
 _RUNBOOK = (
@@ -419,4 +537,50 @@ class TestCalibrationRunbook:
 
     def test_results_labelled_vm(self) -> None:
         text = _RUNBOOK.read_text()
+        assert "VM output" in text or "pasted by developer" in text
+
+
+# ── Recalibration runbook ──────────────────────────────────────────
+
+_RECAL_RUNBOOK = (
+    Path(__file__).resolve().parents[2]
+    / "docs"
+    / "runbooks"
+    / "v1-4e-load-recalibration.md"
+)
+
+
+class TestRecalibrationRunbook:
+    """docs/runbooks/v1-4e-load-recalibration.md structure and content."""
+
+    def test_exists(self) -> None:
+        assert _RECAL_RUNBOOK.is_file(), f"Missing runbook: {_RECAL_RUNBOOK}"
+
+    def test_no_systemctl_enable(self) -> None:
+        text = _RECAL_RUNBOOK.read_text()
+        assert "systemctl enable" not in text
+
+    def test_no_trailing_hash_on_commands(self) -> None:
+        text = _RECAL_RUNBOOK.read_text()
+        in_code = False
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code and stripped and stripped.endswith("#"):
+                pytest.fail(f"Trailing # on command line: {stripped!r}")
+
+    def test_contains_rates(self) -> None:
+        text = _RECAL_RUNBOOK.read_text()
+        for rate in ("50", "100", "150"):
+            assert rate in text, f"Missing rate {rate}"
+
+    def test_contains_workers_and_vmstat(self) -> None:
+        text = _RECAL_RUNBOOK.read_text()
+        assert "--workers 4" in text
+        assert "vmstat 5 24" in text
+
+    def test_results_labelled_vm(self) -> None:
+        text = _RECAL_RUNBOOK.read_text()
         assert "VM output" in text or "pasted by developer" in text

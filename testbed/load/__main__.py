@@ -12,6 +12,7 @@ import sys
 import time
 
 from testbed.load.client import HttpxClient, _validate_loopback_url
+from testbed.load.executor import ThreadExecutor
 from testbed.load.planner import LoadPlanner
 from testbed.load.profile import LoadProfile
 from testbed.load.runner import LoadRunner, compute_error_rate, format_summary
@@ -58,11 +59,24 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--tick-s",
         type=float,
-        default=1.0,
-        help="Tick interval in seconds (default: 1.0)",
+        default=0.25,
+        help="Tick interval in seconds (default: 0.25)",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="Worker concurrency (1..8, default: 4)",
     )
 
     args = parser.parse_args(argv)
+
+    if not (1 <= args.workers <= 8):
+        print(
+            f"Invalid --workers: {args.workers}. Must be between 1 and 8.",
+            file=sys.stderr,
+        )
+        return 2
 
     # 1. Mount guard BEFORE building any client
     guard = guard_from_settings()
@@ -88,6 +102,7 @@ def main(argv: list[str]) -> int:
     planner = LoadPlanner(profile)
 
     client = HttpxClient(args.base_url)
+    executor = ThreadExecutor(args.workers)
 
     class SystemClock:
         def time(self) -> float:
@@ -103,6 +118,7 @@ def main(argv: list[str]) -> int:
         clock=SystemClock(),
         sleeper=SystemSleeper(),
         tick_s=args.tick_s,
+        executor=executor,
     )
 
     # 3. Install signal handlers (inside main() only)
@@ -119,6 +135,7 @@ def main(argv: list[str]) -> int:
     print(format_summary(summary))
 
     client.close()
+    executor.shutdown()
 
     if compute_error_rate(summary) > 0.5:
         return 1
