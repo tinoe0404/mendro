@@ -71,13 +71,17 @@ class TestSystemdUnits:
         assert "User=root" not in content
         assert "--base-url http://127.0.0.1:8000" in content
         assert "--seed 1" in content
+        assert "--base-rps 50" in content
+        assert "--workers 4" in content
+        assert "--max-requests-per-step 1000" in content
         assert "--duration-s" in content
         # Ensure finite duration
         match = re.search(r"--duration-s\s+(\d+)", content)
         assert match is not None
         assert int(match.group(1)) > 0
-        # Check calibration proposal comment
-        assert "calibration" in content.lower() or "measured" in content.lower()
+        # Check calibration reference to decision 0014
+        assert "decision 0014" in content.lower()
+        assert "calibrated" in content.lower()
 
     def test_mendro_agent_service(self) -> None:
         unit_file = REPO_ROOT / "testbed" / "systemd" / "mendro-agent.service"

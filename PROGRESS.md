@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4e (Concurrent Load Runner and Re-calibration Runbook) completed on Mac. Branch: `phase-V1-testbed`.
-- **Next Step**: Developer runs V1-4e recalibration sweep (`docs/runbooks/v1-4e-load-recalibration.md`) in the VM, pastes results.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4f (Record Calibration and Set Unit Defaults) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Phase V1-5 Sandbox and Reset (`make sandbox`, ballast script, `make reset`, baseline check, and path refusal tests).
 
 ## Build Order (Objectives)
 
@@ -1021,6 +1021,29 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
   - Recorded architecture rationale and VM throughput motivation in `docs/decisions/0013-concurrent-load-runner.md`.
   - Added `docs/runbooks/v1-4e-load-recalibration.md` with recalibration sweep commands for 50, 100, 150 req/s with `--workers 4`, `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table template.
   - Added 9 tests in `testbed/tests/test_load_concurrency.py` and 10 tests in `testbed/tests/test_load_cli.py` (total 285 tests in testbed suite). All pass.
+  - Verification gates pass: testbed 285 passed (0 warnings), lint clean, typecheck clean, arch clean (13 kept, 0 broken), backend 741 passed. Working tree clean.
+
+---
+
+### Phase V1-4f: Record Calibration and Set Unit Defaults
+
+#### Plan
+- **Goal**: Update `shopload.service` unit defaults to calibrated VM settings (`--base-rps 50 --workers 4 --max-requests-per-step 1000 --duration-s 3600`), document calibration in `docs/decisions/0014-load-calibration.md`, update unit tests first, and record open testbed notes in `PROGRESS.md` (Mac only).
+- **Files**:
+  - `testbed/tests/test_systemd_and_sudoers.py`: Update unit tests to assert `--workers 4`, `--max-requests-per-step 1000`, `--base-rps 50`, finite duration, and decision 0014 reference in `shopload.service`.
+  - `testbed/systemd/shopload.service`: Update `ExecStart` command and calibration comments referencing Decision 0014.
+  - `docs/decisions/0014-load-calibration.md`: Record sequential vs concurrent VM benchmark results, calibration decision (nominal 50, workers 4, ~26% CPU), and architectural caveats.
+  - `PROGRESS.md`: Update status, outcome, open testbed notes, and next phase (V1-5 Sandbox and Reset).
+- **Verification**: `make testbed-test`, `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Outcome**:
+  - `testbed/systemd/shopload.service` updated to VM-calibrated defaults: `ExecStart` set to `/home/mendro/mendro/.venv/bin/python -m testbed.load --base-url http://127.0.0.1:8000 --seed 1 --base-rps 50 --workers 4 --max-requests-per-step 1000 --duration-s 3600`, referencing Decision 0014.
+  - `testbed/tests/test_systemd_and_sudoers.py` unit tests updated to assert `--workers 4`, `--max-requests-per-step 1000`, `--base-rps 50`, finite duration, and Decision 0014 reference.
+  - Recorded VM benchmark measurements, rationale for nominal 50 with 4 workers (~26% CPU utilization in 15–40% target band), and architectural caveats in `docs/decisions/0014-load-calibration.md`.
+  - Open Testbed Notes recorded:
+    1. Achieved throughput plateau: Achieved rate does not track nominal rate above 50 rps (19.61 req/s at 50 rps vs 17.68 req/s at 100 rps) due to application/DB latency constraints.
+    2. Connection overhead: Per-request CPU cost is relatively high, likely due to creating a new PostgreSQL connection per request. This overhead is accepted for simulation without adding pooling complexity.
+    3. Export traffic: Export request frequency is governed by mix weight in `LoadProfile`, not strictly `export_per_min`.
+  - Next step: Phase V1-5 Sandbox and Reset (`make sandbox`, ballast script, `make reset`, and path-refusal tests).
   - Verification gates pass: testbed 285 passed (0 warnings), lint clean, typecheck clean, arch clean (13 kept, 0 broken), backend 741 passed. Working tree clean.
 
 ---
