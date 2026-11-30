@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4d (Load Summary Output and Calibration Runbook, Mac only) in progress. Branch: `phase-V1-testbed`.
-- **Next Step**: Write V1-4d plan, tests first, format_summary, CLI exit-code check, and calibration runbook.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-4d (Load Summary Output and Calibration Runbook) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Developer runs V1-4b setup and V1-4d calibration sweep (`docs/runbooks/v1-4d-load-calibration.md`) in the VM, pastes results.
 
 ## Build Order (Objectives)
 
@@ -992,7 +992,13 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
   - `testbed/load/__main__.py`: Print `format_summary(summary)`, exit non-zero if `compute_error_rate(summary) > 0.5`, and expose `--tick-s` (default `1.0`).
   - `docs/runbooks/v1-4d-load-calibration.md`: Copy-pasteable VM calibration sweep for rates `50`, `100`, `200` with `vmstat 5 24`, `/health` checks, 60 s cooldowns, and results table labelled `"VM output, pasted by developer"`.
   - `testbed/tests/test_load_cli.py`: Tests for `format_summary`, zero-sent error rate, `main()` exit code >50% vs <=50%, `--tick-s` wiring, and `v1-4d-load-calibration.md` runbook checks.
-- **Verification**: `make testbed-test`, `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Verification**: `make testbed-test` (266 passed, 0 warnings), `make lint` (50 files formatted, all checks passed), `make typecheck` (49 files checked, no issues), `make arch` (13 kept, 0 broken), `make check` / backend tests (741 passed, 8 deselected).
+- **Outcome**:
+  - Pure functions `compute_error_rate(summary)` and `format_summary(summary)` in `testbed/load/runner.py`.
+  - Added `--tick-s` CLI argument, summary output, and >50% error rate exit code 1 to `testbed/load/__main__.py`.
+  - Created `docs/runbooks/v1-4d-load-calibration.md` with calibration sweep (50, 100, 200 rps), `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table template.
+  - Added 19 new tests in `testbed/tests/test_load_cli.py` (total 24 tests in module, total 266 in testbed suite). All pass.
+  - Verification gates pass: testbed 266 passed, lint clean, typecheck clean, arch clean, backend 741 passed. Working tree clean.
 
 ---
 

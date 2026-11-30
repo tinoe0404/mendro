@@ -55,6 +55,34 @@ class RunSummary:
     request_log: list[RequestLog] = field(default_factory=list)
 
 
+def compute_error_rate(summary: RunSummary) -> float:
+    """Return errors / total_sent, or 0.0 when nothing was sent."""
+    total = sum(summary.sent_by_kind.values())
+    if total == 0:
+        return 0.0
+    return summary.errors / total
+
+
+def format_summary(summary: RunSummary) -> str:
+    """Format a RunSummary as stable key: value lines for pasting."""
+    total_sent = sum(summary.sent_by_kind.values())
+    error_rate = compute_error_rate(summary)
+    success_count = total_sent - summary.errors - summary.expected_rejections
+
+    lines: list[str] = []
+    lines.append(f"steps: {summary.steps}")
+    lines.append(f"total_sent: {total_sent}")
+    lines.append("sent_by_kind:")
+    for kind in sorted(summary.sent_by_kind):
+        lines.append(f"  {kind}: {summary.sent_by_kind[kind]}")
+    lines.append(f"success_count: {success_count}")
+    lines.append(f"errors: {summary.errors}")
+    lines.append(f"expected_rejections: {summary.expected_rejections}")
+    lines.append(f"clamped_steps: {summary.clamped_steps}")
+    lines.append(f"error_rate: {error_rate:.2%}")
+    return "\n".join(lines)
+
+
 class LoadRunner:
     """Orchestrates plan → bind → send → count → sleep."""
 

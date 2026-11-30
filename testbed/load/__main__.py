@@ -14,7 +14,7 @@ import time
 from testbed.load.client import HttpxClient, _validate_loopback_url
 from testbed.load.planner import LoadPlanner
 from testbed.load.profile import LoadProfile
-from testbed.load.runner import LoadRunner
+from testbed.load.runner import LoadRunner, compute_error_rate, format_summary
 from testbed.sandbox import SandboxError, guard_from_settings
 
 
@@ -54,6 +54,12 @@ def main(argv: list[str]) -> int:
         type=int,
         default=50,
         help="Per-step request cap",
+    )
+    parser.add_argument(
+        "--tick-s",
+        type=float,
+        default=1.0,
+        help="Tick interval in seconds (default: 1.0)",
     )
 
     args = parser.parse_args(argv)
@@ -96,6 +102,7 @@ def main(argv: list[str]) -> int:
         client=client,
         clock=SystemClock(),
         sleeper=SystemSleeper(),
+        tick_s=args.tick_s,
     )
 
     # 3. Install signal handlers (inside main() only)
@@ -109,13 +116,12 @@ def main(argv: list[str]) -> int:
     runner.setup()
     summary = runner.run(max_duration_s=args.duration_s)
 
-    print(f"Steps: {summary.steps}")
-    print(f"Sent: {summary.sent_by_kind}")
-    print(f"Errors: {summary.errors}")
-    print(f"Expected rejections: {summary.expected_rejections}")
-    print(f"Clamped steps: {summary.clamped_steps}")
+    print(format_summary(summary))
 
     client.close()
+
+    if compute_error_rate(summary) > 0.5:
+        return 1
     return 0
 
 

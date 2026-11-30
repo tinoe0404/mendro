@@ -1,4 +1,6 @@
-"""CLI tests: --help, missing --duration-s, non-loopback URL, mount guard."""
+"""CLI tests: --help, missing --duration-s, non-loopback URL, mount guard,
+summary output, error-rate exit code, --tick-s flag, calibration runbook.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from testbed.load.__main__ import main
+from testbed.load.runner import RunSummary, compute_error_rate, format_summary
 from testbed.sandbox import SandboxGuard
 
 
@@ -94,3 +97,326 @@ class TestCLIMountGuard:
 
         with pytest.raises(RuntimeError, match="HttpxClient construction reached"):
             main(["--base-url", "http://127.0.0.1:8000", "--duration-s", "10"])
+
+
+# ── Summary functions ──────────────────────────────────────────────
+
+
+class TestComputeErrorRate:
+    """compute_error_rate returns errors / total_sent, 0.0 when nothing sent."""
+
+    def test_normal(self) -> None:
+        s = RunSummary(
+            steps=10,
+            sent_by_kind={"read": 50, "write": 30, "sale": 20},
+            errors=5,
+            expected_rejections=3,
+            clamped_steps=1,
+        )
+        rate = compute_error_rate(s)
+        assert rate == pytest.approx(5 / 100)
+
+    def test_zero_sent(self) -> None:
+        s = RunSummary(
+            steps=0,
+            sent_by_kind={},
+            errors=0,
+            expected_rejections=0,
+            clamped_steps=0,
+        )
+        assert compute_error_rate(s) == 0.0
+
+    def test_all_errors(self) -> None:
+        s = RunSummary(
+            steps=5,
+            sent_by_kind={"read": 10},
+            errors=10,
+            expected_rejections=0,
+            clamped_steps=0,
+        )
+        assert compute_error_rate(s) == pytest.approx(1.0)
+
+
+class TestFormatSummary:
+    """format_summary produces stable key: value lines."""
+
+    def _make_summary(self) -> RunSummary:
+        return RunSummary(
+            steps=10,
+            sent_by_kind={"write": 30, "read": 50, "sale": 20},
+            errors=5,
+            expected_rejections=3,
+            clamped_steps=1,
+        )
+
+    def test_contains_all_keys(self) -> None:
+        text = format_summary(self._make_summary())
+        assert "steps: 10" in text
+        assert "total_sent: 100" in text
+        assert "errors: 5" in text
+        assert "expected_rejections: 3" in text
+        assert "clamped_steps: 1" in text
+
+    def test_success_count(self) -> None:
+        """success = total_sent - errors - expected_rejections."""
+        text = format_summary(self._make_summary())
+        # 100 - 5 - 3 = 92
+        assert "success_count: 92" in text
+
+    def test_error_rate_format(self) -> None:
+        text = format_summary(self._make_summary())
+        assert "error_rate: 5.00%" in text
+
+    def test_sent_by_kind_sorted(self) -> None:
+        """sent_by_kind keys appear in sorted order."""
+        text = format_summary(self._make_summary())
+        lines = text.splitlines()
+        kind_lines = [l for l in lines if l.startswith("  ")]
+        # Sorted: read, sale, write
+        assert len(kind_lines) == 3
+        assert "read" in kind_lines[0]
+        assert "sale" in kind_lines[1]
+        assert "write" in kind_lines[2]
+
+    def test_zero_sent_error_rate(self) -> None:
+        s = RunSummary(
+            steps=0,
+            sent_by_kind={},
+            errors=0,
+            expected_rejections=0,
+            clamped_steps=0,
+        )
+        text = format_summary(s)
+        assert "error_rate: 0.00%" in text
+        assert "total_sent: 0" in text
+
+
+# ── Exit code from error rate ──────────────────────────────────────
+
+
+def _pass_guard(tmp_path: Path) -> SandboxGuard:
+    """Return a monkeypatch-ready guard that passes."""
+    return SandboxGuard(root=tmp_path, is_mount=lambda _: True)
+
+
+class TestMainExitCode:
+    """main() returns non-zero when error rate > 50%."""
+
+    def _run_main_with_summary(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        summary: RunSummary,
+        capsys: pytest.CaptureFixture[str],
+        extra_argv: list[str] | None = None,
+    ) -> tuple[int, str]:
+        """Wire up main() with a fake runner that returns the given summary."""
+        monkeypatch.setattr(
+            "testbed.load.__main__.guard_from_settings",
+            lambda: SandboxGuard(root=tmp_path, is_mount=lambda _: True),
+        )
+
+        # Fake HttpxClient: no-op init and close
+        monkeypatch.setattr(
+            "testbed.load.__main__.HttpxClient",
+            type(
+                "FakeClient",
+                (),
+                {
+                    "__init__": lambda self, *a, **kw: None,
+                    "request": lambda self, *a, **kw: None,
+                    "close": lambda self: None,
+                },
+            ),
+        )
+
+        # Fake LoadRunner: no-op setup, returns canned summary
+        class FakeRunner:
+            def __init__(self, **kwargs: object) -> None:
+                pass
+
+            def setup(self) -> list[int]:
+                return []
+
+            def run(self, **kwargs: object) -> RunSummary:
+                return summary
+
+            def stop(self) -> None:
+                pass
+
+        monkeypatch.setattr("testbed.load.__main__.LoadRunner", FakeRunner)
+
+        argv = ["--duration-s", "10"]
+        if extra_argv:
+            argv.extend(extra_argv)
+        rc = main(argv)
+        out = capsys.readouterr().out
+        return rc, out
+
+    def test_low_error_rate_exits_zero(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = RunSummary(
+            steps=10,
+            sent_by_kind={"read": 100},
+            errors=2,
+            expected_rejections=0,
+            clamped_steps=0,
+        )
+        rc, out = self._run_main_with_summary(monkeypatch, tmp_path, summary, capsys)
+        assert rc == 0
+        assert "steps: 10" in out
+
+    def test_high_error_rate_exits_nonzero(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = RunSummary(
+            steps=5,
+            sent_by_kind={"read": 10},
+            errors=8,
+            expected_rejections=0,
+            clamped_steps=0,
+        )
+        rc, out = self._run_main_with_summary(monkeypatch, tmp_path, summary, capsys)
+        assert rc == 1
+        assert "steps: 5" in out
+
+    def test_exactly_50_pct_exits_zero(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = RunSummary(
+            steps=5,
+            sent_by_kind={"read": 10},
+            errors=5,
+            expected_rejections=0,
+            clamped_steps=0,
+        )
+        rc, _out = self._run_main_with_summary(monkeypatch, tmp_path, summary, capsys)
+        assert rc == 0
+
+    def test_zero_sent_exits_zero(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = RunSummary(
+            steps=0,
+            sent_by_kind={},
+            errors=0,
+            expected_rejections=0,
+            clamped_steps=0,
+        )
+        rc, _out = self._run_main_with_summary(monkeypatch, tmp_path, summary, capsys)
+        assert rc == 0
+
+
+# ── --tick-s flag ──────────────────────────────────────────────────
+
+
+class TestTickSFlag:
+    """--tick-s is accepted and wired to LoadRunner."""
+
+    def test_tick_s_passed_to_runner(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        monkeypatch.setattr(
+            "testbed.load.__main__.guard_from_settings",
+            lambda: SandboxGuard(root=tmp_path, is_mount=lambda _: True),
+        )
+
+        monkeypatch.setattr(
+            "testbed.load.__main__.HttpxClient",
+            type(
+                "FakeClient",
+                (),
+                {
+                    "__init__": lambda self, *a, **kw: None,
+                    "request": lambda self, *a, **kw: None,
+                    "close": lambda self: None,
+                },
+            ),
+        )
+
+        captured_tick: list[float] = []
+
+        class CapturingRunner:
+            def __init__(self, **kwargs: object) -> None:
+                tick_val = kwargs.get("tick_s", -1)
+                captured_tick.append(float(tick_val))  # type: ignore[arg-type]
+
+            def setup(self) -> list[int]:
+                return []
+
+            def run(self, **kwargs: object) -> RunSummary:
+                return RunSummary(
+                    steps=0,
+                    sent_by_kind={},
+                    errors=0,
+                    expected_rejections=0,
+                    clamped_steps=0,
+                )
+
+            def stop(self) -> None:
+                pass
+
+        monkeypatch.setattr("testbed.load.__main__.LoadRunner", CapturingRunner)
+
+        main(["--duration-s", "10", "--tick-s", "0.5"])
+        assert captured_tick == [0.5]
+
+
+# ── Calibration runbook ────────────────────────────────────────────
+
+_RUNBOOK = (
+    Path(__file__).resolve().parents[2]
+    / "docs"
+    / "runbooks"
+    / "v1-4d-load-calibration.md"
+)
+
+
+class TestCalibrationRunbook:
+    """docs/runbooks/v1-4d-load-calibration.md structure and content."""
+
+    def test_exists(self) -> None:
+        assert _RUNBOOK.is_file(), f"Missing runbook: {_RUNBOOK}"
+
+    def test_no_systemctl_enable(self) -> None:
+        text = _RUNBOOK.read_text()
+        assert "systemctl enable" not in text
+
+    def test_no_trailing_hash_on_commands(self) -> None:
+        text = _RUNBOOK.read_text()
+        in_code = False
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code and stripped and stripped.endswith("#"):
+                pytest.fail(f"Trailing # on command line: {stripped!r}")
+
+    def test_contains_rates(self) -> None:
+        text = _RUNBOOK.read_text()
+        for rate in ("50", "100", "200"):
+            assert rate in text, f"Missing rate {rate}"
+
+    def test_contains_vmstat(self) -> None:
+        text = _RUNBOOK.read_text()
+        assert "vmstat 5 24" in text
+
+    def test_results_labelled_vm(self) -> None:
+        text = _RUNBOOK.read_text()
+        assert "VM output" in text or "pasted by developer" in text
