@@ -15,6 +15,7 @@ def test_load_imports_no_shopapp_or_mendro() -> None:
     allowed_testbed_imports = {
         "testbed",
         "testbed.load",
+        "testbed.loopback",
         "testbed.sandbox",
         "testbed.settings",
     }

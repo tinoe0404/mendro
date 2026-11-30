@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test testbed-test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset
+.PHONY: help setup lint typecheck arch test testbed-test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset fault-temp fault-logs fault-memory fault-db fault-config fault-stop
 
 help:
 	@echo "Available targets:"
@@ -54,6 +54,24 @@ ballast:
 
 reset:
 	PYTHONPATH=. $(PYTHON) -m testbed.scripts.reset
+
+fault-temp:
+	PYTHONPATH=. $(PYTHON) -m testbed.faults disk_temp_files start --mode accelerated
+
+fault-logs:
+	PYTHONPATH=. $(PYTHON) -m testbed.faults disk_logs start --mode accelerated
+
+fault-memory:
+	PYTHONPATH=. $(PYTHON) -m testbed.faults memory_leak start --mode accelerated
+
+fault-db:
+	PYTHONPATH=. $(PYTHON) -m testbed.faults service_down start --mode accelerated
+
+fault-config:
+	PYTHONPATH=. $(PYTHON) -m testbed.faults config_error start --mode accelerated
+
+fault-stop:
+	PYTHONPATH=. $(PYTHON) -m testbed.faults stop
 
 test-live:
 	cd backend && ../$(PYTEST) -m live -v tests/

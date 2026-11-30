@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import urllib.parse
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-_ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+from testbed.loopback import validate_loopback_url
+
+_validate_loopback_url = validate_loopback_url
 
 
 @dataclass(frozen=True)
@@ -55,27 +56,6 @@ class TestClientAdapter:
             ok=200 <= resp.status_code < 400,
             json_data=data,
         )
-
-
-def _validate_loopback_url(base_url: str) -> str:
-    """Validate that base_url is http:// to a loopback address.
-
-    Uses urllib.parse.urlparse to avoid string-matching bypasses like
-    ``http://127.0.0.1@evil.example``.
-    """
-    parsed = urllib.parse.urlparse(base_url)
-
-    if parsed.scheme != "http":
-        raise ValueError(f"Only http:// scheme is allowed, got {parsed.scheme!r}")
-
-    hostname = parsed.hostname
-    if hostname is None or hostname not in _ALLOWED_LOOPBACK_HOSTS:
-        raise ValueError(
-            f"Only loopback hosts ({', '.join(sorted(_ALLOWED_LOOPBACK_HOSTS))}) "
-            f"are allowed, got hostname {hostname!r} from URL {base_url!r}"
-        )
-
-    return base_url
 
 
 class HttpxClient:

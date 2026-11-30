@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-5 / V1-5b (Sandbox Scripts, Ballast, Reset, and Baseline Band) completed on Mac and verified in VM. Branch: `phase-V1-testbed`.
-- **Next Step**: Proceed to V1-6b (Fault Scripts and Labels).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-6b (Fault Scripts and `make fault-*`) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Run VM steps in `docs/runbooks/v1-6b-fault-scripts.md`, then proceed to V1-7 (`make signature-check`).
 
 ## Build Order (Objectives)
 
@@ -1073,6 +1073,32 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
       - Run 2: `cpu_pct` **23.00%**, `ram_pct` **4.00%**, `disk_pct` **53.20%**
     - Note: Two readings are few; baseline band will be re-checked during V1-7.
   - Next step: **V1-6b** (Fault Scripts and Labels).
+
+---
+
+### Phase V1-6b: Fault Scripts and `make fault-*`
+
+#### Plan
+- **Goal**: Implement five reversible fault scripts (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, `config_error`) in accelerated mode, backed by injected ports/adapters, label lifecycle orchestration, CLI (`start`, `stop`, `run`), `Makefile` `fault-*` targets, and VM runbook (Mac only).
+- **Files**:
+  - `testbed/loopback.py` & `testbed/load/client.py`: Move loopback URL validation to shared `testbed/loopback.py` (behaviour-preserving).
+  - `testbed/faults/ports.py`: `AdminPort`, `ConfigPort`, `Clock`, `Sleeper`, `ServiceControl` (reused from `testbed.scripts.ports`).
+  - `testbed/faults/adapters.py`: `HttpxAdminPort` (`http://127.0.0.1:8000`, `trust_env=False`, `follow_redirects=False`), `SandboxConfigPort` (`SandboxGuard.resolve`, atomic temp-file + `os.replace`, SHA-256 `.bak`), `RealClock`, `build_real_adapters`.
+  - `testbed/faults/faults.py`: One class per fault with idempotent `apply()` and `undo()`.
+  - `testbed/faults/runner.py`: `start_fault`, `stop_active_fault`, `run_fault` (baseline check, single active fault guard, label start/complete, rollback on apply failure / `finally` / signal).
+  - `testbed/faults/__main__.py`: CLI (`start`, `stop`, `run`, `--dry-run`, mount guard before adapter construction, signal handlers in `main()`).
+  - `Makefile`: `fault-temp`, `fault-logs`, `fault-memory`, `fault-db`, `fault-config`, `fault-stop`.
+  - `docs/runbooks/v1-6b-fault-scripts.md`: Developer VM runbook.
+  - `testbed/tests/test_fault_scripts.py`: Tests first for all 5 faults, checksummed `.bak`, orchestration, CLI, `--dry-run`, mount guard, and boundary rules.
+- **Tests First**: Write failing tests in `testbed/tests/test_fault_scripts.py`, show them failing, then implement.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - Extracted `validate_loopback_url` to `testbed/loopback.py` and imported it from `testbed/load/client.py` and `testbed/faults/adapters.py`.
+  - Implemented `testbed/faults/ports.py`, `adapters.py` (`HttpxAdminPort`, `SandboxConfigPort` with SHA-256 `.bak` and atomic `os.replace`, `RealClock`), `faults.py` (`DiskTempFilesFault`, `DiskLogsFault`, `MemoryLeakFault`, `ServiceDownFault`, `ConfigErrorFault`), `runner.py`, and `__main__.py` (`start`, `stop`, `run`, `--dry-run`, mount guard before adapter build, signal handlers in `main()`).
+  - Added `fault-temp`, `fault-logs`, `fault-memory`, `fault-db`, `fault-config`, and `fault-stop` to `Makefile`, and created `docs/runbooks/v1-6b-fault-scripts.md`.
+  - **V1-7 Finding (defects without accelerated rate knobs)**:
+    - `disk_temp_files` (`export_leak`) and `disk_logs` (`verbose_logging`) are boolean admin flags only in `testbed/shopapp`; neither `shopapp` nor `testbed/load` exposes an accelerated rate/size knob for them (unlike `memory_leak` which has `report_payload_kb`, and `config_error` which has `background_workers`/`report_interval_s`). Recorded here without inventing knobs; will be measured against minimum signatures in **V1-7**.
+  - Next step: **V1-7** (`make signature-check`), after running `docs/runbooks/v1-6b-fault-scripts.md` in the VM.
 
 ---
 
