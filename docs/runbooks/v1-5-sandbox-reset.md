@@ -27,50 +27,28 @@ git checkout phase-V1-testbed
 git pull
 ```
 
-## 3. Print sandbox commands
+## 3. Print sandbox commands (optional)
 
-Run `make sandbox` to print the exact sandbox creation commands:
+`make sandbox` only prints the sandbox creation commands; it never executes them:
 
 ```
 make sandbox
 ```
 
-## 4. Create and mount the 2 GB sandbox
+## 4. Verify the existing sandbox
 
-Run each printed command one by one:
-
-```
-fallocate -l 2G /home/mendro/sandbox.img
-```
-
-```
-mkfs.ext4 -q /home/mendro/sandbox.img
-```
-
-```
-sudo mkdir -p /sandbox
-```
-
-```
-echo '/home/mendro/sandbox.img /sandbox ext4 loop,defaults,nofail 0 0' | sudo tee -a /etc/fstab
-```
-
-```
-sudo mount /sandbox
-```
-
-```
-sudo chown mendro:mendro /sandbox
-```
-
-```
-mkdir -p /sandbox/app/tmp /sandbox/app/logs /sandbox/app/config /sandbox/ballast
-```
+The 2 GB sandbox already exists from V1-4b. **Do NOT run `fallocate`, `mkfs.ext4`, the `/etc/fstab` line, `mount`, or `chown` again**, because `mkfs.ext4` would reformat the existing sandbox image.
 
 Verify the ext4 loop mount:
 
 ```
 findmnt /sandbox
+```
+
+Ensure the required directories exist (harmless if already present):
+
+```
+mkdir -p /sandbox/app/tmp /sandbox/app/logs /sandbox/app/config /sandbox/ballast
 ```
 
 ## 5. Seed the known-good config

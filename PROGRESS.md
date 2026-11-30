@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-5 (Sandbox Scripts, Ballast and Reset) completed on Mac. Branch: `phase-V1-testbed`.
-- **Next Step**: Run VM steps in `docs/runbooks/v1-5-sandbox-reset.md` to confirm baseline band numbers in VM, then proceed to V1-6b.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-5 / V1-5b (Sandbox Scripts, Ballast, Reset, and Baseline Band) completed on Mac and verified in VM. Branch: `phase-V1-testbed`.
+- **Next Step**: Proceed to V1-6b (Fault Scripts and Labels).
 
 ## Build Order (Objectives)
 
@@ -1044,14 +1044,35 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
 - **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
 - **Outcome (Mac)**:
   - Implemented `testbed/scripts/` (`__init__.py`, `ports.py`, `adapters.py`, `sandbox.py`, `ballast.py`, `baseline.py`, `reset.py`), added `sandbox`, `ballast`, `reset` targets to `Makefile`, and created `docs/runbooks/v1-5-sandbox-reset.md`.
-  - `make sandbox` shares a single source of truth (`SANDBOX_COMMANDS`) with `docs/runbooks/v1-5-sandbox-reset.md` and prints commands without executing.
+  - `make sandbox` shares a single source of truth (`SANDBOX_COMMANDS`) with `docs/V1_TESTBED_DESIGN.md` and prints commands without executing.
   - `ballast` idempotently targets 10–80% disk usage (default 50%) via `SandboxGuard.resolve`.
   - `reset` uses pure `plan_reset`, executes through injected ports (`ServiceControl` allowlisted to `shopapp.service`, `shopload.service`, `postgresql.service` with argument-list `sudo -n /usr/bin/systemctl`), unlinks symlinks without following, and restricts all deletions to `_clear_directory_targets`.
-  - Band numbers still to be measured/confirmed in the VM (currently proposals in `BaselineBand`):
-    - `cpu_pct`: proposed `20.0%`–`32.0%` (from Decision 0014 ~26% calibration; confirm in VM)
-    - `ram_pct`: proposed `5.0%`–`60.0%` (wide proposal; confirm in VM)
-    - `disk_pct`: proposed `40.0%`–`60.0%` (ballast target 50% +/- 10%; confirm in VM)
-  - Next step: V1-6b (after developer runs `docs/runbooks/v1-5-sandbox-reset.md` in the VM and records band readings).
+
+---
+
+### Phase V1-5b: Baseline Band from VM Measurement, Runbook Fix
+
+#### Plan
+- **Goal**: Update `BaselineBand` `ram_min` from `5.0` to `1.0` based on VM measurements (`4.00%` RAM, `27.83%`/`23.00%` CPU, `53.20%` disk), record `docs/decisions/0015-baseline-band.md`, fix `docs/runbooks/v1-5-sandbox-reset.md` section 4 so it never re-runs destructive sandbox creation commands (`fallocate`, `mkfs.ext4`, `fstab`, `mount`, `chown`), and record VM output in `PROGRESS.md` (Mac only).
+- **Files**:
+  - `testbed/tests/test_baseline.py`: Update RAM tests (`4.0%` in band, `0.5%` out of band).
+  - `testbed/tests/test_sandbox_commands.py`: Assert `docs/runbooks/v1-5-sandbox-reset.md` has no `fallocate`, `mkfs.ext4`, or `fstab` command blocks, one command per block, no trailing `#` comments.
+  - `testbed/scripts/baseline.py`: Set `ram_min = 1.0`, update comments to reflect VM confirmation/correction.
+  - `docs/decisions/0015-baseline-band.md`: Record VM measurements (`VM output, pasted by developer`), band decision, and note re-check in V1-7.
+  - `docs/runbooks/v1-5-sandbox-reset.md`: Replace section 4 with warning not to re-run creation commands, note that `make sandbox` only prints, and keep only `findmnt /sandbox` and `mkdir -p`.
+  - `PROGRESS.md`: Record V1-5 VM results (`VM output, pasted by developer`) and next step (`V1-6b`).
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac + VM)**:
+  - Updated `BaselineBand` `ram_min` from `5.0%` to `1.0%` (keeping `cpu_pct` `20.0%`–`32.0%` and `disk_pct` `40.0%`–`60.0%`), recorded in `docs/decisions/0015-baseline-band.md`.
+  - Fixed `docs/runbooks/v1-5-sandbox-reset.md` section 4 to warn against re-running `fallocate`, `mkfs.ext4`, `/etc/fstab`, `mount`, or `chown` on the existing V1-4b sandbox (running only `findmnt /sandbox` and `mkdir -p`), and noted that `make sandbox` only prints.
+  - **V1-5 VM Results** (`VM output, pasted by developer`):
+    - `reset --seed`: seeded `settings.yaml.good`.
+    - `make ballast` (target 50%): `df -h /sandbox` showed **54%** used (ext4 filesystem overhead).
+    - Two `make reset` runs with load running:
+      - Run 1: `cpu_pct` **27.83%**, `ram_pct` **4.00%**, `disk_pct` **53.20%**
+      - Run 2: `cpu_pct` **23.00%**, `ram_pct` **4.00%**, `disk_pct` **53.20%**
+    - Note: Two readings are few; baseline band will be re-checked during V1-7.
+  - Next step: **V1-6b** (Fault Scripts and Labels).
 
 ---
 
@@ -1075,36 +1096,6 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
     3. Export traffic: Export request frequency is governed by mix weight in `LoadProfile`, not strictly `export_per_min`.
   - Next step: Phase V1-5 Sandbox and Reset (`make sandbox`, ballast script, `make reset`, and path-refusal tests).
   - Verification gates pass: testbed 285 passed (0 warnings), lint clean, typecheck clean, arch clean (13 kept, 0 broken), backend 741 passed. Working tree clean.
-
----
-
-### Phase V1-5: Sandbox Scripts, Ballast and Reset
-
-#### Plan
-- **Goal**: Implement `make sandbox` command printer (single source of truth shared with the runbook), `ballast` disk-target tool, and `make reset` with pure planning, port/adapter separation, single-function sandboxed deletion, baseline band verification, and VM runbook (Mac only).
-- **Files**:
-  - `testbed/scripts/__init__.py`: Package marker (no import side effects, no `mendro` import).
-  - `testbed/scripts/ports.py`: `ServiceControl`, `MetricsReader`, `Clock`, `Sleeper` protocols and unit allowlist (`shopapp.service`, `shopload.service`, `postgresql.service`).
-  - `testbed/scripts/adapters.py`: `SystemdServiceControl` (argument-list `sudo -n /usr/bin/systemctl` only), `PsutilMetricsReader`, `SystemClock`, `SystemSleeper` (constructed only in `main()` after `SandboxGuard.require_mounted()`).
-  - `testbed/scripts/sandbox.py`: Single source of truth for the 2 GB ext4 loopback sandbox commands (`make sandbox` prints, never runs).
-  - `testbed/scripts/ballast.py`: Idempotent ballast file generator targeting 10–80% disk usage (default 50%) via `SandboxGuard.resolve`.
-  - `testbed/scripts/baseline.py`: Frozen `BaselineBand` (proposed defaults from Decision 0014 calibration, marked "proposal, confirm in VM") and `verify_baseline` with injected `MetricsReader` and `Sleeper`.
-  - `testbed/scripts/reset.py`: Pure `plan_reset(settings, listing)` returning frozen `ResetPlan`, `execute_reset` with single-function sandboxed deletion, `--seed`, `--dry-run`, and `main(argv)`.
-  - `Makefile`: Add `sandbox`, `ballast`, `reset` targets.
-  - `docs/runbooks/v1-5-sandbox-reset.md`: Developer VM runbook sharing exact sandbox commands from `sandbox.py`.
-  - `testbed/tests/test_sandbox_commands.py`, `testbed/tests/test_ballast.py`, `testbed/tests/test_baseline.py`, `testbed/tests/test_reset.py`, `testbed/tests/test_scripts_boundary.py`.
-- **Tests First**: Write failing tests for sandbox command printer, ballast calculation/idempotency/bounds, reset planning/symlinks/outside-sandbox refusal/hypothesis/execution order/AST single-deletion-function, baseline band/retries, CLI `--dry-run` and mount guard, and boundary imports.
-- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
-- **Outcome (Mac)**:
-  - Implemented `testbed/scripts/` (`__init__.py`, `ports.py`, `adapters.py`, `sandbox.py`, `ballast.py`, `baseline.py`, `reset.py`), added `sandbox`, `ballast`, `reset` targets to `Makefile`, and created `docs/runbooks/v1-5-sandbox-reset.md`.
-  - `make sandbox` shares a single source of truth (`SANDBOX_COMMANDS`) with `docs/runbooks/v1-5-sandbox-reset.md` and prints commands without executing.
-  - `ballast` idempotently targets 10–80% disk usage (default 50%) via `SandboxGuard.resolve`.
-  - `reset` uses pure `plan_reset`, executes through injected ports (`ServiceControl` allowlisted to `shopapp.service`, `shopload.service`, `postgresql.service` with argument-list `sudo -n /usr/bin/systemctl`), unlinks symlinks without following, and restricts all deletions to `_clear_directory_targets`.
-  - Band numbers still to be measured/confirmed in the VM (currently proposals in `BaselineBand`):
-    - `cpu_pct`: proposed `20.0%`–`32.0%` (from Decision 0014 ~26% calibration; confirm in VM)
-    - `ram_pct`: proposed `5.0%`–`60.0%` (wide proposal; confirm in VM)
-    - `disk_pct`: proposed `40.0%`–`60.0%` (ballast target 50% +/- 10%; confirm in VM)
-  - Next step: V1-6b (after developer runs `docs/runbooks/v1-5-sandbox-reset.md` in the VM and records band readings).
 
 ---
 

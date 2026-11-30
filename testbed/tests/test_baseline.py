@@ -83,12 +83,31 @@ def test_verify_baseline_in_band(tmp_path: Path) -> None:
     assert sleeper.sleeps == [1.0, 1.0]
 
 
+def test_verify_baseline_ram_4pct_is_in_band(tmp_path: Path) -> None:
+    """A 4.0% RAM reading (measured in VM) is within the updated 1..60 band."""
+    metrics = FakeMetricsReader([(25.0, 4.0, 50.0)])
+    sleeper = FakeSleeper()
+
+    result = verify_baseline(
+        metrics=metrics,
+        sleeper=sleeper,
+        disk_path=tmp_path,
+        band=BaselineBand(),
+        samples=2,
+        sample_window_s=1.0,
+    )
+
+    assert result.in_band is True
+    assert result.ram.in_band is True
+    assert result.ram.value == pytest.approx(4.0)
+
+
 @pytest.mark.parametrize(
     ("reading", "bad_metric"),
     [
         ((5.0, 20.0, 50.0), "cpu"),
         ((80.0, 20.0, 50.0), "cpu"),
-        ((25.0, 1.0, 50.0), "ram"),
+        ((25.0, 0.5, 50.0), "ram"),
         ((25.0, 95.0, 50.0), "ram"),
         ((25.0, 20.0, 10.0), "disk"),
         ((25.0, 20.0, 90.0), "disk"),
