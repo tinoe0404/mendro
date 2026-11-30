@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from types import TracebackType
 from typing import Self
 
@@ -68,10 +69,13 @@ def test_pg_db_module_imports_without_psycopg() -> None:
     assert hasattr(pg_db, "PostgresShopDatabase")
 
 
-def test_pg_db_construction_raises_without_psycopg() -> None:
+def test_pg_db_construction_raises_without_psycopg(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Constructing PostgresShopDatabase without psycopg raises ImportError."""
     from testbed.shopapp.pg_db import PostgresShopDatabase
 
+    monkeypatch.setitem(sys.modules, "psycopg", None)
     with pytest.raises(ImportError, match="psycopg"):
         PostgresShopDatabase(conninfo="dbname=test")
 
