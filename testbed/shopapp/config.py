@@ -23,6 +23,8 @@ class AppConfig(BaseModel, frozen=True):
     background_workers: int = 1
     report_interval_s: float = 60.0
     report_payload_kb: int = 1
+    cache_fill_kb_per_s: int = 0
+    export_rows: int = 100
 
 
 class ConfigStore:

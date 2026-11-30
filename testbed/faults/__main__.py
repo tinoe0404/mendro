@@ -40,7 +40,7 @@ def _build_adapters(settings: TestbedSettings, guard: SandboxGuard) -> FaultAdap
 
 def _fault_from_type(fault_type: FaultType, adapters: FaultAdapters) -> FaultAction:
     if fault_type == FaultType.DISK_TEMP_FILES:
-        return DiskTempFilesFault(admin=adapters.admin)
+        return DiskTempFilesFault(admin=adapters.admin, config=adapters.config)
     if fault_type == FaultType.DISK_LOGS:
         return DiskLogsFault(admin=adapters.admin)
     if fault_type == FaultType.MEMORY_LEAK:

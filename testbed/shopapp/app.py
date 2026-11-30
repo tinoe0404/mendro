@@ -23,7 +23,7 @@ from testbed.shopapp.db import (
 )
 from testbed.shopapp.faults import FaultFlags
 from testbed.shopapp.models import ProductIn, SaleItemIn
-from testbed.shopapp.reports import ReportCache
+from testbed.shopapp.reports import CacheFiller, ReportCache
 from testbed.shopapp.workers import Sleeper, TimeSleeper, WorkerPool
 
 _DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset(
@@ -61,6 +61,7 @@ def create_app(
     guard = sandbox_guard if sandbox_guard is not None else guard_from_settings()
     export_tmp_dir = tmp_dir if tmp_dir is not None else guard.root / "app" / "tmp"
     cache = report_cache if report_cache is not None else ReportCache()
+    cache_filler = CacheFiller(cache=cache, clock=clock)
     retry_sleeper = sleeper if sleeper is not None else TimeSleeper()
 
     # Set up access logger (FileHandler if logs_dir is injected, else NullHandler)
@@ -98,6 +99,10 @@ def create_app(
                 config_store.config.background_workers,
                 config_store.config.report_interval_s,
             )
+        cache_filler.step(
+            unbounded=flags.get("unbounded_cache"),
+            kb_per_s=config_store.config.cache_fill_kb_per_s,
+        )
 
     @app.middleware("http")
     async def request_lifecycle_middleware(
@@ -208,9 +213,14 @@ def create_app(
     @app.get("/export")
     def export_sales() -> Response:
         sales = _with_db_retry(db.list_sales)
+        target_rows = max(0, config_store.config.export_rows)
         rows = ["id,total_cents,created_at,item_count"]
-        for s in sales:
-            rows.append(f"{s.id},{s.total_cents},{s.created_at},{len(s.items)}")
+        for i in range(target_rows):
+            if sales:
+                s = sales[i % len(sales)]
+                rows.append(f"{s.id},{s.total_cents},{s.created_at},{len(s.items)}")
+            else:
+                rows.append("0,0,0,0")
         csv_data = "\n".join(rows) + "\n"
         filename = f"export_{uuid.uuid4().hex}.csv"
         target_path = export_tmp_dir / filename

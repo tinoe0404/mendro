@@ -7,6 +7,7 @@ import time
 from typing import Protocol
 
 MAX_WORKERS: int = 16
+TICK_WORK_ITERATIONS: int = 10_000
 
 
 class Sleeper(Protocol):
@@ -29,9 +30,9 @@ class Worker:
         self.worker_id = worker_id
 
     def tick(self) -> int:
-        """Perform a small fixed CPU workload."""
+        """Perform a fixed CPU workload of TICK_WORK_ITERATIONS iterations."""
         total = 0
-        for i in range(1000):
+        for i in range(TICK_WORK_ITERATIONS):
             total = (total + i * 31) ^ (i & 0xFF)
         return total
 

@@ -24,21 +24,33 @@ class FaultAction(Protocol):
 
 
 class DiskTempFilesFault:
-    """Fault 1: enable export_leak flag so /export leaves temp files behind."""
+    """Fault 1: raise export_rows (4x default) and enable export_leak flag."""
 
     fault_type = FaultType.DISK_TEMP_FILES
 
-    def __init__(self, admin: AdminPort) -> None:
+    def __init__(
+        self, admin: AdminPort, config: ConfigPort, export_rows: int = 400
+    ) -> None:
         self._admin = admin
-        self.params: dict[str, int | float] = {"export_leak": 1}
+        self._config = config
+        self._export_rows = export_rows
+        self.params: dict[str, int | float] = {
+            "export_leak": 1,
+            "export_rows": export_rows,
+        }
 
     def apply(self) -> None:
-        """Enable export_leak."""
+        """Backup config, set export_rows, and enable export_leak."""
+        self._config.save_backup()
+        data = self._config.read_yaml()
+        data["export_rows"] = self._export_rows
+        self._config.write_yaml_atomic(data)
         self._admin.set_flag("export_leak", True)
 
     def undo(self) -> None:
-        """Disable export_leak."""
+        """Disable export_leak and restore config from checksummed backup."""
         self._admin.set_flag("export_leak", False)
+        self._config.restore_from_backup()
 
 
 class DiskLogsFault:
@@ -60,26 +72,29 @@ class DiskLogsFault:
 
 
 class MemoryLeakFault:
-    """Fault 3: enable unbounded_cache and raise report_payload_kb."""
+    """Fault 3: enable unbounded_cache and set cache_fill_kb_per_s."""
 
     fault_type = FaultType.MEMORY_LEAK
 
     def __init__(
-        self, admin: AdminPort, config: ConfigPort, payload_kb: int = 256
+        self,
+        admin: AdminPort,
+        config: ConfigPort,
+        cache_fill_kb_per_s: int = 2048,
     ) -> None:
         self._admin = admin
         self._config = config
-        self._payload_kb = payload_kb
+        self._cache_fill_kb_per_s = cache_fill_kb_per_s
         self.params: dict[str, int | float] = {
             "unbounded_cache": 1,
-            "report_payload_kb": payload_kb,
+            "cache_fill_kb_per_s": cache_fill_kb_per_s,
         }
 
     def apply(self) -> None:
-        """Backup config, raise report_payload_kb, and enable unbounded_cache."""
+        """Backup config, set cache_fill_kb_per_s, and enable unbounded_cache."""
         self._config.save_backup()
         data = self._config.read_yaml()
-        data["report_payload_kb"] = self._payload_kb
+        data["cache_fill_kb_per_s"] = self._cache_fill_kb_per_s
         self._config.write_yaml_atomic(data)
         self._admin.set_flag("unbounded_cache", True)
 

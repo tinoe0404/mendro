@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-6b (Fault Scripts and `make fault-*`) completed on Mac. Branch: `phase-V1-testbed`.
-- **Next Step**: Run VM steps in `docs/runbooks/v1-6b-fault-scripts.md`, then proceed to V1-7 (`make signature-check`).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-6c (Fault Knobs from VM Measurements) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Proceed to **V1-7** (`make signature-check`).
 
 ## Build Order (Objectives)
 
@@ -1099,6 +1099,42 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
   - **V1-7 Finding (defects without accelerated rate knobs)**:
     - `disk_temp_files` (`export_leak`) and `disk_logs` (`verbose_logging`) are boolean admin flags only in `testbed/shopapp`; neither `shopapp` nor `testbed/load` exposes an accelerated rate/size knob for them (unlike `memory_leak` which has `report_payload_kb`, and `config_error` which has `background_workers`/`report_interval_s`). Recorded here without inventing knobs; will be measured against minimum signatures in **V1-7**.
   - Next step: **V1-7** (`make signature-check`), after running `docs/runbooks/v1-6b-fault-scripts.md` in the VM.
+
+---
+
+### Phase V1-6c: Fault Knobs from VM Measurements
+
+#### Plan
+- **Goal**: Add config-driven accelerated fault knobs (`cache_fill_kb_per_s`, `export_rows`, `TICK_WORK_ITERATIONS`) based on V1-6b VM measurements (`VM output, pasted by developer`), update `MemoryLeakFault` and `DiskTempFilesFault`, revise `config_error` minimum signature in design docs, and record `docs/decisions/0016-fault-knobs.md` (Mac only).
+- **Files**:
+  - `testbed/shopapp/config.py`: Add `cache_fill_kb_per_s: int = 0` and `export_rows: int = 100` (lenient, no range validation).
+  - `testbed/shopapp/reports.py`: Add `MAX_FILL_KB = 1_500_000` and `CacheFiller` (clock-driven, bounded by `MAX_FILL_KB` with `clamped` flag).
+  - `testbed/shopapp/workers.py`: Add `TICK_WORK_ITERATIONS = 10_000` (10x previous `1000`) and use it in `Worker.tick()`.
+  - `testbed/shopapp/app.py`: Wire `CacheFiller.step(...)` in `_maybe_reload_config()` and `export_rows` in `GET /export`.
+  - `testbed/faults/faults.py` & `testbed/faults/__main__.py`: Update `MemoryLeakFault` (`cache_fill_kb_per_s=2048`) and `DiskTempFilesFault` (`export_rows=400`, 4x default).
+  - `docs/V1_TESTBED_DESIGN.md`, `docs/VM_TRACK_DESIGN.md`, `docs/decisions/0016-fault-knobs.md`.
+  - `testbed/tests/test_fault_knobs.py`, `testbed/tests/test_fault_scripts.py`, `testbed/tests/test_workers.py`.
+- **Tests First**: Write failing tests for new config fields, `CacheFiller` clock-driven fill and `MAX_FILL_KB` ceiling, healthy cache/export behaviour, `export_rows` in `/export`, `TICK_WORK_ITERATIONS` usage, and updated `MemoryLeakFault`/`DiskTempFilesFault` apply/undo.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - **V1-6b VM Measurements** (`VM output, pasted by developer`):
+    - `disk_temp_files`: ~0.4 disk points/min with `export_leak` on (target 1.5).
+    - `disk_logs`: ~1.7 disk points/min, 106 MB in ~3 min (passes; faster than 0.5 target).
+    - `memory_leak`: app RSS grew ~5.5 MB in ~3 min (~30 KB/s; target ~2 MB/s).
+    - `service_down`: CPU fell from ~26% to ~2% busy (`db_ok: false`); passes (direction is down).
+    - `config_error`: `background_workers: 8`, `report_interval_s: 0` gave ~+5 points CPU (one core ceiling under the GIL).
+  - **Changes**:
+    - Added `cache_fill_kb_per_s` (default `0`) and `export_rows` (default `100`) to `AppConfig` (lenient, hot-reloaded).
+    - Added `CacheFiller` (capped at `MAX_FILL_KB = 1_500_000`) called from `_maybe_reload_config()`, and updated `MemoryLeakFault` to set `cache_fill_kb_per_s: 2048` (proposal, ~2 MB/s) instead of `report_payload_kb`.
+    - Updated `/export` to write `export_rows` data rows, and updated `DiskTempFilesFault` to set `export_rows: 400` (proposal: `0.4 * 4 = 1.6` disk points/min vs 1.5 target, to be confirmed in V1-7).
+    - Added `TICK_WORK_ITERATIONS = 10_000` (10x previous `1000`) to `Worker.tick()`, revised `config_error` minimum signature to `CPU up at least 15 points (single-core ceiling under the GIL; measured +5 with the current tick)` in `docs/V1_TESTBED_DESIGN.md` and `docs/VM_TRACK_DESIGN.md`, and recorded `docs/decisions/0016-fault-knobs.md`.
+  - **What V1-7 (`make signature-check`) must measure for each fault**:
+    - `disk_temp_files`: disk growth >= 0.5 points/min for 5 min (confirm `export_rows=400` reaches ~1.5 points/min and stays < 2.0 points/min) and disk reaches 90%.
+    - `disk_logs`: disk growth >= 0.2 points/min for 5 min (confirm ~1.7 points/min).
+    - `memory_leak`: system RAM up >= 15 points and leak capped by `MemoryMax` (confirm `cache_fill_kb_per_s=2048` achieves ~2 MB/s).
+    - `service_down`: CPU level change >= 10 points for >= 60 s (confirm ~26% -> ~2% drop).
+    - `config_error`: CPU up >= 15 points (confirm `TICK_WORK_ITERATIONS=10_000` reaches single-core ceiling).
+  - Next step: **V1-7** (`make signature-check`).
 
 ---
 

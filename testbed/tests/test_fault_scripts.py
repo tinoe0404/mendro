@@ -171,11 +171,19 @@ def _setup_env(
 # --- Individual fault unit tests ---
 
 
-def test_disk_temp_files_fault_apply_and_undo_idempotent() -> None:
+def test_disk_temp_files_fault_apply_and_undo_idempotent(tmp_path: Path) -> None:
+    settings, guard, _, _ = _setup_env(tmp_path)
+    original_bytes = settings.config_file.read_bytes()
     admin = FakeAdminPort()
-    fault = DiskTempFilesFault(admin=admin)
+    config = SandboxConfigPort(settings=settings, guard=guard)
+    fault = DiskTempFilesFault(admin=admin, config=config, export_rows=400)
     assert fault.fault_type == FaultType.DISK_TEMP_FILES
+    assert fault.params == {"export_leak": 1, "export_rows": 400}
+
     fault.apply()
+    assert admin.calls == [("export_leak", True)]
+    assert config.read_yaml()["export_rows"] == 400
+
     fault.undo()
     fault.undo()
     assert admin.calls == [
@@ -183,6 +191,7 @@ def test_disk_temp_files_fault_apply_and_undo_idempotent() -> None:
         ("export_leak", False),
         ("export_leak", False),
     ]
+    assert settings.config_file.read_bytes() == original_bytes
 
 
 def test_disk_logs_fault_apply_and_undo_idempotent() -> None:
@@ -206,11 +215,14 @@ def test_memory_leak_fault_restores_exact_bytes_and_is_idempotent(
     original_bytes = settings.config_file.read_bytes()
     admin = FakeAdminPort()
     config = SandboxConfigPort(settings=settings, guard=guard)
-    fault = MemoryLeakFault(admin=admin, config=config, payload_kb=256)
+    fault = MemoryLeakFault(admin=admin, config=config, cache_fill_kb_per_s=2048)
+    assert fault.params == {"unbounded_cache": 1, "cache_fill_kb_per_s": 2048}
 
     fault.apply()
     assert admin.calls == [("unbounded_cache", True)]
-    assert config.read_yaml()["report_payload_kb"] == 256
+    updated = config.read_yaml()
+    assert updated["cache_fill_kb_per_s"] == 2048
+    assert updated["report_payload_kb"] == 1
 
     fault.undo()
     fault.undo()
@@ -286,7 +298,7 @@ def test_sandbox_config_port_refuses_path_outside_sandbox(tmp_path: Path) -> Non
 def test_start_and_stop_fault_lifecycle(tmp_path: Path) -> None:
     settings, guard, store, clock = _setup_env(tmp_path)
     admin = FakeAdminPort()
-    fault = DiskTempFilesFault(admin=admin)
+    fault = DiskLogsFault(admin=admin)
 
     label = start_fault(
         fault=fault,
@@ -300,8 +312,8 @@ def test_start_and_stop_fault_lifecycle(tmp_path: Path) -> None:
     )
     assert label.end_ts is None
     assert label.mode == FaultMode.ACCELERATED
-    assert label.fault_type == FaultType.DISK_TEMP_FILES
-    assert label.run_id.startswith("disk_temp_files-")
+    assert label.fault_type == FaultType.DISK_LOGS
+    assert label.run_id.startswith("disk_logs-")
 
     completed = stop_active_fault(
         store=store,
@@ -316,7 +328,7 @@ def test_stop_with_no_active_fault_raises(tmp_path: Path) -> None:
     with pytest.raises(NoActiveFaultError, match="no active fault"):
         stop_active_fault(
             store=store,
-            fault_factory=lambda _ft: DiskTempFilesFault(FakeAdminPort()),
+            fault_factory=lambda _ft: DiskLogsFault(FakeAdminPort()),
         )
 
 
@@ -325,7 +337,7 @@ def test_second_start_while_active_refused_and_changes_nothing(
 ) -> None:
     settings, guard, store, clock = _setup_env(tmp_path)
     admin = FakeAdminPort()
-    fault = DiskTempFilesFault(admin=admin)
+    fault = DiskLogsFault(admin=admin)
 
     start_fault(
         fault=fault,
@@ -341,7 +353,7 @@ def test_second_start_while_active_refused_and_changes_nothing(
 
     with pytest.raises(ActiveFaultError):
         start_fault(
-            fault=DiskLogsFault(admin=admin),
+            fault=DiskTempFilesFault(admin=admin, config=FakeConfigPort()),
             settings=settings,
             guard=guard,
             store=store,
@@ -356,7 +368,7 @@ def test_second_start_while_active_refused_and_changes_nothing(
 def test_apply_failure_triggers_undo_and_completes_label(tmp_path: Path) -> None:
     settings, guard, store, clock = _setup_env(tmp_path)
 
-    class FailingApplyFault(DiskTempFilesFault):
+    class FailingApplyFault(DiskLogsFault):
         def apply(self) -> None:
             raise RuntimeError("boom on apply")
 
@@ -375,7 +387,7 @@ def test_apply_failure_triggers_undo_and_completes_label(tmp_path: Path) -> None
             band=BaselineBand(),
         )
 
-    assert ("export_leak", False) in admin.calls
+    assert ("verbose_logging", False) in admin.calls
     runs = store.list_runs()
     assert len(runs) == 1
     assert store.load(runs[0]).end_ts is not None
@@ -384,7 +396,7 @@ def test_apply_failure_triggers_undo_and_completes_label(tmp_path: Path) -> None
 def test_baseline_out_of_band_refuses_before_writing_label(tmp_path: Path) -> None:
     settings, guard, store, clock = _setup_env(tmp_path)
     admin = FakeAdminPort()
-    fault = DiskTempFilesFault(admin=admin)
+    fault = DiskLogsFault(admin=admin)
 
     with pytest.raises(BaselineNotCleanError):
         start_fault(

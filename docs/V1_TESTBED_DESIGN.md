@@ -109,7 +109,7 @@ Seeded, steady, realistic mix of reads, writes and occasional exports, with a sl
 | `disk_logs` | Admin switch turns on verbose logging into `/sandbox/app/logs` | `rotate_logs` | about 0.5 points per minute | growth at least 0.2 points per minute for 5 minutes |
 | `memory_leak` | Load generator calls `/report/{key}` with unique keys. Unbounded cache | `restart_application` | about +20 RAM points in 15 minutes | system RAM up at least 15 points, leak capped by `MemoryMax` |
 | `service_down` | `systemctl stop postgresql.service`. App retries in a loop with a short delay and a log line per failure | `restart_service` | n/a | CPU level changes by at least 10 points for at least 60 s (either direction) |
-| `config_error` | Copy `settings.yaml` to `.bak` with its SHA-256, then edit one value so background workers spin | `rollback_config` | n/a | CPU up at least 30 points |
+| `config_error` | Copy `settings.yaml` to `.bak` with its SHA-256, then edit one value so background workers spin | `rollback_config` | n/a | CPU up at least 15 points (single-core ceiling under the GIL; measured +5 with the current tick) |
 
 These are proposals. A fault that fails its minimum signature is fixed in V1, never excused in V2. Faults must also leave the evidence a later matcher needs (folder growth, process memory slope, service state).
 
