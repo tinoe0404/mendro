@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test testbed-test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke
+.PHONY: help setup lint typecheck arch test testbed-test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset
 
 help:
 	@echo "Available targets:"
@@ -45,6 +45,15 @@ test:
 
 testbed-test:
 	PYTHONPATH=. $(PYTEST) -v testbed/tests/
+
+sandbox:
+	PYTHONPATH=. $(PYTHON) -m testbed.scripts.sandbox
+
+ballast:
+	PYTHONPATH=. $(PYTHON) -m testbed.scripts.ballast
+
+reset:
+	PYTHONPATH=. $(PYTHON) -m testbed.scripts.reset
 
 test-live:
 	cd backend && ../$(PYTEST) -m live -v tests/
