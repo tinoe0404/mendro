@@ -176,13 +176,13 @@ def test_disk_temp_files_fault_apply_and_undo_idempotent(tmp_path: Path) -> None
     original_bytes = settings.config_file.read_bytes()
     admin = FakeAdminPort()
     config = SandboxConfigPort(settings=settings, guard=guard)
-    fault = DiskTempFilesFault(admin=admin, config=config, export_rows=400)
+    fault = DiskTempFilesFault(admin=admin, config=config)
     assert fault.fault_type == FaultType.DISK_TEMP_FILES
-    assert fault.params == {"export_leak": 1, "export_rows": 400}
+    assert fault.params == {"export_leak": 1, "export_rows": 200}
 
     fault.apply()
     assert admin.calls == [("export_leak", True)]
-    assert config.read_yaml()["export_rows"] == 400
+    assert config.read_yaml()["export_rows"] == 200
 
     fault.undo()
     fault.undo()

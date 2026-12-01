@@ -16,7 +16,7 @@ with warnings.catch_warnings():
     from starlette.testclient import TestClient
 
 from testbed.sandbox import SandboxGuard
-from testbed.shopapp.app import create_app
+from testbed.shopapp.app import EXPORT_ROW_PAD_BYTES, create_app
 from testbed.shopapp.config import AppConfig, ConfigStore
 from testbed.shopapp.faults import FaultFlags
 from testbed.shopapp.memory_db import InMemoryShopDatabase
@@ -72,6 +72,25 @@ def test_cache_filler_adds_entries_and_respects_ceiling() -> None:
     assert filler.clamped is True
 
 
+def test_cache_filler_stores_distinct_1kb_payloads() -> None:
+    """Each filled entry gets its own distinct 1 KB payload object."""
+    cache = ReportCache(max_entries=10)
+    clock = FakeClock(start=100.0)
+    filler = CacheFiller(cache=cache, clock=clock)
+
+    assert filler.step(unbounded=True, kb_per_s=4) == 0
+    clock.advance(1.0)
+    added = filler.step(unbounded=True, kb_per_s=4)
+    assert added == 4
+
+    payloads = [cache.get(f"__fill_{i}") for i in range(1, 5)]
+    assert all(p is not None for p in payloads)
+    ids = {id(p) for p in payloads}
+    assert len(ids) == 4
+    total_bytes = sum(len(p) for p in payloads if p is not None)
+    assert total_bytes == 4 * 1024
+
+
 def test_hot_reload_drives_cache_filler_and_export_rows(tmp_path: Path) -> None:
     """Hot-reload path updates export_rows and triggers CacheFiller when enabled."""
     root = tmp_path / "sandbox"
@@ -101,11 +120,14 @@ def test_hot_reload_drives_cache_filler_and_export_rows(tmp_path: Path) -> None:
     )
     client = TestClient(app)
 
-    # Healthy export writes 12 data rows (+1 header = 13 lines) and deletes file
+    # Healthy export writes 12 data rows (+1 header = 13 lines), each padded to EXPORT_ROW_PAD_BYTES
+    assert EXPORT_ROW_PAD_BYTES == 1024
     resp = client.get("/export")
     assert resp.status_code == 200
     lines = resp.text.strip().splitlines()
     assert len(lines) == 13
+    assert all(len(row.encode("utf-8")) == EXPORT_ROW_PAD_BYTES for row in lines[1:])
+    assert len(resp.content) >= 12 * EXPORT_ROW_PAD_BYTES
     assert list(tmp_dir.glob("*.csv")) == []
 
     # Enable unbounded_cache, advance clock by 2s across two requests

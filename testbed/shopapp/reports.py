@@ -19,14 +19,14 @@ class ReportCache:
 
     def __init__(self, max_entries: int = DEFAULT_CACHE_BOUND) -> None:
         self._max_entries = max_entries
-        self._cache: OrderedDict[str, str] = OrderedDict()
+        self._cache: OrderedDict[str, str | bytes] = OrderedDict()
         self._lock = threading.Lock()
 
     @property
     def max_entries(self) -> int:
         return self._max_entries
 
-    def get(self, key: str) -> str | None:
+    def get(self, key: str) -> str | bytes | None:
         """Get cached payload for key and update LRU recency, or return None."""
         with self._lock:
             if key in self._cache:
@@ -34,7 +34,7 @@ class ReportCache:
                 return self._cache[key]
             return None
 
-    def put(self, key: str, payload: str, unbounded: bool = False) -> None:
+    def put(self, key: str, payload: str | bytes, unbounded: bool = False) -> None:
         """Store payload for key.
 
         When unbounded is False, evicts oldest entry if count exceeds max_entries.
@@ -101,9 +101,9 @@ class CacheFiller:
             self.clamped = True
             desired_kb = remaining_kb
 
-        payload = "X" * 1024
         for _ in range(desired_kb):
             self._seq += 1
+            payload = f"{self._seq:012d}".encode("ascii").ljust(1024, b"X")
             self._cache.put(f"__fill_{self._seq}", payload, unbounded=True)
         self._total_filled_kb += desired_kb
         return desired_kb

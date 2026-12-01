@@ -24,6 +24,8 @@ from testbed.shopapp.db import (
 from testbed.shopapp.faults import FaultFlags
 from testbed.shopapp.models import ProductIn, SaleItemIn
 from testbed.shopapp.reports import CacheFiller, ReportCache
+
+EXPORT_ROW_PAD_BYTES = 1024
 from testbed.shopapp.workers import Sleeper, TimeSleeper, WorkerPool
 
 _DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset(
@@ -218,9 +220,16 @@ def create_app(
         for i in range(target_rows):
             if sales:
                 s = sales[i % len(sales)]
-                rows.append(f"{s.id},{s.total_cents},{s.created_at},{len(s.items)}")
+                base_row = f"{s.id},{s.total_cents},{s.created_at},{len(s.items)}"
             else:
-                rows.append("0,0,0,0")
+                base_row = "0,0,0,0"
+            if len(base_row) < EXPORT_ROW_PAD_BYTES:
+                padded_row = (
+                    f"{base_row},{'X' * (EXPORT_ROW_PAD_BYTES - len(base_row) - 1)}"
+                )
+            else:
+                padded_row = base_row
+            rows.append(padded_row)
         csv_data = "\n".join(rows) + "\n"
         filename = f"export_{uuid.uuid4().hex}.csv"
         target_path = export_tmp_dir / filename

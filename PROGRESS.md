@@ -6,7 +6,7 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-6c (Fault Knobs from VM Measurements) completed on Mac. Branch: `phase-V1-testbed`.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-6d (Make the Fault Knobs Work) completed on Mac. Branch: `phase-V1-testbed`.
 - **Next Step**: Proceed to **V1-7** (`make signature-check`).
 
 ## Build Order (Objectives)
@@ -1134,6 +1134,38 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
     - `memory_leak`: system RAM up >= 15 points and leak capped by `MemoryMax` (confirm `cache_fill_kb_per_s=2048` achieves ~2 MB/s).
     - `service_down`: CPU level change >= 10 points for >= 60 s (confirm ~26% -> ~2% drop).
     - `config_error`: CPU up >= 15 points (confirm `TICK_WORK_ITERATIONS=10_000` reaches single-core ceiling).
+  - Next step: **V1-7** (`make signature-check`).
+
+---
+
+### Phase V1-6d: Make the Fault Knobs Work
+
+#### Plan
+- **Goal**: Fix the three fault-knob gaps observed in the VM (`VM output, pasted by developer`): distinct 1 KB payloads in `CacheFiller`, `EXPORT_ROW_PAD_BYTES` (1024) row padding in `/export` with `export_rows=200` proposal, and live `WorkerPool.apply_config` (live interval read + dynamic worker thread scale-up/scale-down) (Mac only).
+- **Files**:
+  - `testbed/shopapp/reports.py`: Store distinct 1 KB `bytes` payload per entry in `CacheFiller`; allow `str | bytes` in `ReportCache`.
+  - `testbed/shopapp/app.py`: Add `EXPORT_ROW_PAD_BYTES = 1024` and pad `/export` data rows to fixed width.
+  - `testbed/faults/faults.py`: Update `DiskTempFilesFault` default `export_rows=200`.
+  - `testbed/shopapp/workers.py`: Make `Worker.run_loop` read current interval via callable/float and make `WorkerPool.apply_config` dynamically start/stop worker threads with per-worker stop events and injectable `thread_factory`.
+  - `docs/decisions/0016-fault-knobs.md` & `PROGRESS.md`: Record VM findings, V1-6d fixes, `export_rows=200` proposal arithmetic, and V1-7 measurement targets.
+  - `testbed/tests/test_fault_knobs.py`, `testbed/tests/test_workers.py`, `testbed/tests/test_fault_scripts.py`: Tests first.
+- **Tests First**: Write failing tests for distinct `CacheFiller` payload objects/total size, padded `/export` row size, `DiskTempFilesFault(export_rows=200)`, and live `WorkerPool` scaling/interval updates via `FakeSleeper` and fake `thread_factory`.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - **V1-6d VM Findings** (`VM output, pasted by developer`):
+    - `memory`: `cache_fill_kb_per_s: 2048` reached the app (`config_version: 2`), but RSS grew only ~270 KB/s because `CacheFiller` reused one shared `"X" * 1024` string.
+    - `temp files`: `export_rows: 400` gave ~0.3 disk points/min because rows were ~25 bytes each.
+    - `config error`: `workers: 8`, `interval: 0` raised CPU by nothing because `WorkerPool.start()` created threads once with startup count/interval and `apply_config()` only updated fields.
+  - **Changes**:
+    - `CacheFiller` (`testbed/shopapp/reports.py`): allocates a distinct 1 KB `bytes` object per entry, keeping `MAX_FILL_KB = 1_500_000` and `clamped`.
+    - `/export` (`testbed/shopapp/app.py`, `testbed/faults/faults.py`): pads each data row to `EXPORT_ROW_PAD_BYTES = 1024` (~1 KB/row) and sets `DiskTempFilesFault` starting proposal to `export_rows: 200` (target ~1.5 disk points/min of 2 GB ≈ 30–50 MB/min; actual export call rate to be measured in V1-7).
+    - `WorkerPool` (`testbed/shopapp/workers.py`): workers read the current interval on every loop iteration, and `apply_config()` dynamically starts extra threads or signals surplus ones to exit via per-worker stop events (clamped at `MAX_WORKERS = 16`). `TICK_WORK_ITERATIONS` kept unchanged at `10_000`.
+  - **What V1-7 (`make signature-check`) must measure** (all numbers remain proposals):
+    - `disk_temp_files`: actual `/export` call rate and disk growth (target ~1.5 points/min, min >= 0.5 points/min for 5 min, reach 90%).
+    - `disk_logs`: confirm >= 0.2 points/min for 5 min.
+    - `memory_leak`: confirm RSS growth ~2 MB/s with distinct 1 KB payloads, system RAM up >= 15 points, capped by `MemoryMax`.
+    - `service_down`: confirm CPU drop >= 10 points for >= 60 s.
+    - `config_error`: confirm live `WorkerPool` spin reaches >= +15 points CPU.
   - Next step: **V1-7** (`make signature-check`).
 
 ---
