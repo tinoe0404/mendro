@@ -18,7 +18,7 @@ class PostgresShopDatabase:
     def __init__(self, conninfo: str, psycopg_module: Any = None) -> None:
         if psycopg_module is None:
             try:
-                import psycopg  # type: ignore[import-not-found]
+                import psycopg
             except ImportError as exc:
                 raise ImportError(
                     "psycopg is required for PostgresShopDatabase. "
