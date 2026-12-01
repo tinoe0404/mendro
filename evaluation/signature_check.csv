@@ -1,0 +1,7 @@
+# VM output, pasted by developer
+fault_type,status,measured,threshold,pre_window_s,fault_window_s,reason
+disk_temp_files,PASS,"growth=1.63/min, max_disk=62.3%",>=0.5/min for 300s OR disk>=90%,590,330,ok
+disk_logs,PASS,"growth=2.06/min, max_disk=64.7%",>=0.2/min for 300s,110,330,ok
+memory_leak,PASS,ram_delta=+10.75pts (max=14.8%),ram_delta>=10.0pts,110,530,ok
+service_down,PASS,"|cpu_delta|_max=23.4pts, dur=90s",|cpu_delta|>=10pts for 60s,110,90,ok
+config_error,PASS,"cpu_delta=+3.3pts, cs_ratio=23.7x",cpu>=10pts OR cs_down>=5x,110,40,ok

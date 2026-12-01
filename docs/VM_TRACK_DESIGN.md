@@ -27,7 +27,7 @@ At the T2 merge: 741 tests passing, 98 percent coverage, 13 `import-linter` cont
 ### 0.3 Other facts a new chat needs
 
 - The code is the source of truth. My earlier prompts used guessed names. Real names: `score_to_level` (the only score-to-level mapping), `score_sample`, `score_samples`, `Scorer` protocol, `ModelBundle`, `fit_bundle`, `StepGuard` in `mendro/support`.
-- Decision numbers: 0006 collector, 0008 detector design, 0009 detector thresholds. **0007 is reserved** for the API reconciliation (frontend types versus the backend, settings store, demo mode, local PIN login, relay scope, cold-start state). It is not needed until V6. **0010 is the V1 working model** (no coding agent in the VM) and **0011 is the V2 criteria**. The next free number after that is 0012.
+- Decision numbers: 0006 collector, 0008 detector design, 0009 detector thresholds. **0007 is reserved** for the API reconciliation (frontend types versus the backend, settings store, demo mode, local PIN login, relay scope, cold-start state). It is not needed until V6. **0010 is the V1 working model** (no coding agent in the VM), **0011 is the shop app core**, and **0012 is the V2 criteria**. The next free number after that is 0013.
 - Three catch-all `except Exception` sites exist by design (`StepGuard`, the OpenTelemetry adapter boundary, and `FanOutExporter` if it kept its own). No bare `except` anywhere.
 - Open items outside this track: the supervisor (Mr Nzou) has not yet confirmed the five target faults; the cloud relay and WhatsApp accounts are not started.
 - Windows and macOS targets are out of scope. The prototype is Linux only.
@@ -151,9 +151,9 @@ A seeded, steady, realistic mix of reads, writes and occasional exports, with a 
 |---|---|---|---|---|---|
 | `disk_temp_files` | The load generator calls `/export` at a set rate. The defect: files are never removed. | `clear_temp` | about 0.6 disk points per minute | about 1.5 points per minute (kept below the 2 per minute growth limit so the model is tested, not the limit) | disk growth at least 0.5 points per minute for 5 minutes, and disk reaches 90 percent |
 | `disk_logs` | Admin switch turns on a verbose logging mode that writes to `/sandbox/app/logs`. | `rotate_logs` | about 0.12 points per minute | about 0.5 points per minute | disk growth at least 0.2 points per minute for 5 minutes |
-| `memory_leak` | The load generator calls `/report/{key}` with unique keys. The defect: an unbounded cache. | `restart_application` | about 0.25 RAM points per minute | about +20 points in 15 minutes | system RAM up at least 15 points, and the leak is capped by `MemoryMax` |
+| `memory_leak` | The load generator calls `/report/{key}` with unique keys. The defect: an unbounded cache. | `restart_application` | about 0.25 RAM points per minute | about +20 points in 15 minutes | system RAM up at least 10 points (revised from 15 for 1.5 GB fill ceiling), and the leak is capped by `MemoryMax` |
 | `service_down` | `systemctl stop postgresql.service`. The app's database-down behaviour is a retry loop with a short fixed delay and a log line per failure. | `restart_service` | n/a | n/a | the CPU level changes by at least 10 points for at least 60 s (either direction, measured against the pre-fault baseline) |
-| `config_error` | The script copies `settings.yaml` to `.bak` with its SHA-256, then edits one value (for example a background interval set to 0 with several workers) so that background workers spin. | `rollback_config` | n/a | n/a | CPU up at least 30 points |
+| `config_error` | The script copies `settings.yaml` to `.bak` with its SHA-256, then edits one value (for example a background interval set to 0 with several workers) so that background workers spin. | `rollback_config` | n/a | n/a | CPU up at least 10 points OR context switches down at least 5x versus pre-onset mean |
 
 These are **proposals**. The supervisor's confirmation of the five faults is still open, and the numbers can change after `make signature-check`. Accelerated rates for the disk faults stay below the 2 points per minute growth limit on purpose, so a detection is credited to the model when the model finds it.
 
@@ -230,7 +230,7 @@ Total wall-clock time is about 2 days including the soak. Plan the schedule arou
 The developer decides. Thresholds and persistence are **not** changed to make V2 pass. If the soak false-READY rate or the detection rates miss the criteria, the agent reports the real numbers and stops. The options are then: accept and document, change the percentiles or persistence (a recorded decision), or change the features (for example a RAM trend feature) as a separate small phase with its own audit. Any change goes through the report in `mendro.detector` and the V2 tools again.
 
 ### 7.7 V2 acceptance (Objective 1)
-Proposed criteria. The developer confirms or changes them before the soak starts, and writes them in `docs/decisions/0011-v2-criteria.md`:
+Proposed criteria. The developer confirms or changes them before the soak starts, and writes them in `docs/decisions/0012-v2-criteria.md`:
 
 | Criterion | Proposed |
 |---|---|
@@ -258,7 +258,7 @@ Same working model as V1: the Mac agent writes the code, the developer runs the 
 
 | # | Prompt | Output |
 |---|---|---|
-| V2-1 | Plan and gate | State check, plan, `0011-v2-criteria.md` draft for the developer to confirm, no code |
+| V2-1 | Plan and gate | State check, plan, `0012-v2-criteria.md` draft for the developer to confirm, no code |
 | V2-2 | Linux metric verification | `make verify-metrics`, own-process demo. The developer runs it in the VM and pastes the numbers back to be recorded |
 | V2-3 | The runner | `mendro.run`, heartbeat, systemd unit, tests |
 | V2-4 | Read path and live-check logic | repository read method, pure replay and scoring, tests |

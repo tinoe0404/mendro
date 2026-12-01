@@ -4,8 +4,10 @@
 - **T0 Foundation**: **DONE** — tagged `T0-done`.
 - **Track F (Dashboard)**: **DONE** — delivered early as Track F, tagged `frontend-v1`. 15 tasks, 591 tests, all passing.
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
-- **Current Phase**: **T2 Detector** (Objective 1: Collect and detect) — Prompt D10 completed (Parts A to E green; Decision 0009 drafted). Branch: `phase-T2-detector`.
-- **Next Step**: Developer sign-off of Phase T2 and Decision 0009.
+- **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
+- **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-8 (Close-out) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Developer runs `docs/runbooks/v1-8-manual-fixes.md`, `make testbed-test`, and `make check` in the VM, takes snapshot `testbed-ready`, signs off, merges `--no-ff` to `main`, and tags `V1-done`.
 
 ## Build Order (Objectives)
 
@@ -13,13 +15,1254 @@
 |---|---|---|---|
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
-| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 DONE, T2 in progress) |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 DONE, T2 DONE, V0 DONE, V1 in progress) |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** Objective 3 must start by 11 January 2027.
+
+---
+
+## Phase V1: Testbed (Objective 1 VM Validation)
+
+### Prompt V1-1: Plan and Gate
+
+#### 1. Phase V1 Plan (V1-1 through V1-8)
+
+Following `docs/V1_TESTBED_DESIGN.md` §5 (with precedence rules: `V1_TESTBED_DESIGN.md` governs process/prompts, `VM_TRACK_DESIGN.md` governs fault definitions):
+
+##### Phase V1-1: Plan and Gate (Current Phase)
+- **Goal**: Establish the comprehensive V1 plan, audit dependencies and VM installs, correct Decision 0010 wording, document Linux-only risks and open items, and define developer VM verification commands.
+- **Files created/updated**:
+  - `docs/decisions/0010-v1-working-model.md` (corrected network soak wording and snapshot isolation reasoning)
+  - `PROGRESS.md` (V1 implementation plan, Linux-only risks, dependency list, open items, VM steps)
+- **Tests written first**: None (documentation and planning phase only; no code).
+- **Make targets added**: None.
+- **Mac steps (Mac agent)**: Write documentation, verify strict repo contracts with `make check`, commit to branch `phase-V1-testbed`.
+- **VM steps (developer runs, pastes output back)**:
+  - Pull branch `phase-V1-testbed` in VM.
+  - Verify environment: `python3 --version`, `systemctl is-active postgresql`, `df -h /`.
+  - Optionally rename VM hostname from `mendrovn` to `mendro-vm` and take snapshot.
+- **Done-when check**:
+  - `PROGRESS.md` contains the full V1 plan, dependency list, and open items.
+  - `docs/decisions/0010-v1-working-model.md` has the two wording corrections only.
+  - `make check` passes cleanly on the Mac.
+  - Plan and install list approved by developer before starting V1-2.
+
+##### Phase V1-2: Skeleton and App Core
+- **Goal**: Implement the testbed foundation package, unified settings object, database layer behind an abstract protocol with in-memory test double, shop CRUD endpoints, health check, and hot config reload.
+- **Files created**:
+  - `testbed/requirements.txt` (pinned dependencies: `fastapi`, `uvicorn`, `psycopg[binary]`, `pydantic`, `pyyaml`, `httpx`, `pytest`, `psutil`)
+  - `testbed/__init__.py`
+  - `testbed/settings.py` (frozen settings model: sandbox root, app paths, DB connection string, ports, reload interval)
+  - `testbed/shopapp/__init__.py`
+  - `testbed/shopapp/db.py` (`ShopDatabase` protocol, `PostgresShopDatabase` adapter, `InMemoryShopDatabase` fake)
+  - `testbed/shopapp/models.py` (Pydantic models: `Product`, `Sale`, `SaleItem`, `HealthStatus`)
+  - `testbed/shopapp/app.py` (FastAPI app factory, product/sale CRUD routes, `GET /health`, settings reload loop)
+  - `testbed/tests/__init__.py`
+  - `testbed/tests/test_settings.py`
+  - `testbed/tests/test_shopapp_db.py`
+  - `testbed/tests/test_shopapp_api.py`
+  - `testbed/tests/test_config_reload.py`
+- **Tests written first**:
+  - `testbed/tests/test_settings.py`: tests sandbox root validation, path resolution strictly under sandbox root, rejection of paths outside root.
+  - `testbed/tests/test_shopapp_db.py`: tests CRUD contract against `InMemoryShopDatabase` fake.
+  - `testbed/tests/test_shopapp_api.py`: tests FastAPI endpoints (`GET /health`, product CRUD, sale creation) using httpx `AsyncClient` / `TestClient` with fake DB.
+  - `testbed/tests/test_config_reload.py`: tests periodic reloading of `settings.yaml` without process restart.
+- **Make targets added**:
+  - `make testbed-test`: runs `pytest testbed/tests` (safe to run on Mac and VM).
+- **Mac steps (Mac agent)**:
+  - Write all code, settings, protocol, fake adapter, and unit tests.
+  - Run `make testbed-test` and `make check` on Mac.
+- **VM steps (developer runs, pastes output back)**:
+  - Take snapshot in UTM.
+  - `git pull` on `phase-V1-testbed`.
+  - Create testbed virtual environment: `python3 -m venv ~/testbed-venv`.
+  - Install dependencies: `~/testbed-venv/bin/pip install -r testbed/requirements.txt` (after developer approves pinned list).
+  - Run `make testbed-test` in the VM.
+  - Paste test results back.
+- **Done-when check**:
+  - `make testbed-test` passes on Mac and in VM.
+  - FastAPI app starts and `GET /health` returns status code 200 with fake DB in tests.
+
+##### Phase V1-3: The Defects
+- **Goal**: Implement the five required defect behaviors in the shop app code, inert by default and activated via configuration or local admin endpoints.
+- **Files created**:
+  - `testbed/shopapp/defects.py` (inert defect implementations):
+    - `disk_temp_files`: `GET /export` writes CSV exports into `/sandbox/app/tmp` without unlinking.
+    - `disk_logs`: verbose logging mode writing rapid debug logs into `/sandbox/app/logs`.
+    - `memory_leak`: `GET /report/{key}` stores cumulative payload in an unbounded in-memory dictionary.
+    - `service_down`: tight retry loop with short delay and per-attempt failure logging when DB is disconnected.
+    - `config_error`: background worker pool spinning when config interval is set to 0.
+  - `testbed/shopapp/admin.py` (local-only admin endpoints to toggle defect flags and report state).
+  - `testbed/tests/test_defects.py` (unit tests verifying each defect's activation, rate, and default inertness).
+- **Tests written first**:
+  - `testbed/tests/test_defects.py`:
+    - Test `GET /export` writes CSV to configured temp dir and leaves files intact.
+    - Test unbounded cache endpoint increases cache size monotonically on unique keys.
+    - Test verbose logging flag routes debug messages to log file.
+    - Test DB retry loop handles transient connection loss and logs retries without unhandled crash.
+    - Test background worker loop spins when interval is 0 and sleeps when interval > 0.
+    - Test all defects remain dormant under standard default configuration.
+- **Make targets added**: None (covered by `make testbed-test`).
+- **Mac steps (Mac agent)**:
+  - Implement defects and admin endpoints behind configuration flags and protocols.
+  - Run `make testbed-test` using pytest temporary directories on Mac.
+- **VM steps (developer runs, pastes output back)**:
+  - Take snapshot in UTM.
+  - `git pull` on `phase-V1-testbed`.
+  - Run `make testbed-test` in VM.
+  - Paste test results back.
+- **Done-when check**:
+  - All defect unit tests pass on both Mac and VM.
+  - Defects confirmed dormant by default and activated only when toggled.
+
+##### Phase V1-4: Load Generator and Services
+- **Goal**: Implement the seeded load generator, systemd service units for the app, load generator, and agent, and the restricted sudoers rule.
+- **Files created**:
+  - `testbed/load/__init__.py`
+  - `testbed/load/generator.py` (seeded, reproducible traffic generator: steady mix of reads/writes/exports, cyclic rate variations, burst simulation).
+  - `testbed/systemd/shopapp.service` (systemd unit: user `mendro`, uvicorn entrypoint, `MemoryMax=1G`).
+  - `testbed/systemd/shopload.service` (systemd unit: user `mendro`, starts load generator against `http://127.0.0.1:8000`).
+  - `testbed/systemd/mendro-agent.service` (systemd unit text for the Mendro agent daemon; created now, enabled in V2).
+  - `testbed/sudoers/mendro-testbed` (sudoers text allowing user `mendro` passwordless `systemctl start|stop|restart|is-active` for only `shopapp.service`, `postgresql.service`, `shopload.service`, `mendro-agent.service`).
+  - `testbed/tests/test_load_generator.py` (tests deterministic seeded traffic and rate controls).
+  - `testbed/tests/test_systemd_units.py` (validates syntax, directive values, and security constraints of unit files and sudoers text).
+- **Tests written first**:
+  - `testbed/tests/test_load_generator.py`: verify traffic generator seed reproducibility, request ratio distributions, and burst pacing against a mock HTTP server.
+  - `testbed/tests/test_systemd_units.py`: parse service units and sudoers file; verify no wildcard permissions, user is `mendro`, and only the 4 specified services are included.
+- **Make targets added**:
+  - `make testbed-load-smoke`: runs a 5-second synthetic load generator smoke test against a mock endpoint (safe for Mac).
+- **Mac steps (Mac agent)**:
+  - Write load generator, systemd unit files, sudoers file, and validation tests.
+  - Run `make testbed-test` and `make testbed-load-smoke` on Mac.
+- **VM steps (developer runs, pastes output back)**:
+  - Take snapshot in UTM.
+  - `git pull` on `phase-V1-testbed`.
+  - Review and install sudoers file: `sudo visudo -cf testbed/sudoers/mendro-testbed && sudo cp testbed/sudoers/mendro-testbed /etc/sudoers.d/mendro-testbed`.
+  - Install systemd units: `sudo cp testbed/systemd/*.service /etc/systemd/system/ && sudo systemctl daemon-reload`.
+  - Start services: `sudo systemctl start shopapp.service shopload.service`.
+  - Verify services: `systemctl is-active shopapp shopload postgresql`, verify `curl -f http://127.0.0.1:8000/health`, verify CPU is in baseline band (15-40%).
+  - Paste status checks and CPU reading back.
+- **Done-when check**:
+  - `shopapp.service` and `shopload.service` active and healthy in VM.
+  - Load generator sustains CPU within expected 15-40% band.
+
+##### Phase V1-5: Sandbox and Reset
+- **Goal**: Implement sandbox setup command printer (`make sandbox`), ballast generator, and idempotent reset routine (`make reset`) with pre-flight mount-point verification and baseline checks.
+- **Files created**:
+  - `testbed/scripts/sandbox.py` (`make sandbox` generator: prints exact `fallocate`, `mkfs.ext4`, fstab, and mount commands).
+  - `testbed/scripts/ballast.py` (generates fixed ballast file in `/sandbox/ballast/` to establish ~50% initial disk usage).
+  - `testbed/scripts/reset.py` (`make reset` routine: stops faults/load, cleans `/sandbox/app/tmp` and `/sandbox/app/logs`, restores `settings.yaml` from backup, restarts PostgreSQL and shopapp, restarts load, verifies baseline CPU/RAM/disk).
+  - `testbed/tests/test_reset.py` (tests reset workflow against mock filesystem and mock service manager).
+  - `testbed/tests/test_path_refusal.py` (proves all destructive/cleaning operations refuse to execute outside `/sandbox` or if `/sandbox` is not a mount point).
+- **Tests written first**:
+  - `testbed/tests/test_path_refusal.py`: verify that any attempt to target paths outside `/sandbox` raises `ValueError` / refuses; verify refusal if `/sandbox` is not an active mount point.
+  - `testbed/tests/test_reset.py`: verify temp/log cleanup, config restoration from backup with SHA-256 validation, and baseline verification logic with simulated metrics.
+- **Make targets added**:
+  - `make sandbox`: prints exact commands to create and mount the 2 GB ext4 loopback image at `/sandbox` (does not execute them).
+  - `make reset`: executes reset routine in VM; refuses immediately if `/sandbox` is not a mount point.
+- **Mac steps (Mac agent)**:
+  - Implement sandbox script, ballast script, reset script, path-refusal checks, and tests.
+  - Run unit and path-refusal tests on Mac.
+- **VM steps (developer runs, pastes output back)**:
+  - Take snapshot in UTM.
+  - `git pull` on `phase-V1-testbed`.
+  - Run the printed sandbox creation commands once (allocate 2 GB image, `mkfs.ext4`, configure `/etc/fstab`, mount at `/sandbox`, set permissions, create directories).
+  - Run ballast creation script to establish ~50% disk usage.
+  - Run `make reset` twice to verify idempotency and baseline restoration.
+  - Paste `findmnt /sandbox`, `df -h /sandbox`, and `make reset` outputs back.
+- **Done-when check**:
+  - `findmnt /sandbox` confirms ext4 loop mount.
+  - `make reset` exits 0 and confirms baseline state.
+  - Path-refusal tests pass on both Mac and VM.
+
+##### Phase V1-6: Fault Scripts and Labels
+- **Goal**: Implement the five fault injection scripts, CLI entrypoint, label writer, label contract tests, and make fault targets.
+- **Files created**:
+  - `docs/fault_label_schema.md` (label file contract specification).
+  - `testbed/faults/__init__.py`
+  - `testbed/faults/labels.py` (label writer producing `/var/lib/mendro-testbed/labels/<run_id>.json` with POSIX timestamps, `[onset_ts, end_ts)` half-open window).
+  - `testbed/faults/disk_temp.py` (Fault 1: accelerated export generation without cleanup).
+  - `testbed/faults/disk_logs.py` (Fault 2: verbose logging activation).
+  - `testbed/faults/memory_leak.py` (Fault 3: unbounded report cache insertions).
+  - `testbed/faults/service_down.py` (Fault 4: stop PostgreSQL service, trigger retry loop).
+  - `testbed/faults/config_error.py` (Fault 5: backup `settings.yaml` with SHA-256, set worker interval to 0).
+  - `testbed/faults/cli.py` (`python -m testbed.faults <fault> start|stop --mode realistic|accelerated`).
+  - `testbed/tests/test_labels.py` (tests schema validation, serialization, required fields).
+  - `testbed/tests/test_fault_contract.py` (testbed contract test against sample label JSON).
+  - `backend/tests/detector/test_fault_label_contract.py` (mirror contract test on `mendro` side loading sample label without importing `testbed`).
+- **Tests written first**:
+  - `testbed/tests/test_labels.py`: tests label JSON schema, fields, half-open interval, mode validation.
+  - `testbed/tests/test_fault_contract.py` and `backend/tests/detector/test_fault_label_contract.py`: independent contract validation asserting cross-system schema compatibility.
+  - Unit tests for each fault script verifying state transitions, mutual exclusion (refusal if another fault is active), and clean termination.
+- **Make targets added**:
+  - `make fault-temp`: start accelerated `disk_temp_files` fault.
+  - `make fault-logs`: start accelerated `disk_logs` fault.
+  - `make fault-memory`: start accelerated `memory_leak` fault.
+  - `make fault-db`: start `service_down` fault.
+  - `make fault-config`: start `config_error` fault.
+- **Mac steps (Mac agent)**:
+  - Implement fault scripts, CLI, label writer, schema doc, and contract tests.
+  - Run unit and contract tests on Mac.
+- **VM steps (developer runs, pastes output back)**:
+  - Take snapshot in UTM.
+  - `git pull` on `phase-V1-testbed`.
+  - For each fault: run `make fault-<name>`, verify label file in `/var/lib/mendro-testbed/labels/`, verify fault impact, run `make reset`, verify baseline restored.
+  - Verify `make fault-temp` fills sandbox above 90% and `make reset` clears it.
+  - Paste VM terminal output and label JSON files back.
+- **Done-when check**:
+  - Each fault starts, writes a valid label file, produces observable effect, and `make reset` returns system to baseline.
+  - Contract tests pass on both sides without inter-package imports.
+
+##### Phase V1-7: Signature Check
+- **Goal**: Implement `make signature-check` runner to measure the real deltas of all five accelerated faults against pre-fault baselines and enforce minimum signature criteria.
+- **Files created**:
+  - `testbed/scripts/signature_check.py` (orchestrates 10-minute pre-fault baseline, triggers each fault in accelerated mode, measures mean and max deltas of CPU, RAM, disk, and growth rate, formats tabular summary, and verifies thresholds).
+  - `testbed/tests/test_signature_check.py` (tests signature calculation math, threshold comparison, and output formatting using synthetic fixtures).
+- **Tests written first**:
+  - `testbed/tests/test_signature_check.py`: test metric delta math, minimum threshold assertions, tabular output formatting, and error reporting when thresholds are not met.
+- **Make targets added**:
+  - `make signature-check`: runs full signature verification across all five faults (VM only; refuses on Mac).
+- **Mac steps (Mac agent)**:
+  - Implement signature check orchestrator and tests.
+  - Run unit tests on Mac.
+- **VM steps (developer runs, pastes output back)**:
+  - Take snapshot in UTM.
+  - `git pull` on `phase-V1-testbed`.
+  - Run `make signature-check`.
+  - Paste full signature check table and output back into `PROGRESS.md`.
+- **Done-when check**:
+  - All five faults meet or exceed minimum signature thresholds in the VM.
+  - Measured numbers recorded in `PROGRESS.md` labelled "from VM run, pasted by developer".
+
+##### Phase V1-8: Close-out
+- **Goal**: Execute standards audit across all 10 standards, verify manual remediation commands per fault, update documentation, create baseline snapshot, and request developer sign-off.
+- **Files created/updated**:
+  - `docs/V1_TESTBED_DESIGN.md` (record any final adjustments).
+  - `PROGRESS.md` (record standards audit, measured signatures, manual fix results, V1 close-out summary).
+- **Tests written first**: None (audit and verification phase).
+- **Make targets added**: None.
+- **Mac steps (Mac agent)**:
+  - Conduct standards audit against the 10 engineering standards.
+  - Document manual fix commands for each of the five faults.
+  - Run full `make check` on Mac.
+- **VM steps (developer runs, pastes output back)**:
+  - Test each manual fix command once by hand in the VM (`clear_temp`, `rotate_logs`, `restart_application`, `restart_service`, `rollback_config`) to prove reversibility.
+  - Run `make check` for `mendro` on the VM.
+  - Take VM snapshot `testbed-ready`.
+  - Confirm acceptance criteria and sign-off.
+- **Done-when check**:
+  - All acceptance criteria in `docs/V1_TESTBED_DESIGN.md` §7 pass.
+  - Developer signs off, merges `phase-V1-testbed` to `main` with `--no-ff`, and tags `V1-done`.
+
+---
+
+#### 2. Linux-Only Risks and Interface Mitigation
+
+| Linux Primitives | Untestable on Mac | Interface & Fake Mitigation Strategy |
+|---|---|---|
+| **Loop-mounted ext4 filesystem (`/sandbox`)** | Mac cannot create loop devices, format ext4, or mount loop images at `/sandbox`. Running destructive tests locally could risk host files. | - `make sandbox` only prints the shell commands; it never executes them.<br>- Path handling uses a unified `testbed.settings` object; all deletion/fill operations resolve targets against `settings.sandbox_root`.<br>- Destructive targets check `findmnt /sandbox` / `os.path.ismount('/sandbox')` and refuse immediately on Mac.<br>- Unit tests run in temporary pytest directories (`tmp_path`) with custom sandbox roots. |
+| **systemd service units & sudoers** | macOS uses `launchd` and lacks `systemctl`. sudoers files cannot be tested directly on Darwin. | - Service operations are encapsulated behind a `ServiceManager` protocol (`start`, `stop`, `restart`, `is_active`).<br>- Mac tests use an `InMemoryServiceManager` test double recording unit transitions.<br>- Concrete `SystemdServiceManager` executes `subprocess.run(["systemctl", action, unit])` on Linux.<br>- Service unit files and sudoers text are statically validated on Mac using custom parsers to assert syntax, users, and tight privileges (only the 4 permitted units). |
+| **PostgreSQL 16 system service** | Mac environment forbids running live services or local PostgreSQL daemons. | - Database access is abstracted behind a `ShopDatabase` protocol.<br>- App CRUD and defect behaviors are verified on Mac using `InMemoryShopDatabase`.<br>- Concrete `PostgresShopDatabase` (via `psycopg`) is tested in the VM during developer runs. |
+| **Kernel/cgroup metric dynamics** | Systemd `MemoryMax` throttling, process CPU spikes, and Linux `/proc` stats behave differently from Darwin Mach kernels. | - Traffic and fault logic are decoupled from metric measurement.<br>- Signature calculation and threshold assertions in `signature_check.py` accept injected time-series data and are tested with synthetic fixtures on Mac.<br>- Real signature verification is executed strictly in the VM. |
+
+---
+
+#### 3. New Dependencies and System Installs for Phase V1
+
+##### Python Dependencies (`testbed/requirements.txt` — to be pinned, testbed-only virtual environment)
+*Note: Do not run any install now; versions will be pinned in V1-2 upon developer approval.*
+
+1. **`fastapi`**
+   - Exact command: `pip install fastapi`
+   - Reason: Web framework providing routing, validation, and JSON serialization for shop CRUD, health, and defect endpoints.
+2. **`uvicorn[standard]`**
+   - Exact command: `pip install "uvicorn[standard]"`
+   - Reason: Production-grade ASGI web server to execute the FastAPI shop application as a background service.
+3. **`psycopg[binary]`**
+   - Exact command: `pip install "psycopg[binary]"`
+   - Reason: PostgreSQL database driver for Python enabling the shop app to execute relational queries against PostgreSQL 16.
+4. **`pydantic`**
+   - Exact command: `pip install pydantic`
+   - Reason: Data modeling and schema validation for API request/response bodies, testbed settings, and label files.
+5. **`pyyaml`**
+   - Exact command: `pip install pyyaml`
+   - Reason: YAML parser for reading, hot-reloading, and modifying `/sandbox/app/config/settings.yaml`.
+6. **`httpx`**
+   - Exact command: `pip install httpx`
+   - Reason: HTTP client library used by the load generator to simulate client requests and by test suites for endpoint verification.
+7. **`pytest`**
+   - Exact command: `pip install pytest`
+   - Reason: Test runner for executing testbed unit tests, contract tests, and path-refusal suites.
+8. **`psutil`**
+   - Exact command: `pip install psutil`
+   - Reason: Reads CPU percentage, virtual memory, disk usage, and disk growth for `make reset` baseline verification and `make signature-check` without importing `mendro`.
+   - *Design choice (psutil vs. collector smoke CLI)*: `psutil` is selected as the smaller, cleaner option. Running the collector smoke CLI as a subprocess would couple the testbed harness to `mendro` CLI flags and stdout/JSON formats, require invoking a different virtual environment from scripts, and create an unwanted execution dependency between the testbed harness and the agent core. Direct `psutil` library calls are self-contained, standard, and require zero external process management.
+
+##### Mac Environment Status & Zero-Install Confirmation
+- **Already installed in Mac `.venv/`**: `fastapi` (0.162.5), `uvicorn` (0.54.0), `pydantic` (2.14.3), `pyyaml` (6.0.3), `httpx` (0.28.1), `pytest` (9.2.0), `psutil` (7.2.2).
+- **VM-only packages**: `psycopg[binary]` and live execution of `uvicorn`.
+- **Confirmation**: No new package installation is needed on the Mac. All unit tests run against in-memory fakes (`InMemoryShopDatabase`) and in-process HTTP test clients (`httpx.AsyncClient` / FastAPI `TestClient`). Any test requiring concrete PostgreSQL/psycopg is marked for VM execution or imported lazily.
+
+##### VM System Packages (Ubuntu 24.04 apt packages)
+*Note: Checked in V0; no new system packages to install now.*
+
+1. **`postgresql` & `postgresql-contrib`**
+   - Exact command: `sudo apt-get install -y postgresql postgresql-contrib`
+   - Reason: Already installed and active in V0 (version 16.15); provides relational database for shop transactions.
+2. **`stress-ng`**
+   - Exact command: `sudo apt-get install -y stress-ng`
+   - Reason: Already installed in V0 (version 0.17.06); provides system stress generation capabilities if needed.
+3. **`python3-venv`**
+   - Exact command: `sudo apt-get install -y python3-venv`
+   - Reason: Required on Ubuntu 24.04 to provision isolated testbed virtual environment (`~/testbed-venv`) if not pre-installed.
+
+##### PostgreSQL Role and Database Setup (VM Developer Setup)
+The developer runs these commands once in the VM to provision the role and database for `shopapp`. These commands are run directly by the developer and are strictly outside the sudoers file (`/etc/sudoers.d/mendro-testbed`):
+
+```
+sudo -u postgres createuser mendro
+```
+
+```
+sudo -u postgres createdb -O mendro shopapp
+```
+
+```
+sudo -u postgres psql -c "ALTER USER mendro WITH PASSWORD 'mendro';"
+```
+
+---
+
+#### 4. Open Items Blocking Phase V1-2
+
+1. **Supervisor Confirmation of Faults**:
+   - Mr Nzou has not yet formally confirmed the five target faults (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, `config_error`).
+   - If the supervisor requests any change to this list, phases V1-3 and V1-6 must be updated before implementation.
+2. **VM Hostname Rename (Optional)**:
+   - The current VM hostname is `mendrovn`.
+   - If the developer wishes to rename it to `mendro-vm`, this must be done now before V1-2, followed immediately by taking a fresh UTM snapshot (otherwise a snapshot restore will revert to `mendrovn`).
+
+---
+
+#### 5. VM Steps for the Developer (Phase V1-1)
+
+Run the following commands in the VM terminal (`ssh mendro@192.168.64.2`):
+
+```
+cd ~/mendro
+```
+
+```
+git fetch --all
+```
+
+```
+git checkout phase-V1-testbed
+```
+
+```
+git pull
+```
+
+```
+python3 --version
+```
+
+```
+systemctl is-active postgresql
+```
+
+```
+df -h /
+```
+
+---
+
+### Prompt V1-2a: Testbed Skeleton, Settings, and Sandbox Guard
+
+#### Proposed Decision (for Developer Approval)
+- **Proposed Decision**: V1-2a uses the existing repo virtual environment (`.venv`), and creation of a separate testbed virtual environment (`~/testbed-venv`) is deferred to V1-2b, when `psycopg` is first needed.
+
+#### What Passed
+1. **Testbed Settings (`testbed/settings.py`)**:
+   - Implemented `TestbedSettings` frozen dataclass with `__test__ = False` to prevent pytest collection warnings.
+   - Fields strictly restricted to `sandbox_root: Path = Path("/sandbox")` and `labels_dir: Path = Path("/var/lib/mendro-testbed/labels")`.
+   - Derived properties built from `sandbox_root` matching `docs/V1_TESTBED_DESIGN.md` §4.2:
+     - `app_dir`: `/sandbox/app`
+     - `tmp_dir`: `/sandbox/app/tmp`
+     - `logs_dir`: `/sandbox/app/logs`
+     - `config_dir`: `/sandbox/app/config`
+     - `config_file`: `/sandbox/app/config/settings.yaml`
+     - `ballast_dir`: `/sandbox/ballast`
+   - Loader `load_settings()` supporting environment overrides (`TESTBED_SANDBOX_ROOT`, `TESTBED_LABELS_DIR`).
+2. **Sandbox Security Guard (`testbed/sandbox.py`)**:
+   - Exception hierarchy: `SandboxError(Exception)`, `SandboxNotMounted(SandboxError)`, `SandboxViolation(SandboxError)`.
+   - `SandboxGuard(root, is_mount=os.path.ismount)`:
+     - `require_mounted()`: enforces that `root` exists and `is_mount(root)` is true; raises `SandboxNotMounted` with plain message `"Refusing to run: <root> is not a mount point. This command runs only in the VM."`
+     - `resolve(path)`: resolves symlinks and parent directory components with `Path.resolve()`, checks containment with `Path.is_relative_to(resolved_root)` (rejecting string prefix tricks like `/sandbox2`), and allows the root itself.
+     - Module-level factory `guard_from_settings(settings=None)`.
+3. **Testbed Requirements (`testbed/requirements.txt`)**:
+   - Pinned only packages already installed in the Mac virtual environment used by V1-2a:
+     - `pytest==9.2.0` (with comment line above)
+     - `hypothesis==6.170.15` (with comment line above)
+4. **Testbed Test Suite (`testbed/tests/`)**:
+   - Tests written first, verified failing, then passing (19 tests):
+     - `test_settings.py`: defaults match V1 design, object is frozen, environment variable overrides work, derived paths follow `sandbox_root`.
+     - `test_sandbox.py`: accepts file inside root and root itself, refuses outside paths, refuses `..` escapes, refuses symlinks pointing outside root, refuses symlink chains, refuses sibling folders starting with root name.
+     - Hypothesis property test: invariant testing proving `resolve()` either raises `SandboxViolation` or returns a path strictly inside resolved root.
+     - `require_mounted()` tests: raises on `is_mount=False`, passes on `is_mount=True` with existing root, raises on missing root, raises default guard on Mac (skipped if `/sandbox` exists and is mounted in VM).
+     - `test_no_mendro_import.py`: scans all `.py` files under `testbed/` with `ast` and asserts 0 imports of or from `mendro`.
+5. **Tooling & CI Integration (`Makefile`)**:
+   - Added `testbed-test` target running `PYTHONPATH=. $(PYTEST) -v testbed/tests/`.
+   - Extended `lint` to cover `testbed/` with `$(RUFF) check backend testbed` and `$(RUFF) format --check backend testbed`.
+   - Extended `typecheck` with `--strict` to cover `testbed/` under `backend/pyproject.toml`.
+6. **Verification**:
+   - `make testbed-test`: 19 passed in 0.27s (zero warnings).
+   - `make check`: PASSED (ruff clean, ruff format clean, mypy strict clean across 50 files, mypy full clean across 112 files, 13 arch contracts kept, 741 backend tests passed).
+
+#### What Failed
+- Nothing. All gates, linters, type checks, and tests passed.
+
+#### What is Next
+- Phase V1-2b: Shop application core (FastAPI app, PostgreSQL database layer behind interface with fake, product/sale CRUD endpoints, `/health`, settings hot reload).
+
+#### VM Steps for the Developer (Phase V1-2a)
+Marked: developer runs, pastes output back.
+
+Run the following commands in the VM terminal (`ssh mendro@192.168.64.2`):
+
+```
+ssh mendro@192.168.64.2
+```
+
+```
+cd ~/mendro
+```
+
+```
+git fetch --all
+```
+
+```
+git checkout phase-V1-testbed
+```
+
+```
+git pull
+```
+
+```
+source .venv/bin/activate
+```
+
+```
+make testbed-test
+```
+
+*(Expected: all testbed tests pass in the VM. Nothing needs installing for V1-2a. The "default guard refuses on the Mac" test must be skipped or adjusted in the VM only if `/sandbox` exists there, and the skip reason must be printed.)*
+
+---
+
+### Prompt V1-2b: Shop App Core
+
+#### Plan
+- **Files created/updated**:
+  - `docs/decisions/0011-shopapp-core.md` (decision record: cents money, lenient config parsing, `/health` reports not fails, lazy `psycopg` import); renumbered V2 criteria references to `0012` in `docs/VM_TRACK_DESIGN.md` and `docs/V1_TESTBED_DESIGN.md`.
+  - `testbed/requirements-vm.txt` (`psycopg[binary]==3.2.3`, VM only).
+  - `testbed/shopapp/__init__.py`, `models.py`, `db.py`, `memory_db.py`, `pg_db.py`, `schema.sql`, `config.py`, `app.py`.
+  - `testbed/tests/conftest.py` (`FakeClock`, `config_dir`), `test_models.py`, `test_memory_db.py`, `test_pg_db.py`, `test_config.py`, `test_app.py`.
+- **Tests written first**: model validation, in-memory DB CRUD/atomic sales/outage simulation, lazy `pg_db` import guard, `ConfigStore` rate-limited hot reload with last-good semantics, and FastAPI `TestClient` route + `/health` tests.
+- **Commands**: `ruff check backend testbed`, `ruff format --check backend testbed`, `mypy` strict + full, `lint-imports`, `pytest -v testbed/tests/`, `pytest --cov=src/mendro --cov-report=term-missing tests/`.
+
+#### Note on VM Virtual Environment
+- `psycopg[binary]==3.2.3` is placed in `testbed/requirements-vm.txt` (VM-only). Mac tests use `InMemoryShopDatabase` and `TestClient`, so no Mac install was needed and separate VM `~/testbed-venv` provisioning remains deferred until PostgreSQL integration is exercised in the VM.
+
+#### What Passed
+1. **Models (`testbed/shopapp/models.py`)**:
+   - Implemented frozen Pydantic models `ProductIn`, `Product`, `SaleItemIn`, `SaleItem`, `Sale` with integer-cent monetary fields and boundary constraints (`name` min length 1, `price_cents >= 0`, `stock >= 0`, `quantity >= 1`).
+   - Verified in `testbed/tests/test_models.py` (14 tests passed).
+2. **Database Interface, Fake, and PostgreSQL Adapter (`db.py`, `memory_db.py`, `pg_db.py`, `schema.sql`)**:
+   - Defined `ShopDatabase` protocol and errors (`NotFoundError`, `InsufficientStockError`, `DatabaseUnavailableError`).
+   - Implemented `InMemoryShopDatabase` with `set_available()` toggle and two-phase atomic `create_sale`.
+   - Implemented `PostgresShopDatabase` with parameterised SQL, transactional `create_sale`, and lazy `import psycopg` inside `__init__` (never instantiated or run on Mac).
+   - Added `schema.sql` (`products`, `sales`, `sale_items`, index) as text only.
+   - Verified in `testbed/tests/test_memory_db.py` (20 tests passed) and `testbed/tests/test_pg_db.py` (2 tests passed).
+3. **Config Store (`testbed/shopapp/config.py`, `testbed/tests/conftest.py`)**:
+   - Defined `Clock` protocol, `FakeClock` test helper, frozen `AppConfig`, and `ConfigStore` with mtime/size-checked hot reload, clock rate-limiting, `yaml.safe_load`, lenient validation (accepts well-typed faulty values like `reload_interval_s=0` for V1-3), and last-good retention on missing/invalid files.
+   - Verified in `testbed/tests/test_config.py` (12 tests passed).
+4. **Shop Application Routes (`testbed/shopapp/app.py`)**:
+   - Implemented `create_app(db, config_store, clock)` with CRUD routes for `/products` and `/sales`, `/health` (returns HTTP 200 `"ok"` or `"degraded"` with `db_ok`, `config_version`, `config_mtime`, `config_last_error`), HTTP middleware triggering rate-limited config reload, and exception handlers (`404`, `409`, `422`, `503`).
+   - Verified in `testbed/tests/test_app.py` (22 tests passed).
+5. **Verification**:
+   - `ruff check backend testbed`: All checks passed.
+   - `ruff format --check backend testbed`: 125 files already formatted.
+   - `mypy --config-file backend/pyproject.toml --strict ... testbed`: Success: no issues found in 62 source files.
+   - `mypy --config-file backend/pyproject.toml backend/src backend/tests testbed`: Success: no issues found in 124 source files.
+   - `lint-imports` (`arch`): 13 contracts kept, 0 broken.
+   - `pytest -v testbed/tests/`: **89 passed in 0.71s** (0 warnings).
+   - `pytest --cov=src/mendro --cov-report=term-missing tests/`: **741 passed, 8 deselected in 294.07s** (98% coverage).
+   - *(Note: `/usr/bin/make` failed on this Mac with the Xcode license prompt, so the exact `Makefile` target commands were run directly via `.venv/bin/`.)*
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- Phase V1-3: The five defects (`disk_temp_files` `/export`, `disk_logs` verbose logging, `memory_leak` `/report/{key}`, `service_down` DB retry loop, `config_error` worker loop) and local admin endpoints.
+
+#### VM Steps for the Developer (Phase V1-2b)
+Marked: developer runs, pastes output back.
+
+Run the following commands in the VM terminal (`ssh mendro@192.168.64.2`):
+
+```
+cd ~/mendro
+```
+
+```
+git fetch --all
+```
+
+```
+git checkout phase-V1-testbed
+```
+
+```
+git pull
+```
+
+```
+source .venv/bin/activate
+```
+
+```
+make testbed-test
+```
+
+*(Expected: all 89 testbed tests pass in the VM; `test_pg_db` passes without requiring `psycopg` installed yet.)*
+
+---
+
+### Prompt V1-2c: Fix-Up
+
+#### Plan
+1. Narrow the warning filter in `testbed/tests/test_app.py` to match only the exact `StarletteDeprecationWarning` message and category around `TestClient` import, and add a `pytest.warns` test proving unrelated `UserWarning`s pass through.
+2. Replace `except Exception  # noqa: BLE001` in `testbed/shopapp/pg_db.py` with `except (self._psycopg.Error, OSError)` using the lazily imported `psycopg` module stored on the instance (plus optional `psycopg_module` parameter for injection).
+3. Add unit tests in `testbed/tests/test_pg_db.py` exercising `ping()` against tiny fake modules (one whose `connect()` raises a fake `Error` subclass, one whose `connect()` succeeds) without a real database.
+4. Update `docs/decisions/0011-shopapp-core.md` with one line noting the injected `psycopg_module` / narrowed `ping()` error handling.
+5. Verify with `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check` (or direct `.venv/bin` tools if Xcode blocks `make`) and commit one fix per commit on `phase-V1-testbed`.
+
+#### What Passed
+1. **Narrow Warning Filter (`testbed/tests/test_app.py`)**:
+   - Replaced module-wide `UserWarning` filter with a `warnings.catch_warnings()` block scoped around `from starlette.testclient import TestClient`, matching `category=StarletteDeprecationWarning` and exact regex `^Using \`httpx\` with \`starlette\.testclient\` is deprecated; install \`httpx2\` instead\.$`.
+   - Added `test_unrelated_user_warning_not_suppressed` using `pytest.warns(UserWarning, match="unrelated test warning")`.
+2. **Scoped `pg_db.ping()` Error Handling (`testbed/shopapp/pg_db.py`, `testbed/tests/test_pg_db.py`, `docs/decisions/0011-shopapp-core.md`)**:
+   - Added optional `psycopg_module: Any = None` parameter to `PostgresShopDatabase.__init__` and lazy `_connect()` helper; stored the psycopg module on `self._psycopg`.
+   - Replaced `except Exception  # noqa: BLE001` in `ping()` with `except (self._psycopg.Error, OSError):` (resetting `self._conn = None` on error) and delegated `_ensure_available()` to `ping()`, removing duplicated `SELECT 1` / catch-all logic (+9 net lines in `pg_db.py`).
+   - Added fake-module unit tests `test_pg_db_ping_returns_false_on_psycopg_error` and `test_pg_db_ping_returns_true_when_connect_succeeds` (no real database).
+   - Updated `docs/decisions/0011-shopapp-core.md` with one line documenting `psycopg_module` injection and `(psycopg.Error, OSError)` handling.
+3. **Verification**:
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`: **92 passed in 0.80s** (0 warnings).
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`: PASSED (`ruff check` clean, `ruff format --check` 125 files formatted, `mypy --strict` 62 files clean, `mypy` full 124 files clean, `arch` 13 contracts kept / 0 broken, `pytest` backend **741 passed, 8 deselected in 198.82s**, 98% coverage).
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- Developer runs `make testbed-test` in the VM (`phase-V1-testbed`), pastes output back, and signs off before Phase V1-3 (The Five Defects).
+
+---
+
+### Prompt V1-3: The Defects
+
+#### Plan
+1. **Files created/modified**:
+   - `testbed/shopapp/faults.py` (`FaultFlags`: thread-safe in-memory store for `export_leak`, `unbounded_cache`, `verbose_logging`, `db_retry_loop`).
+   - `testbed/shopapp/reports.py` (`ReportCache`: LRU bounded cache in healthy mode vs unbounded in fault mode).
+   - `testbed/shopapp/workers.py` (`Worker`, `WorkerPool`, `Sleeper` protocol, `TimeSleeper`: CPU tick workload, spin vs sleep, safety clamp at 16).
+   - `testbed/shopapp/config.py` (add `report_payload_kb: int = 1` to `AppConfig`).
+   - `testbed/shopapp/app.py` (admin endpoints `/admin/faults`, `/export` CSV with sandbox cleanup, `/report/{key}`, request logging handler with teardown cleanup, and DB retry loop with bounded attempts and injected sleeper).
+   - `testbed/tests/conftest.py` (add `FakeSleeper` fixture).
+   - Test files: `test_faults.py`, `test_export.py`, `test_reports.py`, `test_logging.py`, `test_retry.py`, `test_workers.py`.
+2. **Tests written first (TDD)**:
+   - Prove all flags default False and defects inert by default.
+   - Prove admin endpoints: host-based authentication (403 for non-allowed hosts), unknown flag 404, toggle works via GET/POST.
+   - Prove export: healthy deletes file, fault leaves file, paths outside sandbox raise `SandboxViolation`.
+   - Prove cache: healthy obeys LRU bound, fault grows monotonically with unique keys, hits return cached value.
+   - Prove logging: healthy emits 1 line, fault emits 200 lines, log writes inside logs dir, no handler leaks on app teardown.
+   - Prove DB retry: healthy returns 503 on 1st attempt, fault retries up to bounded max with log lines and `FakeSleeper` then 503, recovers if DB comes up mid-loop.
+   - Prove workers: interval 0 spins (0 sleeps), interval > 0 sleeps, pool clamps at 16 workers, deterministic single start/stop test.
+3. **Verification commands**:
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test` (all pass, 0 warnings)
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check` (backend count 741)
+4. **Commits (one per concern)**:
+   - `testbed: fault flags and local admin endpoints`
+   - `testbed: export endpoint with sandbox cleanup and leak fault`
+   - `testbed: report endpoint with bounded cache and memory leak fault`
+   - `testbed: request logging with teardown cleanup and verbose fault`
+   - `testbed: database retry loop with bounded attempts and fault`
+   - `testbed: background worker pool with spin logic and safety clamp`
+   - `docs: record V1-3 defects in PROGRESS.md`
+
+#### What Passed
+1. **Fault Flags and Local Admin Endpoints (`testbed/shopapp/faults.py`, `testbed/shopapp/app.py`, `testbed/tests/test_faults.py`)**:
+   - Implemented thread-safe `FaultFlags` with flags `export_leak`, `unbounded_cache`, `verbose_logging`, `db_retry_loop`, all defaulting `False`.
+   - Admin endpoints `GET /admin/faults` and `POST /admin/faults/{name}` restricted to injected `allowed_hosts` (default loopback / testclient); foreign clients receive 403, unknown flag returns 404.
+   - Tested default inertness, toggles, and IP gating (8 unit tests).
+2. **Export Endpoint with Sandbox Cleanup and Leak Fault (`testbed/shopapp/app.py`, `testbed/tests/test_export.py`)**:
+   - `GET /export` writes sales CSV to `tmp_dir` within sandbox.
+   - In healthy mode (`export_leak` off), file is unlinked immediately after reading response bytes; in fault mode (`export_leak` on), file is left intact.
+   - All paths strictly resolved via `SandboxGuard.resolve`; paths outside sandbox raise `SandboxViolation`.
+   - Tested cleanup on/off and sandbox bounds (4 unit tests).
+3. **Report Endpoint with Bounded Cache and Memory Leak Fault (`testbed/shopapp/reports.py`, `testbed/shopapp/config.py`, `testbed/shopapp/app.py`, `testbed/tests/test_reports.py`)**:
+   - Implemented `ReportCache` using `collections.OrderedDict` LRU cache.
+   - In healthy mode (`unbounded_cache` off), enforces `max_entries` bound (default 100). In fault mode (`unbounded_cache` on), retains unlimited entries.
+   - Config field `report_payload_kb` dynamically sized (default 1 KB).
+   - Tested LRU eviction, unbounded growth, and cache hits (6 unit tests).
+4. **Request Logging with Teardown Cleanup and Verbose Fault (`testbed/shopapp/app.py`, `testbed/tests/test_logging.py`)**:
+   - Request logger writes `access.log` to `logs_dir`.
+   - Healthy mode logs 1 line per request at INFO; fault mode (`verbose_logging` on) logs configurable burst (default 200 lines) with padding.
+   - Handlers safely managed via FastAPI `lifespan` context to prevent handler leaks across tests; falls back cleanly to `logging.NullHandler` when `logs_dir` is omitted.
+   - Tested single vs burst logging and lifespan handler cleanup (3 unit tests).
+5. **Database Retry Loop with Bounded Attempts and Fault (`testbed/shopapp/workers.py`, `testbed/shopapp/app.py`, `testbed/tests/test_retry.py`, `testbed/tests/conftest.py`)**:
+   - Wrapped data routes in `_with_db_retry`.
+   - When database raises `DatabaseUnavailableError`: healthy mode immediately returns 503; fault mode (`db_retry_loop` on) retries up to bounded ceiling (5 attempts) with 0.05s delay via injected `Sleeper` protocol, logging each failed attempt, returning 503 if still down or recovering if DB returns mid-loop.
+   - Tested zero-retry failure, bounded retry exhaustion with `FakeSleeper`, and mid-loop recovery (3 unit tests).
+6. **Background Worker Pool with Spin Logic and Safety Clamp (`testbed/shopapp/workers.py`, `testbed/tests/test_workers.py`)**:
+   - Implemented `Worker` with fixed CPU `tick()` workload and `WorkerPool` with configurable `count`, `interval_s`, and injected `Sleeper`.
+   - Interval 0 spins with 0 sleeps; interval > 0 sleeps between ticks.
+   - Safety cap clamps `count` to hard ceiling of 16 (`MAX_WORKERS`) and flags `clamped=True`.
+   - `create_app` does not auto-start pool.
+   - Tested tick workload, spin vs sleep counts, safety clamp, config reload updates, and deterministic thread start/stop joining cleanly within tight timeout (7 unit tests).
+7. **Verification**:
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`: **123 passed in 1.16s** (0 warnings).
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`: All checks passed, 134 files formatted.
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`: Success in 71 strict files and 133 full files.
+   - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`: 13 contracts kept, 0 broken.
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- Developer runs `make testbed-test` in the VM on branch `phase-V1-testbed`, pastes output back, and signs off.
+- Proceed to Phase V1-4 (Load Generator and Services).
+
+---
+
+### Prompt V1-4a: Load Generator (Mac only)
+
+#### Plan
+
+**Goal**: A seeded, deterministic load generator that drives the shop app only through HTTP.
+The same code runs in tests (in-process TestClient adapter, fake clock and sleeper) and later
+in the VM (real httpx against localhost). NOT in this prompt: systemd units, sudoers, running
+it against a real server, CPU calibration, fault scripts, labels.
+
+**Dependency**: `httpx==0.28.1` (already in Mac `.venv/`, pinned in `testbed/requirements.txt`).
+
+**Files created**:
+- `testbed/load/__init__.py` — package marker, no logic
+- `testbed/load/profile.py` — `LoadProfile` frozen dataclass with all rate/mix/burst knobs
+- `testbed/load/planner.py` — `LoadPlanner` pure logic (no I/O, no clock), `PlanResult`, `RequestSpec`
+- `testbed/load/client.py` — `HttpClient` protocol, `TestClientAdapter`, `HttpxClient`
+- `testbed/load/runner.py` — `LoadRunner` with setup/run/stop, `RunSummary`
+- `testbed/load/__main__.py` — CLI entry point (import-safe, mount guard before client)
+- `testbed/tests/test_load_profile.py` — validation boundary tests
+- `testbed/tests/test_load_planner.py` — determinism, sine cycle, bursts, mix, unique keys, cap, no global random
+- `testbed/tests/test_load_client.py` — MockTransport, loopback validation, scheme check, redirect, trust_env
+- `testbed/tests/test_load_runner.py` — setup, run, stop, rejection/restock, errors, determinism
+- `testbed/tests/test_load_e2e.py` — end-to-end in-process defect exercise tests
+- `testbed/tests/test_load_boundary.py` — AST boundary scan (no shopapp/mendro imports from load)
+- `testbed/tests/test_load_import_safety.py` — import safety (no side effects on import)
+- `testbed/tests/test_load_cli.py` — CLI --help, missing --duration-s, non-loopback URL, mount guard
+
+**Tests written first (TDD order)**:
+1. `test_load_profile.py`: validation rejects negative rates, zero-sum weights, amplitude outside [0,1], max_requests_per_step <1
+2. `test_load_planner.py`: seed determinism, sine cycle rate, bursts, mix proportions, unique report keys, per-step cap, no global random
+3. `test_load_client.py`: MockTransport status/ok, connection error → status 0, loopback validation, redirect blocking, trust_env=False
+4. `test_load_runner.py`: setup creates products, run determinism, no-bound raises, stop, rejection/restock, error counting
+5. `test_load_e2e.py`: export leak OFF → 0 files, export leak ON → files grow; unbounded cache ON → cache grows
+6. `test_load_boundary.py`: AST scan of testbed/load/ for shopapp/mendro imports
+7. `test_load_import_safety.py`: importing modules has no side effects
+8. `test_load_cli.py`: --help exits 0, missing --duration-s exits non-zero, non-loopback URL exits non-zero, mount guard refuses
+
+**Verification commands**:
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test` (all pass, 0 warnings)
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check` (backend still 741)
+
+**Commits (one per concern)**:
+1. `testbed: load profile with validation` (profile.py, test_load_profile.py)
+2. `testbed: load planner with deterministic planning` (planner.py, test_load_planner.py)
+3. `testbed: HTTP client adapters with loopback safety` (client.py, test_load_client.py)
+4. `testbed: load runner with setup/run/stop` (runner.py, test_load_runner.py)
+5. `testbed: load CLI with mount guard` (__main__.py, test_load_cli.py)
+6. `testbed: load end-to-end and boundary tests` (test_load_e2e.py, test_load_boundary.py, test_load_import_safety.py)
+7. `docs: record V1-4a load generator in PROGRESS.md`
+
+**VM calibration knobs** (not measured yet, for V1-4b VM session):
+- `base_rps`: requests per second (target: CPU in 15–40% band)
+- `export_per_min` / `weight_export`: export rate for disk faults
+- `weight_report` / `report_unique_fraction`: report rate and unique-key fraction for memory leak
+- `burst_probability_per_min`, `burst_multiplier`, `burst_duration_s`: burst parameters
+- `max_requests_per_step`: per-step safety cap
+- **No CPU figure has been measured yet**; all defaults are proposals only.
+
+#### What Passed
+1. **Dependency (`testbed/requirements.txt`)**: Pinned `httpx==0.28.1` (already installed in Mac `.venv/`, no `pip install` run).
+2. **Load Profile (`testbed/load/profile.py`, `testbed/tests/test_load_profile.py`)**: Frozen `LoadProfile` validating non-negative rates, positive `cycle_period_s`, `cycle_amplitude` and `report_unique_fraction` in `[0, 1]`, `max_requests_per_step >= 1`, and positive-sum non-negative mix weights.
+3. **Load Planner (`testbed/load/planner.py`, `testbed/tests/test_load_planner.py`)**: Pure logic (`LoadPlanner.plan(t_s, dt_s) -> PlanResult`) using a single `random.Random(profile.seed)` instance (verified via AST scan and monkeypatched `random.random`). Implements sine cycle, seeded bursts with `burst_duration_s` expiry, weighted mix, deterministic counter-based unique report keys + bounded hot keys, and per-step clamping.
+4. **HTTP Client Adapters (`testbed/load/client.py`, `testbed/tests/test_load_client.py`)**: `HttpClient` protocol, `TestClientAdapter`, and `HttpxClient`. `HttpxClient` validates loopback URLs via `urllib.parse.urlparse` (rejects non-`http` schemes and non-loopback hosts including userinfo bypasses like `http://127.0.0.1@evil.example`), sets `trust_env=False` and `follow_redirects=False`, and converts `httpx.HTTPError` to `Response(status=0, ok=False)`.
+5. **Load Runner (`testbed/load/runner.py`, `testbed/tests/test_load_runner.py`, `testbed/tests/test_load_e2e.py`)**: `LoadRunner` with `setup()` reading created product IDs from responses, `run(max_steps=..., max_duration_s=...)` requiring at least one bound, `stop()`, 409/422 expected rejection counting with next-step restock, 5xx/0 error counting without raising, and deterministic `RunSummary` + `RequestLog`. End-to-end in-process tests confirm `export_leak` and `unbounded_cache` toggled via `/admin/faults/*` grow temp files and cache entries while remaining bounded when OFF.
+6. **CLI (`testbed/load/__main__.py`, `testbed/tests/test_load_cli.py`)**: Import-safe CLI (`python -m testbed.load --help` exits 0), requires `--duration-s`, checks `guard_from_settings().require_mounted()` BEFORE constructing `HttpxClient`, validates loopback URL, and installs `SIGINT`/`SIGTERM` handlers inside `main()` only.
+7. **Boundary & Import Safety (`testbed/tests/test_load_boundary.py`, `testbed/tests/test_load_import_safety.py`, `testbed/tests/conftest.py`)**: Shared `build_load_profile` in `conftest.py`; AST boundary test proves `testbed/load/` imports nothing from `testbed.shopapp` or `mendro`; import-safety test proves importing `testbed.load` and `testbed.load.__main__` changes no signal handlers and starts no threads.
+8. **Verification**:
+   - `make testbed-test`: **187 passed in 7.69s** (0 warnings)
+   - `make lint`: All checks passed, 148 files formatted
+   - `make typecheck`: Success in 85 strict files and 147 full files
+   - `make arch`: 13 contracts kept, 0 broken
+   - `make check`: **741 passed, 8 deselected** in 191.46s (98% coverage)
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- V1-4b: VM systemd units (`shopapp.service`, `shopload.service`, `mendro-agent.service`) and sudoers file (`testbed/sudoers/mendro-testbed`), plus VM calibration of the load generator knobs.
+- Label schema (`docs/fault_label_schema.md`) and fault scripts (V1-6).
+
+#### VM Fault Signatures Table (for Phase V1-7)
+
+| Defect / Fault | Mechanism | Accelerated Mode | Minimum Signature (V1-7) |
+|---|---|---|---|
+| `disk_temp_files` (`export_leak`) | `GET /export` at set rate, files not unlinked in `/sandbox/app/tmp` | ~1.5 disk pts/min (<2/min limit) | growth >=0.5 pts/min for 5 min, disk reaches 90% |
+| `disk_logs` (`verbose_logging`) | Admin switch turns on verbose logging into `/sandbox/app/logs` | ~0.5 disk pts/min | growth >=0.2 pts/min for 5 min |
+| `memory_leak` (`unbounded_cache`) | `GET /report/{key}` with unique keys, unbounded cache | ~+20 RAM pts in 15 min | system RAM up >=15 pts, capped by `MemoryMax` |
+| `service_down` (`db_retry_loop`) | Stop `postgresql.service`, retry loop with short delay & failure log | n/a | CPU level changes by >=10 pts for >=60 s |
+| `config_error` (`workers`) | `settings.yaml` interval set to 0, workers spin | n/a | CPU up >=30 pts |
+
+---
+
+### Prompt V1-6a: Fault Label Schema (Mac only)
+
+#### Plan
+
+**Goal**: Define the label contract between the testbed and the V2 comparison tool: a documented JSON schema, a shared example file, a validated `FaultLabel` Pydantic model, and an atomic, append-only `LabelStore`. NOT in this prompt: fault scripts, `make fault-*` targets, anything that starts/stops a fault, or the `mendro`-side loader.
+
+**Files created**:
+- `docs/fault_label_schema.md` — full specification of fields, `[onset_ts, end_ts)` half-open window, POSIX guest-clock timestamps, `end_ts: null` while running, `schema_version: 1`, allowed `fault_type` and `mode` values, immutability/no-delete rule, and cross-package contract-test approach.
+- `docs/examples/fault_label_example.json` — one valid completed label shared as the contract file for V2.
+- `testbed/faults/__init__.py` — docstring only, zero side effects on import.
+- `testbed/faults/labels.py` — `FaultType` enum, `FaultMode` enum (or Literal), `Clock` protocol, frozen `FaultLabel` (`extra="forbid"`), and `LabelStore(labels_dir, clock)` with `start()`, `complete()`, `load()`, `list_runs()` (and zero delete methods or delete calls).
+- `testbed/tests/test_labels.py` — unit, safety, atomicity, AST no-deletion, contract, and boundary tests.
+
+**Tests written first (TDD)**:
+1. Model validation: JSON round-trip, frozen check, rejects bad `schema_version`, unknown `fault_type`, unknown `mode`, bad `run_id` (empty, `../x`, `a/b`, `a.b`, >64 chars, spaces), non-finite `onset_ts`/`end_ts` (`nan`, `inf`), `end_ts <= onset_ts`, `bool` or `str` in `params`, extra fields.
+2. Store safety (`tmp_path` + `FakeClock`): `start` writes `<run_id>.json` with `end_ts: null`; `start` twice with same `run_id` refused and first file unchanged; `complete` sets `end_ts` and preserves all other fields; `complete` twice refused; `complete` unknown run refused; `complete` with clock `<= onset_ts` refused; `load` validates and rejects corrupted/hand-edited bad file; `list_runs` returns sorted run IDs and ignores non-label/temp files; missing `labels_dir` raises; symlinked `labels_dir` or symlinked label file refused; traversal `run_id` never touches filesystem.
+3. Atomicity: monkeypatch `os.replace` to raise on write and assert no label file and no stray temp file remains.
+4. No deletion: AST scan of `testbed/faults/` confirms zero calls to `unlink`, `rmtree`, `remove`, `rmdir`, `truncate`, or `os.remove`.
+5. Contract: loads `docs/examples/fault_label_example.json` with `FaultLabel`, verifies it validates and matches the field table and `fault_type` values in `docs/fault_label_schema.md`.
+6. Boundary & import safety: `testbed/faults` imports nothing from `mendro`, `testbed.shopapp`, or `testbed.load`; importing has no side effects.
+
+**Verification commands**:
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`
+
+**Commits (one per concern)**:
+1. `docs: fault label schema and contract example` (`docs/fault_label_schema.md`, `docs/examples/fault_label_example.json`)
+2. `testbed: FaultLabel model and validation tests` (`testbed/faults/__init__.py`, `testbed/faults/labels.py` model, `testbed/tests/test_labels.py`)
+3. `testbed: atomic append-only LabelStore` (`testbed/faults/labels.py` store, `testbed/tests/test_labels.py`)
+4. `docs: record V1-6a fault label schema in PROGRESS.md` (`PROGRESS.md`)
+
+#### What Passed
+1. **Schema Document & Example (`docs/fault_label_schema.md`, `docs/examples/fault_label_example.json`)**:
+   - Comprehensive schema documentation detailing fields, half-open interval `[onset_ts, end_ts)`, POSIX seconds from guest clock, `end_ts: null` while running, `schema_version: 1`, allowed `fault_type` and `mode` values, append-only lifecycle, and the contract-testing approach where neither side imports the other.
+   - Standard example file `docs/examples/fault_label_example.json` verified to match all field definitions and constraints.
+2. **`FaultLabel` Model (`testbed/faults/labels.py`)**:
+   - Frozen Pydantic model (`extra="forbid"`) with fields: `schema_version: Literal[1]`, `run_id: str` matching `^[A-Za-z0-9_-]{1,64}$`, `fault_type: FaultType` enum (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, `config_error`), `mode: FaultMode` enum (`realistic`, `accelerated`), `onset_ts: float`, `end_ts: float | None = None`, `params: dict[str, int | float]`.
+   - Strict validators: `schema_version` rejects bool, `run_id` rejects dots, slashes, spaces, or traversal strings, `onset_ts` and `end_ts` reject `nan`/`inf`, `end_ts` must be strictly greater than `onset_ts` when present, `params` strictly rejects bool/string values and non-finite floats.
+3. **`LabelStore` (`testbed/faults/labels.py`)**:
+   - Injected `labels_dir: Path` and `Clock` protocol.
+   - Refuses if `labels_dir` is missing, not a directory, or a symlink.
+   - `start(run_id, fault_type, mode, params) -> FaultLabel`: writes `<run_id>.json` with `end_ts: null`, refusing if run_id already exists.
+   - `complete(run_id) -> FaultLabel`: updates `end_ts` from clock, refusing if run_id not found, if already completed, or if clock is not later than onset.
+   - `load(run_id) -> FaultLabel`: loads and validates against `FaultLabel`.
+   - `list_runs() -> list[str]`: returns sorted list of valid run IDs, ignoring temp files (`.run.*.tmp`), hidden files, and non-`.json` files.
+   - Security invariants: resolved path must have `labels_dir.resolve()` as exact parent; traversal attempts fail before filesystem access; symlinked label files are rejected.
+   - Atomic writes via `tempfile.NamedTemporaryFile` + `fsync` + `os.replace`; simulated `os.replace` failure leaves zero files and zero stray temp files.
+   - Immutability: zero delete functions (`unlink`, `rmtree`, `remove`, `rmdir`, `truncate`, `os.remove`) across the package, verified by AST scan.
+4. **Contract & Boundary Verification (`testbed/tests/test_labels.py`)**:
+   - Contract test loads `docs/examples/fault_label_example.json` with `FaultLabel`, verifying valid structure, and parses `docs/fault_label_schema.md` tables asserting exact 1:1 match for field names and `fault_type` values.
+   - AST boundary test verifies `testbed/faults` imports nothing from `mendro`, `testbed.shopapp`, or `testbed.load`.
+   - Import safety verifies importing `testbed.faults` installs no signal handlers and starts no threads.
+5. **Verification**:
+   - `make testbed-test`: **231 passed in 8.08s** (0 warnings)
+   - `make lint`: All checks passed, 151 files formatted
+   - `make typecheck`: Success in 88 strict files and 150 full files
+   - `make arch`: 13 contracts kept, 0 broken
+   - `make check`: **741 passed, 8 deselected** in 173.26s (98% backend coverage)
+
+#### What Failed
+- Nothing.
+
+#### What is Next
+- V1-4b: Systemd service units (`shopapp.service`, `shopload.service`, `mendro-agent.service`) and sudoers configuration (`testbed/sudoers/mendro-testbed`) for VM deployment.
+- V1-6b: Fault injection scripts (`testbed/faults/disk_temp.py`, `disk_logs.py`, `memory_leak.py`, `service_down.py`, `config_error.py`) and CLI entrypoint.
+
+#### What V1-6b (Fault Scripts) Will Need From This Store
+- `LabelStore.start(run_id, fault_type, mode, params)` called at fault start to write `<run_id>.json` with `end_ts: null` and exact fault parameters.
+- `LabelStore.complete(run_id)` called on fault termination (or when `--max-duration` elapses) to record the stop timestamp.
+- Default `labels_dir` sourced from `testbed.settings.load_settings().labels_dir` (`/var/lib/mendro-testbed/labels`), overrideable via `TESTBED_LABELS_DIR` environment variable.
+
+#### What the V2 Mendro-Side Contract Test Must Read
+- `docs/examples/fault_label_example.json` must be loaded by the `mendro` comparison tool (`backend/tests/detector/test_fault_label_contract.py`).
+- The `mendro` test will validate the example against `mendro`'s own internal label reader model without importing `testbed` (neither package imports the other).
+- Assertions: `schema_version == 1`, valid `run_id`, recognized `FaultType`, valid half-open interval `[onset_ts, end_ts)` where `end_ts > onset_ts`, and numeric `params`.
+
+---
+
+### Phase V1-Mac-Audit: Standards Audit and Checkpoint
+
+#### Plan
+1. Execute and document the 10 evidence checks across `testbed/` with real command outputs.
+2. Audit `testbed/` against the 10 engineering standards and classify findings as FIX NOW or LEAVE.
+3. Fix any finding classified FIX NOW with tests first, without weakening existing tests.
+4. Verify all verification gates (`testbed-test`, `lint`, `typecheck`, `arch`, `check`).
+5. Record the final Mac checkpoint and remaining VM deliverables in `PROGRESS.md`.
+
+#### Part 1: Evidence Checks (Real Command Outputs)
+
+1. **Deletion Code**:
+   Command: `grep -rnE "unlink|rmtree|remove\(|os\.remove|rmdir|truncate" testbed/ --include="*.py"`
+   - `testbed/shopapp/app.py:216:            resolved_path.unlink()` (Production code: healthy mode export cleanup targeting strictly the single file created for that request, resolved via `SandboxGuard.resolve`).
+   - `testbed/faults/labels.py`: 0 hits (no deletion code in faults).
+   - Test files (`testbed/tests/test_config.py:116`, `testbed/tests/test_labels.py:133`, `testbed/tests/test_labels.py:382` AST check for zero `.unlink`/`.rmdir`/`os.remove` in `testbed/faults/`).
+   - Conclusion: PASS. Production deletion exists ONLY in the healthy-mode export cleanup.
+
+2. **Retry Loop Bound**:
+   - Constants: `DEFAULT_MAX_RETRY_ATTEMPTS = 5` and `DEFAULT_RETRY_DELAY_S = 0.05` in `testbed/shopapp/app.py`.
+   - Test: `testbed/tests/test_retry.py::TestDatabaseRetryLoop::test_fault_bounded_attempts_with_sleeps_and_logs` proves it stops deterministically with `FakeSleeper` (`db.call_count == 5`, `sleeper.sleeps == [0.05, 0.05, 0.05, 0.05]`).
+   - Conclusion: PASS.
+
+3. **Worker Clamp and Config Leniency**:
+   - Clamp: Applied in `testbed/shopapp/workers.py:100` (`self.count = max(1, min(background_workers, MAX_WORKERS))` where `MAX_WORKERS = 16`), not in `AppConfig`.
+   - Leniency Test: `testbed/tests/test_config.py::TestConfigStoreLoad::test_faulty_but_well_typed_values_load` proves `background_workers: 8`, `reload_interval_s: 0.0`, and `report_interval_s: 0.0` load without error.
+   - Conclusion: PASS.
+
+4. **Admin Host Check**:
+   - Test: `testbed/tests/test_faults.py::TestAdminEndpoints::test_admin_forbidden_from_unauthorized_host` proves client with IP `192.168.1.100` receives status code 403 on `/admin/faults` GET and POST.
+   - Conclusion: PASS.
+
+5. **Threads**:
+   - Real threads: Zero background threads left running after any test.
+   - Single real thread test: `testbed/tests/test_workers.py::TestWorkerPoolUnit::test_deterministic_single_start_and_stop_threads` starts 2 threads in a `WorkerPool` and cleanly joins them via `pool.stop(timeout_s=0.5)` with `pool.running_threads_count == 0`.
+   - Conclusion: PASS.
+
+6. **Healthy Defaults**:
+   - Export: `testbed/tests/test_export.py::TestExportEndpoint::test_healthy_leaves_zero_files` proves 5 sequential `GET /export` requests leave `len(list(tmp_dir.glob("*.csv"))) == 0`.
+   - Cache: `testbed/tests/test_reports.py::TestReportEndpoint::test_healthy_cache_never_exceeds_bound` proves 10 requests to unique keys keep cache bounded at `len(cache) == 3`.
+   - Conclusion: PASS.
+
+7. **Load Client Hardening**:
+   - `testbed/load/client.py`: `HttpxClient` initializes `httpx.Client(trust_env=False, follow_redirects=False)` and calls `_validate_loopback_url(base_url)` using `urllib.parse.urlparse` to enforce scheme `http` and host in `{"127.0.0.1", "::1", "localhost"}`.
+   - Guard order: `testbed/load/__main__.py` calls `guard = guard_from_settings(); guard.require_mounted()` at lines 62-67 BEFORE constructing `HttpxClient(args.base_url)` at line 84.
+   - Conclusion: PASS.
+
+8. **Host Independence**:
+   - `TESTBED_SANDBOX_ROOT` and `require_mounted`: All tests use `monkeypatch.setenv("TESTBED_SANDBOX_ROOT", str(tmp_path))` or direct instantiation `SandboxGuard(tmp_path / "sandbox", ...)`.
+   - `/sandbox` on Mac vs VM: `test_default_guard_refuses_on_mac_when_sandbox_not_mounted` skips cleanly if `/sandbox` exists and is a mount point (`os.path.ismount`), and asserts refusal otherwise. No test fails if `/sandbox` exists or is absent.
+   - Conclusion: PASS.
+
+9. **Label Store**:
+   - Exclusive start: `testbed/faults/labels.py:173-174` checks `if target.exists(): raise FileExistsError(...)`.
+   - Atomic write: `testbed/faults/labels.py:141-152` uses `tempfile.NamedTemporaryFile(dir=self._resolved_dir, prefix=f".{target.stem}.", suffix=".tmp")` followed by `tmp.flush()`, `os.fsync(tmp.fileno())`, and atomic `os.replace(tmp.name, target)`.
+   - Conclusion: PASS.
+
+10. **Defect-to-Fault-Signature Table**:
+    - The mapping table for Phase V1-7 exists in `PROGRESS.md:741-750` detailing `disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, and `config_error` mechanisms, accelerated modes, and minimum signature thresholds.
+    - Conclusion: PASS.
+
+#### Part 2: Standards Audit (testbed/ Package)
+
+| # | Standard | Findings | Classification | Justification |
+|---|---|---|---|---|
+| 1 | DRY | `FakeClock`, `FakeSleeper`, `config_dir`, `build_load_profile` centralized in `testbed/tests/conftest.py`. No duplicate doubles. | LEAVE | Code is DRY; shared fixtures in one place. |
+| 2 | KISS / YAGNI | All properties in `TestbedSettings` and `AppConfig` are used and required for sandbox isolation and fault runner. | LEAVE | Simple and focused; no speculative options. |
+| 3 | SOLID | SRP: single responsibility per module. OCP/DIP: `Clock`, `LoadClient`, `DatabaseStore` protocols with injected fakes. LSP/ISP: minimal protocols. | LEAVE | Adheres strictly to SOLID principles. |
+| 4 | Separation of Concerns | 0 production files import from `tests/`. 0 imports of `mendro` from `testbed/` (verified by AST tests). | LEAVE | Strict physical separation maintained. |
+| 5 | Clean Architecture | Clear dependency direction: `testbed/faults` and `testbed/load` do not import `shopapp` or each other. Contract via schema JSON. | LEAVE | Clean boundaries intact. |
+| 6 | Coupling & Cohesion | Highly cohesive domain modules (`shopapp`, `load`, `faults`); loose coupling via protocols and DI. | LEAVE | Decoupled cleanly. |
+| 7 | Security by Design | Path resolution verified by `SandboxGuard.resolve`; symlinks rejected; loopback restricted URL and admin checks; atomic replace writes. | LEAVE | Secure by construction. |
+| 8 | Design Patterns | Factory function `guard_from_settings()`, protocols for clocks and clients, atomic file writing pattern. | LEAVE | Idiomatic and consistent. |
+| 9 | Testing Quality | All 231 tests pass deterministically in ~7.7s. Gap identified: `test_faulty_but_well_typed_values_load` lacked explicit `report_interval_s: 0` assertion. | **FIX NOW** | Fixed in `testbed/tests/test_config.py` with assertion that `report_interval_s: 0` loads cleanly. |
+| 10 | Refactoring Safety | Mypy `--strict` passes with 0 errors across 150 files. No bare `except:`, 0 `except Exception:`. All `type: ignore` qualified with error codes. | LEAVE | Safe, typed, and fully covered. |
+
+#### Fixes Applied
+- **Commit `99b2699`**: `testbed: test that background_workers and report_interval_s 0 load` in `testbed/tests/test_config.py`.
+
+#### Verification Gates Results (Mac)
+- `make testbed-test`: **231 passed in 7.76s** (0 warnings).
+- `make lint`: **All checks passed! 151 files already formatted.**
+- `make typecheck`: **Success: no issues found in 150 source files** (`--strict` mode).
+- `make arch`: **13 contracts kept, 0 broken.**
+- `make check`: **741 passed, 8 deselected in 202.17s** (98% test coverage).
+
+#### Mac Checkpoint Summary & Remaining VM Deliverables
+All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The working tree is clean.
+
+**Remaining Deliverables for the VM Session**:
+1. **Phase V1-4b (VM Systemd & Sudoers)**:
+   - `testbed/systemd/shopapp.service`, `testbed/systemd/shopload.service`, `testbed/systemd/mendro-agent.service`.
+   - `testbed/sudoers/mendro-testbed` (least privilege for `mendro` service user).
+2. **Phase V1-5 (Sandbox & Reset Scripts)**:
+   - `testbed/scripts/create_sandbox.sh` (`make sandbox`).
+   - `testbed/scripts/create_ballast.sh`.
+   - `testbed/scripts/reset_sandbox.sh` (`make reset`).
+3. **Phase V1-6b (Fault Scripts & Runner)**:
+   - `testbed/faults/{disk_temp_files,disk_logs,memory_leak,service_down,config_error}.py`.
+   - `testbed/faults/runner.py` / CLI entrypoint (`python -m testbed.faults`).
+   - Make targets: `make fault-temp`, `make fault-logs`, `make fault-memory`, `make fault-db`, `make fault-config`.
+4. **Phase V1-7 (Signature Check)**:
+   - `testbed/scripts/signature_check.py` (`make signature-check`).
+   - Automated baseline measurement and verification against VM Fault Signatures Table.
+5. **Phase V1-8 (VM Close-Out)**:
+   - Execution of standards audit in the VM.
+   - Verification of manual remediation procedures per fault.
+   - Final developer sign-off and UTM baseline snapshot.
+
+---
+
+### Phase V1-4b: Composition Root, Systemd Units, Sudoers Text, VM Runbook
+
+#### Plan
+- **Goal**: Produce everything the VM session needs to run the shop app and load generator as services, as TEXT plus tested code. Zero execution of services, database, systemd, or sudoers on Mac.
+- **Files**:
+  - `testbed/shopapp/__main__.py`: CLI entrypoint with `--host 127.0.0.1` and `--port` (1024-65535) validation; `SandboxGuard.require_mounted()` before building runtime; `build_runtime(settings, db, clock, sleeper)` pure factory function returning `tuple[FastAPI, WorkerPool]`; `PostgresShopDatabase` construction from peer DSN; lazy uvicorn import and execution; clean SIGINT/SIGTERM handlers and worker pool shutdown.
+  - `testbed/requirements-vm.txt`: Add `uvicorn==0.54.0` pinned to version on Mac with one-line rationale.
+  - `testbed/systemd/shopapp.service`: Hardened systemd unit running as `mendro` with `MemoryMax=1G`, `ReadWritePaths=/sandbox`, `ProtectSystem=strict`, `NoNewPrivileges=true`, no `[Install]`.
+  - `testbed/systemd/shopload.service`: Hardened systemd unit running `testbed.load` with finite duration, `Requires=shopapp.service`, no `[Install]`.
+  - `testbed/systemd/mendro-agent.service`: Stub unit marked with prominent "NOT READY: do not install or start before V2-3", no `[Install]`.
+  - `testbed/sudoers/mendro-testbed`: Exactly 16 rules for `mendro` running `/usr/bin/systemctl {start,stop,restart,is-active}` against the 4 services, no wildcards, no shell access.
+  - `docs/examples/settings.yaml`: Initial healthy application configuration.
+  - `docs/runbooks/v1-4b-vm-steps.md`: Exact, copy-pasteable VM step-by-step instructions for developer.
+- **Tests First**:
+  - `testbed/tests/test_shopapp_main.py`: Test `__main__` import safety (no side effects, no uvicorn in sys.modules, signal unchanged); host and port validation; mount guard refusal before DB or uvicorn; `build_runtime` returns valid app and unstarted pool; DSN default and env override without logging/printing.
+  - `testbed/tests/test_systemd_and_sudoers.py`: Text parser tests for all 3 unit files (User=mendro, no [Install], hardening flags, MemoryMax, finite duration, NOT READY comment); sudoers file parser (16 exact rules, no wildcards, no ALL); runbook validation (no `systemctl enable`, no trailing `#` comments, no mendro-agent installation).
+- **Verification Commands**:
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make testbed-test`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make lint`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make typecheck`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make arch`
+  - `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check`
+
+---
+
+### Phase V1-4c: Fix-up from Review
+
+#### Plan
+- **Goal**: Address all 6 review findings from V1-4b (tests first, then one commit per fix, Mac only).
+- **Fixes**:
+  1. `testbed/sudoers/mendro-testbed`: Change `(ALL)` to `(root)` and update `test_systemd_and_sudoers.py` to assert run-as is `(root)` and rule count is 16.
+  2. `testbed/systemd/shopapp.service`: Increase `MemoryMax=3G` with comment explaining the 15% of 12 GB (~1.8 GB) memory_leak signature cap; update unit test to parse `MemoryMax` >= 2G.
+  3. `testbed/shopapp/__main__.py`: Use `parse_args` instead of `parse_known_args`; catch `SystemExit` to return its code; support `--help` returning 0 before mount guard; test unknown flag and `--help` behavior.
+  4. `testbed/shopapp/__main__.py`: Add `allowed_hosts` parameter to `build_runtime` defaulting to `{"127.0.0.1", "::1"}` (removing `"testclient"` and `"localhost"` from production defaults); update existing test to pass `"testclient"` explicitly and add test for default set.
+  5. `testbed/faults/labels.py`: Make `LabelStore.start` create exclusively via temp file + `os.link(temp, target)` with temp cleanup so `FileExistsError` is atomic even if `exists()` is bypassed; preserve `os.replace` in `complete()` and keep the no-deletion AST test passing without weakening it.
+  6. `docs/runbooks/v1-4b-vm-steps.md`: Update sudoers install (`sudo visudo -cf`, `sudo install -m 0440 -o root -g root`, `sudo visudo -cf`), add `sudo -n` verification rules (`shopapp.service` passes, `ssh` refused), use `sudo systemctl start shopload.service` and `vmstat 5 60` instead of direct run + `top -b -n 1`.
+- **Verification**: `make testbed-test` (247 passed, 0 warnings), `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Outcome**: All 6 fixes committed individually (`d841061`, `e1afeda`, `4792ef3`, `928408b`, `29b2a72`, `e805f4c`). Working tree clean.
+
+---
+
+### Phase V1-4d: Load Summary Output and Calibration Runbook
+
+#### Plan
+- **Goal**: Print a deterministic, pasteable `key: value` load summary in `testbed/load`, return non-zero when error rate > 50%, expose `--tick-s`, and write the VM load calibration runbook (Mac only).
+- **Files**:
+  - `testbed/load/runner.py`: Add pure helpers `compute_error_rate(summary)` and `format_summary(summary)` returning stable `key: value` lines (`steps`, `total_sent`, `sent_by_kind`, `success_count`, `errors`, `expected_rejections`, `clamped_steps`, `error_rate`).
+  - `testbed/load/__main__.py`: Print `format_summary(summary)`, exit non-zero if `compute_error_rate(summary) > 0.5`, and expose `--tick-s` (default `1.0`).
+  - `docs/runbooks/v1-4d-load-calibration.md`: Copy-pasteable VM calibration sweep for rates `50`, `100`, `200` with `vmstat 5 24`, `/health` checks, 60 s cooldowns, and results table labelled `"VM output, pasted by developer"`.
+  - `testbed/tests/test_load_cli.py`: Tests for `format_summary`, zero-sent error rate, `main()` exit code >50% vs <=50%, `--tick-s` wiring, and `v1-4d-load-calibration.md` runbook checks.
+- **Verification**: `make testbed-test` (266 passed, 0 warnings), `make lint` (50 files formatted, all checks passed), `make typecheck` (49 files checked, no issues), `make arch` (13 kept, 0 broken), `make check` / backend tests (741 passed, 8 deselected).
+- **Outcome**:
+  - Pure functions `compute_error_rate(summary)` and `format_summary(summary)` in `testbed/load/runner.py`.
+  - Added `--tick-s` CLI argument, summary output, and >50% error rate exit code 1 to `testbed/load/__main__.py`.
+  - Created `docs/runbooks/v1-4d-load-calibration.md` with calibration sweep (50, 100, 200 rps), `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table template.
+  - Added 19 new tests in `testbed/tests/test_load_cli.py` (total 24 tests in module, total 266 in testbed suite). All pass.
+  - Verification gates pass: testbed 266 passed, lint clean, typecheck clean, arch clean, backend 741 passed. Working tree clean.
+
+---
+
+### Phase V1-4e: Concurrent Load Runner and Re-calibration Runbook
+
+#### Plan
+- **Goal**: Implement concurrent request execution for `LoadRunner` via an injected `RequestExecutor` protocol, maintain strict plan-order tallying and determinism, expose `--workers` (1..8, default 4) and default `--tick-s` to 0.25 on the CLI, record Decision 0013, and provide `docs/runbooks/v1-4e-load-recalibration.md` (Mac only).
+- **Files**:
+  - `testbed/load/executor.py`: Define `FutureLike` and `RequestExecutor` protocols, `SyncExecutor` (runs inline, default for tests and single-worker), and `ThreadExecutor` (wraps `concurrent.futures.ThreadPoolExecutor`, worker range 1..8 validation).
+  - `testbed/load/runner.py`: Add `executor` param to `LoadRunner` (default `SyncExecutor`); main thread plans, binds, and restocks; worker calls `client.request` returning `Response`; main collects results in plan order; late steps tracked when batch exceeds `tick_s`; sleep remainder; add `late_steps`, `workers`, `elapsed_s`, and `achieved_rps` to `RunSummary` and `format_summary`.
+  - `testbed/load/__main__.py`: Add `--workers` (1..8, usage error on invalid), change `--tick-s` default to 0.25; construct `ThreadExecutor` after mount guard and loopback check; clean shutdown on exit.
+  - `docs/decisions/0013-concurrent-load-runner.md`: Document concurrent runner decision, determinism scope (plan and summary deterministic, arrival order decoupled), VM saturation motivation (sequential runner saturated at ~27-31 req/s).
+  - `docs/runbooks/v1-4e-load-recalibration.md`: VM recalibration runbook for rates 50, 100, 150 with `--workers 4`, `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table.
+  - `testbed/tests/test_load_concurrency.py` (and additions in `testbed/tests/test_load_cli.py`): Tests first for sync vs reversed order determinism, worker exception handling, late step pacing, no overlapping batches, ThreadExecutor validation & thread safety on import, CLI `--workers` rejection (0 and 9) before guard, CLI defaults, and format_summary additions.
+- **Verification**: `make testbed-test`, `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Outcome**:
+  - Defined `FutureLike` and `RequestExecutor` protocols, `SyncExecutor` (runs inline, default for tests and single-worker), and `ThreadExecutor` (wraps `concurrent.futures.ThreadPoolExecutor`, worker range 1..8 validation) in `testbed/load/executor.py`.
+  - Updated `LoadRunner` in `testbed/load/runner.py` with injected executor, plan-order tallying in main thread, worker exception trapping to `Response(status=0, ok=False)`, step pacing against `tick_s`, late step tracking without sleep, and summary fields `late_steps`, `workers`, `elapsed_s`, and `achieved_rps`.
+  - Added `--workers` (1..8, usage error on invalid values before mount guard) and changed default `--tick-s` to 0.25 in `testbed/load/__main__.py`.
+  - Recorded architecture rationale and VM throughput motivation in `docs/decisions/0013-concurrent-load-runner.md`.
+  - Added `docs/runbooks/v1-4e-load-recalibration.md` with recalibration sweep commands for 50, 100, 150 req/s with `--workers 4`, `vmstat 5 24`, health checks, 60s cooldowns, and VM output results table template.
+  - Added 9 tests in `testbed/tests/test_load_concurrency.py` and 10 tests in `testbed/tests/test_load_cli.py` (total 285 tests in testbed suite). All pass.
+  - Verification gates pass: testbed 285 passed (0 warnings), lint clean, typecheck clean, arch clean (13 kept, 0 broken), backend 741 passed. Working tree clean.
+
+---
+
+### Phase V1-5: Sandbox Scripts, Ballast and Reset
+
+#### Plan
+- **Goal**: Implement `make sandbox` command printer (single source of truth shared with the runbook), `ballast` disk-target tool, and `make reset` with pure planning, port/adapter separation, single-function sandboxed deletion, baseline band verification, and VM runbook (Mac only).
+- **Files**:
+  - `testbed/scripts/__init__.py`: Package marker (no import side effects, no `mendro` import).
+  - `testbed/scripts/ports.py`: `ServiceControl`, `MetricsReader`, `Clock`, `Sleeper` protocols and unit allowlist (`shopapp.service`, `shopload.service`, `postgresql.service`).
+  - `testbed/scripts/adapters.py`: `SystemdServiceControl` (argument-list `sudo -n /usr/bin/systemctl` only), `PsutilMetricsReader`, `SystemClock`, `SystemSleeper` (constructed only in `main()` after `SandboxGuard.require_mounted()`).
+  - `testbed/scripts/sandbox.py`: Single source of truth for the 2 GB ext4 loopback sandbox commands (`make sandbox` prints, never runs).
+  - `testbed/scripts/ballast.py`: Idempotent ballast file generator targeting 10–80% disk usage (default 50%) via `SandboxGuard.resolve`.
+  - `testbed/scripts/baseline.py`: Frozen `BaselineBand` (proposed defaults from Decision 0014 calibration, marked "proposal, confirm in VM") and `verify_baseline` with injected `MetricsReader` and `Sleeper`.
+  - `testbed/scripts/reset.py`: Pure `plan_reset(settings, listing)` returning frozen `ResetPlan`, `execute_reset` with single-function sandboxed deletion, `--seed`, `--dry-run`, and `main(argv)`.
+  - `Makefile`: Add `sandbox`, `ballast`, `reset` targets.
+  - `docs/runbooks/v1-5-sandbox-reset.md`: Developer VM runbook sharing exact sandbox commands from `sandbox.py`.
+  - `testbed/tests/test_sandbox_commands.py`, `testbed/tests/test_ballast.py`, `testbed/tests/test_baseline.py`, `testbed/tests/test_reset.py`, `testbed/tests/test_scripts_boundary.py`.
+- **Tests First**: Write failing tests for sandbox command printer, ballast calculation/idempotency/bounds, reset planning/symlinks/outside-sandbox refusal/hypothesis/execution order/AST single-deletion-function, baseline band/retries, CLI `--dry-run` and mount guard, and boundary imports.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - Implemented `testbed/scripts/` (`__init__.py`, `ports.py`, `adapters.py`, `sandbox.py`, `ballast.py`, `baseline.py`, `reset.py`), added `sandbox`, `ballast`, `reset` targets to `Makefile`, and created `docs/runbooks/v1-5-sandbox-reset.md`.
+  - `make sandbox` shares a single source of truth (`SANDBOX_COMMANDS`) with `docs/V1_TESTBED_DESIGN.md` and prints commands without executing.
+  - `ballast` idempotently targets 10–80% disk usage (default 50%) via `SandboxGuard.resolve`.
+  - `reset` uses pure `plan_reset`, executes through injected ports (`ServiceControl` allowlisted to `shopapp.service`, `shopload.service`, `postgresql.service` with argument-list `sudo -n /usr/bin/systemctl`), unlinks symlinks without following, and restricts all deletions to `_clear_directory_targets`.
+
+---
+
+### Phase V1-5b: Baseline Band from VM Measurement, Runbook Fix
+
+#### Plan
+- **Goal**: Update `BaselineBand` `ram_min` from `5.0` to `1.0` based on VM measurements (`4.00%` RAM, `27.83%`/`23.00%` CPU, `53.20%` disk), record `docs/decisions/0015-baseline-band.md`, fix `docs/runbooks/v1-5-sandbox-reset.md` section 4 so it never re-runs destructive sandbox creation commands (`fallocate`, `mkfs.ext4`, `fstab`, `mount`, `chown`), and record VM output in `PROGRESS.md` (Mac only).
+- **Files**:
+  - `testbed/tests/test_baseline.py`: Update RAM tests (`4.0%` in band, `0.5%` out of band).
+  - `testbed/tests/test_sandbox_commands.py`: Assert `docs/runbooks/v1-5-sandbox-reset.md` has no `fallocate`, `mkfs.ext4`, or `fstab` command blocks, one command per block, no trailing `#` comments.
+  - `testbed/scripts/baseline.py`: Set `ram_min = 1.0`, update comments to reflect VM confirmation/correction.
+  - `docs/decisions/0015-baseline-band.md`: Record VM measurements (`VM output, pasted by developer`), band decision, and note re-check in V1-7.
+  - `docs/runbooks/v1-5-sandbox-reset.md`: Replace section 4 with warning not to re-run creation commands, note that `make sandbox` only prints, and keep only `findmnt /sandbox` and `mkdir -p`.
+  - `PROGRESS.md`: Record V1-5 VM results (`VM output, pasted by developer`) and next step (`V1-6b`).
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac + VM)**:
+  - Updated `BaselineBand` `ram_min` from `5.0%` to `1.0%` (keeping `cpu_pct` `20.0%`–`32.0%` and `disk_pct` `40.0%`–`60.0%`), recorded in `docs/decisions/0015-baseline-band.md`.
+  - Fixed `docs/runbooks/v1-5-sandbox-reset.md` section 4 to warn against re-running `fallocate`, `mkfs.ext4`, `/etc/fstab`, `mount`, or `chown` on the existing V1-4b sandbox (running only `findmnt /sandbox` and `mkdir -p`), and noted that `make sandbox` only prints.
+  - **V1-5 VM Results** (`VM output, pasted by developer`):
+    - `reset --seed`: seeded `settings.yaml.good`.
+    - `make ballast` (target 50%): `df -h /sandbox` showed **54%** used (ext4 filesystem overhead).
+    - Two `make reset` runs with load running:
+      - Run 1: `cpu_pct` **27.83%**, `ram_pct` **4.00%**, `disk_pct` **53.20%**
+      - Run 2: `cpu_pct` **23.00%**, `ram_pct` **4.00%**, `disk_pct` **53.20%**
+    - Note: Two readings are few; baseline band will be re-checked during V1-7.
+  - Next step: **V1-6b** (Fault Scripts and Labels).
+
+---
+
+### Phase V1-6b: Fault Scripts and `make fault-*`
+
+#### Plan
+- **Goal**: Implement five reversible fault scripts (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`, `config_error`) in accelerated mode, backed by injected ports/adapters, label lifecycle orchestration, CLI (`start`, `stop`, `run`), `Makefile` `fault-*` targets, and VM runbook (Mac only).
+- **Files**:
+  - `testbed/loopback.py` & `testbed/load/client.py`: Move loopback URL validation to shared `testbed/loopback.py` (behaviour-preserving).
+  - `testbed/faults/ports.py`: `AdminPort`, `ConfigPort`, `Clock`, `Sleeper`, `ServiceControl` (reused from `testbed.scripts.ports`).
+  - `testbed/faults/adapters.py`: `HttpxAdminPort` (`http://127.0.0.1:8000`, `trust_env=False`, `follow_redirects=False`), `SandboxConfigPort` (`SandboxGuard.resolve`, atomic temp-file + `os.replace`, SHA-256 `.bak`), `RealClock`, `build_real_adapters`.
+  - `testbed/faults/faults.py`: One class per fault with idempotent `apply()` and `undo()`.
+  - `testbed/faults/runner.py`: `start_fault`, `stop_active_fault`, `run_fault` (baseline check, single active fault guard, label start/complete, rollback on apply failure / `finally` / signal).
+  - `testbed/faults/__main__.py`: CLI (`start`, `stop`, `run`, `--dry-run`, mount guard before adapter construction, signal handlers in `main()`).
+  - `Makefile`: `fault-temp`, `fault-logs`, `fault-memory`, `fault-db`, `fault-config`, `fault-stop`.
+  - `docs/runbooks/v1-6b-fault-scripts.md`: Developer VM runbook.
+  - `testbed/tests/test_fault_scripts.py`: Tests first for all 5 faults, checksummed `.bak`, orchestration, CLI, `--dry-run`, mount guard, and boundary rules.
+- **Tests First**: Write failing tests in `testbed/tests/test_fault_scripts.py`, show them failing, then implement.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - Extracted `validate_loopback_url` to `testbed/loopback.py` and imported it from `testbed/load/client.py` and `testbed/faults/adapters.py`.
+  - Implemented `testbed/faults/ports.py`, `adapters.py` (`HttpxAdminPort`, `SandboxConfigPort` with SHA-256 `.bak` and atomic `os.replace`, `RealClock`), `faults.py` (`DiskTempFilesFault`, `DiskLogsFault`, `MemoryLeakFault`, `ServiceDownFault`, `ConfigErrorFault`), `runner.py`, and `__main__.py` (`start`, `stop`, `run`, `--dry-run`, mount guard before adapter build, signal handlers in `main()`).
+  - Added `fault-temp`, `fault-logs`, `fault-memory`, `fault-db`, `fault-config`, and `fault-stop` to `Makefile`, and created `docs/runbooks/v1-6b-fault-scripts.md`.
+  - **V1-7 Finding (defects without accelerated rate knobs)**:
+    - `disk_temp_files` (`export_leak`) and `disk_logs` (`verbose_logging`) are boolean admin flags only in `testbed/shopapp`; neither `shopapp` nor `testbed/load` exposes an accelerated rate/size knob for them (unlike `memory_leak` which has `report_payload_kb`, and `config_error` which has `background_workers`/`report_interval_s`). Recorded here without inventing knobs; will be measured against minimum signatures in **V1-7**.
+  - Next step: **V1-7** (`make signature-check`), after running `docs/runbooks/v1-6b-fault-scripts.md` in the VM.
+
+---
+
+### Phase V1-6c: Fault Knobs from VM Measurements
+
+#### Plan
+- **Goal**: Add config-driven accelerated fault knobs (`cache_fill_kb_per_s`, `export_rows`, `TICK_WORK_ITERATIONS`) based on V1-6b VM measurements (`VM output, pasted by developer`), update `MemoryLeakFault` and `DiskTempFilesFault`, revise `config_error` minimum signature in design docs, and record `docs/decisions/0016-fault-knobs.md` (Mac only).
+- **Files**:
+  - `testbed/shopapp/config.py`: Add `cache_fill_kb_per_s: int = 0` and `export_rows: int = 100` (lenient, no range validation).
+  - `testbed/shopapp/reports.py`: Add `MAX_FILL_KB = 1_500_000` and `CacheFiller` (clock-driven, bounded by `MAX_FILL_KB` with `clamped` flag).
+  - `testbed/shopapp/workers.py`: Add `TICK_WORK_ITERATIONS = 10_000` (10x previous `1000`) and use it in `Worker.tick()`.
+  - `testbed/shopapp/app.py`: Wire `CacheFiller.step(...)` in `_maybe_reload_config()` and `export_rows` in `GET /export`.
+  - `testbed/faults/faults.py` & `testbed/faults/__main__.py`: Update `MemoryLeakFault` (`cache_fill_kb_per_s=2048`) and `DiskTempFilesFault` (`export_rows=400`, 4x default).
+  - `docs/V1_TESTBED_DESIGN.md`, `docs/VM_TRACK_DESIGN.md`, `docs/decisions/0016-fault-knobs.md`.
+  - `testbed/tests/test_fault_knobs.py`, `testbed/tests/test_fault_scripts.py`, `testbed/tests/test_workers.py`.
+- **Tests First**: Write failing tests for new config fields, `CacheFiller` clock-driven fill and `MAX_FILL_KB` ceiling, healthy cache/export behaviour, `export_rows` in `/export`, `TICK_WORK_ITERATIONS` usage, and updated `MemoryLeakFault`/`DiskTempFilesFault` apply/undo.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - **V1-6b VM Measurements** (`VM output, pasted by developer`):
+    - `disk_temp_files`: ~0.4 disk points/min with `export_leak` on (target 1.5).
+    - `disk_logs`: ~1.7 disk points/min, 106 MB in ~3 min (passes; faster than 0.5 target).
+    - `memory_leak`: app RSS grew ~5.5 MB in ~3 min (~30 KB/s; target ~2 MB/s).
+    - `service_down`: CPU fell from ~26% to ~2% busy (`db_ok: false`); passes (direction is down).
+    - `config_error`: `background_workers: 8`, `report_interval_s: 0` gave ~+5 points CPU (one core ceiling under the GIL).
+  - **Changes**:
+    - Added `cache_fill_kb_per_s` (default `0`) and `export_rows` (default `100`) to `AppConfig` (lenient, hot-reloaded).
+    - Added `CacheFiller` (capped at `MAX_FILL_KB = 1_500_000`) called from `_maybe_reload_config()`, and updated `MemoryLeakFault` to set `cache_fill_kb_per_s: 2048` (proposal, ~2 MB/s) instead of `report_payload_kb`.
+    - Updated `/export` to write `export_rows` data rows, and updated `DiskTempFilesFault` to set `export_rows: 400` (proposal: `0.4 * 4 = 1.6` disk points/min vs 1.5 target, to be confirmed in V1-7).
+    - Added `TICK_WORK_ITERATIONS = 10_000` (10x previous `1000`) to `Worker.tick()`, revised `config_error` minimum signature to `CPU up at least 15 points (single-core ceiling under the GIL; measured +5 with the current tick)` in `docs/V1_TESTBED_DESIGN.md` and `docs/VM_TRACK_DESIGN.md`, and recorded `docs/decisions/0016-fault-knobs.md`.
+  - **What V1-7 (`make signature-check`) must measure for each fault**:
+    - `disk_temp_files`: disk growth >= 0.5 points/min for 5 min (confirm `export_rows=400` reaches ~1.5 points/min and stays < 2.0 points/min) and disk reaches 90%.
+    - `disk_logs`: disk growth >= 0.2 points/min for 5 min (confirm ~1.7 points/min).
+    - `memory_leak`: system RAM up >= 15 points and leak capped by `MemoryMax` (confirm `cache_fill_kb_per_s=2048` achieves ~2 MB/s).
+    - `service_down`: CPU level change >= 10 points for >= 60 s (confirm ~26% -> ~2% drop).
+    - `config_error`: CPU up >= 15 points (confirm `TICK_WORK_ITERATIONS=10_000` reaches single-core ceiling).
+  - Next step: **V1-7** (`make signature-check`).
+
+---
+
+### Phase V1-6d: Make the Fault Knobs Work
+
+#### Plan
+- **Goal**: Fix the three fault-knob gaps observed in the VM (`VM output, pasted by developer`): distinct 1 KB payloads in `CacheFiller`, `EXPORT_ROW_PAD_BYTES` (1024) row padding in `/export` with `export_rows=200` proposal, and live `WorkerPool.apply_config` (live interval read + dynamic worker thread scale-up/scale-down) (Mac only).
+- **Files**:
+  - `testbed/shopapp/reports.py`: Store distinct 1 KB `bytes` payload per entry in `CacheFiller`; allow `str | bytes` in `ReportCache`.
+  - `testbed/shopapp/app.py`: Add `EXPORT_ROW_PAD_BYTES = 1024` and pad `/export` data rows to fixed width.
+  - `testbed/faults/faults.py`: Update `DiskTempFilesFault` default `export_rows=200`.
+  - `testbed/shopapp/workers.py`: Make `Worker.run_loop` read current interval via callable/float and make `WorkerPool.apply_config` dynamically start/stop worker threads with per-worker stop events and injectable `thread_factory`.
+  - `docs/decisions/0016-fault-knobs.md` & `PROGRESS.md`: Record VM findings, V1-6d fixes, `export_rows=200` proposal arithmetic, and V1-7 measurement targets.
+  - `testbed/tests/test_fault_knobs.py`, `testbed/tests/test_workers.py`, `testbed/tests/test_fault_scripts.py`: Tests first.
+- **Tests First**: Write failing tests for distinct `CacheFiller` payload objects/total size, padded `/export` row size, `DiskTempFilesFault(export_rows=200)`, and live `WorkerPool` scaling/interval updates via `FakeSleeper` and fake `thread_factory`.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - **V1-6d VM Findings** (`VM output, pasted by developer`):
+    - `memory`: `cache_fill_kb_per_s: 2048` reached the app (`config_version: 2`), but RSS grew only ~270 KB/s because `CacheFiller` reused one shared `"X" * 1024` string.
+    - `temp files`: `export_rows: 400` gave ~0.3 disk points/min because rows were ~25 bytes each.
+    - `config error`: `workers: 8`, `interval: 0` raised CPU by nothing because `WorkerPool.start()` created threads once with startup count/interval and `apply_config()` only updated fields.
+  - **Changes**:
+    - `CacheFiller` (`testbed/shopapp/reports.py`): allocates a distinct 1 KB `bytes` object per entry, keeping `MAX_FILL_KB = 1_500_000` and `clamped`.
+    - `/export` (`testbed/shopapp/app.py`, `testbed/faults/faults.py`): pads each data row to `EXPORT_ROW_PAD_BYTES = 1024` (~1 KB/row) and sets `DiskTempFilesFault` starting proposal to `export_rows: 200` (target ~1.5 disk points/min of 2 GB ≈ 30–50 MB/min; actual export call rate to be measured in V1-7).
+    - `WorkerPool` (`testbed/shopapp/workers.py`): workers read the current interval on every loop iteration, and `apply_config()` dynamically starts extra threads or signals surplus ones to exit via per-worker stop events (clamped at `MAX_WORKERS = 16`). `TICK_WORK_ITERATIONS` kept unchanged at `10_000`.
+  - **What V1-7 (`make signature-check`) must measure** (all numbers remain proposals):
+    - `disk_temp_files`: actual `/export` call rate and disk growth (target ~1.5 points/min, min >= 0.5 points/min for 5 min, reach 90%).
+    - `disk_logs`: confirm >= 0.2 points/min for 5 min.
+    - `memory_leak`: confirm RSS growth ~2 MB/s with distinct 1 KB payloads, system RAM up >= 15 points, capped by `MemoryMax`.
+    - `service_down`: confirm CPU drop >= 10 points for >= 60 s.
+    - `config_error`: confirm live `WorkerPool` spin reaches >= +15 points CPU.
+  - Next step: **V1-7** (`make signature-check`).
+
+---
+
+### Phase V1-7: Signature Check
+
+#### Plan
+- **Goal**: Implement `make signature-check` (`testbed/signature/`) to run each of the five faults in accelerated mode, measure effects against pre-onset baselines, enforce safety abort limits (disk > 85%, RAM > 60%), write `evaluation/signature_check.csv`, and exit non-zero on any failure/abort (Mac only).
+- **Files**:
+  - `testbed/faults/faults.py`: One-line update `DiskTempFilesFault` `export_rows` proposal `200 -> 300`.
+  - `docs/V1_TESTBED_DESIGN.md`, `docs/VM_TRACK_DESIGN.md`, `docs/decisions/0016-fault-knobs.md`: Update `memory_leak` (10 points), `config_error` (CPU +10 OR cs down 5x), and `export_rows=300`.
+  - `testbed/signature/__init__.py`, `minimums.py`, `ports.py`, `adapters.py`, `measure.py`, `runner.py`, `report.py`, `__main__.py`.
+  - `Makefile`: Add `signature-check` target.
+  - `docs/runbooks/v1-7-signature-check.md`: Developer VM runbook.
+  - `testbed/tests/test_signature_check.py`, `testbed/tests/test_signature_boundary.py`, `testbed/tests/test_fault_scripts.py`.
+- **Tests First**: Write failing tests for `measure`, `runner` (order, reset before/after, finally undo, safety abort >85% disk / >60% RAM, signal handler, baseline failure), `minimums`, `report`/CSV path refusal, CLI (`--dry-run`, mount guard, `--only`), and boundary/no-deletion AST checks.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - Implemented `testbed/signature/` (`minimums.py`, `ports.py`, `adapters.py`, `measure.py`, `runner.py`, `report.py`, `__main__.py`), reusing `testbed.faults` start/stop and `testbed.scripts.reset` executor.
+  - Updated `DiskTempFilesFault` `export_rows` proposal `200 -> 300` (VM measured ~1.0 disk points/min at 200), revised `memory_leak` (10 points) and `config_error` (CPU +10 OR cs down 5x) minimums in `docs/V1_TESTBED_DESIGN.md` and `docs/VM_TRACK_DESIGN.md`, added `signature-check` to `Makefile`, and created `docs/runbooks/v1-7-signature-check.md`.
+  - **What V1-8 needs**:
+    - Developer's VM output from `make signature-check` (table + `evaluation/signature_check.csv`, labelled `VM output, pasted by developer`) confirming all five faults meet their minimums.
+    - Manual fix commands per fault run once by hand in the VM, standards audit, snapshot `testbed-ready`, developer sign-off, merge `--no-ff` to `main`, and tag `V1-done`.
+  - Next step: **V1-8** (after running `docs/runbooks/v1-7-signature-check.md` in the VM).
+
+---
+
+### Phase V1-8: Close-Out
+
+#### Plan
+- **Goal**: Close out Phase V1 on Mac: forward `$(ARGS)` in `Makefile` `signature-check`, record V1-7 signature results and findings in `docs/decisions/0017-v1-signature-results.md`, write `docs/runbooks/v1-8-manual-fixes.md` for developer VM hand-testing, and complete the 10-point standards audit, deletion/catch-all audit, VM close-out checklist, and merge instructions in `PROGRESS.md` (Mac only).
+- **Files**:
+  - `Makefile` & `docs/runbooks/v1-7-signature-check.md`: Forward `$(ARGS)` in `signature-check` and document `make signature-check ARGS=--dry-run`.
+  - `docs/decisions/0017-v1-signature-results.md`: Record VM signature results (`VM output, pasted by developer`), confirmed minimums, limitations, and the two findings (`config_error` detector visibility; `memory_leak` narrow margin + RAM feature dependency).
+  - `docs/runbooks/v1-8-manual-fixes.md`: Developer VM runbook for hand-testing all five planned manual fixes (`clear_temp`, `rotate_logs`, `restart_application`, `restart_service`, `rollback_config`) with undo steps and results table template.
+  - `PROGRESS.md`: Record V1 status, VM close-out checklist, open items, exact merge/tag commands, standards audit table, catch-all `except` list, and production deletion site list.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741), deletion grep over `testbed/`, clean `git status`.
+- **Outcome (Mac)**:
+  - Updated `Makefile` `signature-check` target to forward `$(ARGS)` (verified by reading `Makefile`; no pre-existing Makefile test) and documented `make signature-check ARGS=--dry-run` in `docs/runbooks/v1-7-signature-check.md`.
+  - Recorded V1-7 signature results (`VM output, pasted by developer`), confirmed minimums, limitations, and findings (`config_error` invisible in `cpu_pct` alone; `memory_leak` narrow +10.75 margin) in `docs/decisions/0017-v1-signature-results.md`.
+  - Created `docs/runbooks/v1-8-manual-fixes.md` for developer VM verification of all five manual fixes (`clear_temp`, `rotate_logs`, `restart_application`, `restart_service`, `rollback_config`) with undo steps and results table template.
+  - **V1 Status**:
+    - **Done**: All V1 Mac code, tests (`374` testbed tests, `741` backend tests), and VM sandbox/ballast/reset/fault/signature-check runs completed (`5/5` faults PASS in `make signature-check`).
+    - **VM Close-Out Still Needed**: Run manual fixes (`docs/runbooks/v1-8-manual-fixes.md`), run `make testbed-test` and `make check` in the VM, take snapshot `testbed-ready`, sign off, merge, and tag.
+    - **Open Items**: Supervisor confirmation of the five faults is done; reference-numbering fixes in project documents remain; Windows is out of scope.
+    - **Merge & Tag Commands (after developer sign-off)**:
+      ```
+      git checkout main
+      git merge --no-ff phase-V1-testbed
+      git tag V1-done
+      ```
+  - **Standards Audit (`testbed/`)**:
+
+    | # | Standard | Status | Note |
+    |---|---|---|---|
+    | 1 | No duplicated logic | **LEAVE** | Shared `testbed/loopback.py`, `testbed/faults/runner.py`, and `testbed/scripts/reset.py` reused without copies. |
+    | 2 | Smallest design | **LEAVE** | Each package (`shopapp`, `load`, `faults`, `scripts`, `signature`) holds only V1-required code. |
+    | 3 | One class, one job | **LEAVE** | Separate ports, adapters, faults, planner, measurement, and reporting modules. |
+    | 4 | Dependencies point inward | **LEAVE** | Core/pure modules depend only on `Protocol` ports; adapters constructed only in `main()`. |
+    | 5 | No shell strings | **LEAVE** | `SystemdServiceControl` uses `["sudo", "-n", "/usr/bin/systemctl", verb, unit]` with `shell=False`. |
+    | 6 | No bare `except` | **LEAVE** | Zero bare `except:` clauses; 4 `except Exception` sites documented below. |
+    | 7 | Least privilege | **LEAVE** | Restricted sudoers, `SandboxGuard.require_mounted()` + `resolve()`, unit allowlist, loopback-only HTTP. |
+    | 8 | Tests check behaviour, never weakened | **LEAVE** | All 374 testbed tests and AST boundary/no-deletion guards pass unweakened. |
+    | 9 | `make arch` passes | **LEAVE** | `import-linter` reports 13 kept, 0 broken; `testbed` never imports `mendro`. |
+    | 10 | Single deletion path & no import side effects | **LEAVE** | Deletion confined to `_clear_directory_targets` and healthy `/export` cleanup; import tests pass. |
+
+  - **Catch-all `except` Inventory (`testbed/`)**:
+    - `testbed/faults/runner.py:75` (`except Exception:`): rolls back partial fault activation (`fault.undo()`) and completes the label (`store.complete(run_id)`) before re-raising.
+    - `testbed/load/runner.py:128` (`except Exception:`): counts request/step errors in load generator stats instead of crashing the load loop.
+    - `testbed/load/runner.py:209` (`except Exception:`): catches worker future exceptions in concurrent batch execution and records an error sample.
+    - `testbed/load/executor.py:49` (`except Exception as exc:`): records unexpected request errors as `RequestOutcome(ok=False, error=str(exc))` so load continues cleanly.
+  - **Production Deletion Sites (`testbed/`)**:
+    - `testbed/scripts/reset.py` (`_clear_directory_targets`, lines 121, 129, 133, 135, 136): sole reset deletion function; validates direct children of `tmp_dir`/`logs_dir` via `SandboxGuard.resolve`, unlinks symlinks without traversal, preserves parent dirs.
+    - `testbed/shopapp/app.py:241` (`resolved_path.unlink()`): healthy `/export` temp-file cleanup when `export_leak` is off, resolved via `SandboxGuard.resolve`.
+
+---
+
+### Phase V1-4f: Record Calibration and Set Unit Defaults
+
+#### Plan
+- **Goal**: Update `shopload.service` unit defaults to calibrated VM settings (`--base-rps 50 --workers 4 --max-requests-per-step 1000 --duration-s 3600`), document calibration in `docs/decisions/0014-load-calibration.md`, update unit tests first, and record open testbed notes in `PROGRESS.md` (Mac only).
+- **Files**:
+  - `testbed/tests/test_systemd_and_sudoers.py`: Update unit tests to assert `--workers 4`, `--max-requests-per-step 1000`, `--base-rps 50`, finite duration, and decision 0014 reference in `shopload.service`.
+  - `testbed/systemd/shopload.service`: Update `ExecStart` command and calibration comments referencing Decision 0014.
+  - `docs/decisions/0014-load-calibration.md`: Record sequential vs concurrent VM benchmark results, calibration decision (nominal 50, workers 4, ~26% CPU), and architectural caveats.
+  - `PROGRESS.md`: Update status, outcome, open testbed notes, and next phase (V1-5 Sandbox and Reset).
+- **Verification**: `make testbed-test`, `make lint`, `make typecheck`, `make arch`, `make check`.
+- **Outcome**:
+  - `testbed/systemd/shopload.service` updated to VM-calibrated defaults: `ExecStart` set to `/home/mendro/mendro/.venv/bin/python -m testbed.load --base-url http://127.0.0.1:8000 --seed 1 --base-rps 50 --workers 4 --max-requests-per-step 1000 --duration-s 3600`, referencing Decision 0014.
+  - `testbed/tests/test_systemd_and_sudoers.py` unit tests updated to assert `--workers 4`, `--max-requests-per-step 1000`, `--base-rps 50`, finite duration, and Decision 0014 reference.
+  - Recorded VM benchmark measurements, rationale for nominal 50 with 4 workers (~26% CPU utilization in 15–40% target band), and architectural caveats in `docs/decisions/0014-load-calibration.md`.
+  - Open Testbed Notes recorded:
+    1. Achieved throughput plateau: Achieved rate does not track nominal rate above 50 rps (19.61 req/s at 50 rps vs 17.68 req/s at 100 rps) due to application/DB latency constraints.
+    2. Connection overhead: Per-request CPU cost is relatively high, likely due to creating a new PostgreSQL connection per request. This overhead is accepted for simulation without adding pooling complexity.
+    3. Export traffic: Export request frequency is governed by mix weight in `LoadProfile`, not strictly `export_per_min`.
+  - Next step: Phase V1-5 Sandbox and Reset (`make sandbox`, ballast script, `make reset`, and path-refusal tests).
+  - Verification gates pass: testbed 285 passed (0 warnings), lint clean, typecheck clean, arch clean (13 kept, 0 broken), backend 741 passed. Working tree clean.
 
 ---
 
@@ -3721,3 +4964,21 @@ To be executed inside the workspace root upon user approval:
 
 
 
+---
+
+## V1 close-out (VM output, pasted by developer)
+
+Manual fixes, all five cleared and undone:
+- `disk_temp_files`, `mv` to quarantine: moved cleanly, undo ok. Disk did not drop (same filesystem).
+- `disk_logs`, `gzip` then `truncate`: disk dropped, undo ok. `gzip` warned the file changed while zipping.
+- `memory_leak`, restart `shopapp`: rss 854 MB to 63 MB, health ok.
+- `service_down`, start `postgresql`: `db_ok` false to true.
+- `config_error`, copy `.bak` over `settings.yaml`: `config_version` 2 to 3, `vmstat` back to baseline.
+
+Signature check: all five PASS (`evaluation/signature_check.csv`).
+
+Findings for V5 (executor):
+- `clear_temp` cannot free space with a same-disk `mv`; it must delete after retention or move off the sandbox.
+- `rotate_logs` must rename first, compress, and truncate only after a good archive.
+- `settings.yaml.bak.sha256` is a bare hash; `sha256sum -c` needs `"hash  filename"`.
+- `config_error` is invisible in `cpu_pct` alone (+3.3 points); `memory_leak` passed narrowly (+10.75 vs 10).
