@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-7 (Signature Check) completed on Mac. Branch: `phase-V1-testbed`.
-- **Next Step**: Run `docs/runbooks/v1-7-signature-check.md` in the VM and paste the results, then proceed to **V1-8** (Close-out).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-8 (Close-out) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Developer runs `docs/runbooks/v1-8-manual-fixes.md`, `make testbed-test`, and `make check` in the VM, takes snapshot `testbed-ready`, signs off, merges `--no-ff` to `main`, and tags `V1-done`.
 
 ## Build Order (Objectives)
 
@@ -1190,6 +1190,56 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
     - Developer's VM output from `make signature-check` (table + `evaluation/signature_check.csv`, labelled `VM output, pasted by developer`) confirming all five faults meet their minimums.
     - Manual fix commands per fault run once by hand in the VM, standards audit, snapshot `testbed-ready`, developer sign-off, merge `--no-ff` to `main`, and tag `V1-done`.
   - Next step: **V1-8** (after running `docs/runbooks/v1-7-signature-check.md` in the VM).
+
+---
+
+### Phase V1-8: Close-Out
+
+#### Plan
+- **Goal**: Close out Phase V1 on Mac: forward `$(ARGS)` in `Makefile` `signature-check`, record V1-7 signature results and findings in `docs/decisions/0017-v1-signature-results.md`, write `docs/runbooks/v1-8-manual-fixes.md` for developer VM hand-testing, and complete the 10-point standards audit, deletion/catch-all audit, VM close-out checklist, and merge instructions in `PROGRESS.md` (Mac only).
+- **Files**:
+  - `Makefile` & `docs/runbooks/v1-7-signature-check.md`: Forward `$(ARGS)` in `signature-check` and document `make signature-check ARGS=--dry-run`.
+  - `docs/decisions/0017-v1-signature-results.md`: Record VM signature results (`VM output, pasted by developer`), confirmed minimums, limitations, and the two findings (`config_error` detector visibility; `memory_leak` narrow margin + RAM feature dependency).
+  - `docs/runbooks/v1-8-manual-fixes.md`: Developer VM runbook for hand-testing all five planned manual fixes (`clear_temp`, `rotate_logs`, `restart_application`, `restart_service`, `rollback_config`) with undo steps and results table template.
+  - `PROGRESS.md`: Record V1 status, VM close-out checklist, open items, exact merge/tag commands, standards audit table, catch-all `except` list, and production deletion site list.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741), deletion grep over `testbed/`, clean `git status`.
+- **Outcome (Mac)**:
+  - Updated `Makefile` `signature-check` target to forward `$(ARGS)` (verified by reading `Makefile`; no pre-existing Makefile test) and documented `make signature-check ARGS=--dry-run` in `docs/runbooks/v1-7-signature-check.md`.
+  - Recorded V1-7 signature results (`VM output, pasted by developer`), confirmed minimums, limitations, and findings (`config_error` invisible in `cpu_pct` alone; `memory_leak` narrow +10.75 margin) in `docs/decisions/0017-v1-signature-results.md`.
+  - Created `docs/runbooks/v1-8-manual-fixes.md` for developer VM verification of all five manual fixes (`clear_temp`, `rotate_logs`, `restart_application`, `restart_service`, `rollback_config`) with undo steps and results table template.
+  - **V1 Status**:
+    - **Done**: All V1 Mac code, tests (`374` testbed tests, `741` backend tests), and VM sandbox/ballast/reset/fault/signature-check runs completed (`5/5` faults PASS in `make signature-check`).
+    - **VM Close-Out Still Needed**: Run manual fixes (`docs/runbooks/v1-8-manual-fixes.md`), run `make testbed-test` and `make check` in the VM, take snapshot `testbed-ready`, sign off, merge, and tag.
+    - **Open Items**: Supervisor confirmation of the five faults is done; reference-numbering fixes in project documents remain; Windows is out of scope.
+    - **Merge & Tag Commands (after developer sign-off)**:
+      ```
+      git checkout main
+      git merge --no-ff phase-V1-testbed
+      git tag V1-done
+      ```
+  - **Standards Audit (`testbed/`)**:
+
+    | # | Standard | Status | Note |
+    |---|---|---|---|
+    | 1 | No duplicated logic | **LEAVE** | Shared `testbed/loopback.py`, `testbed/faults/runner.py`, and `testbed/scripts/reset.py` reused without copies. |
+    | 2 | Smallest design | **LEAVE** | Each package (`shopapp`, `load`, `faults`, `scripts`, `signature`) holds only V1-required code. |
+    | 3 | One class, one job | **LEAVE** | Separate ports, adapters, faults, planner, measurement, and reporting modules. |
+    | 4 | Dependencies point inward | **LEAVE** | Core/pure modules depend only on `Protocol` ports; adapters constructed only in `main()`. |
+    | 5 | No shell strings | **LEAVE** | `SystemdServiceControl` uses `["sudo", "-n", "/usr/bin/systemctl", verb, unit]` with `shell=False`. |
+    | 6 | No bare `except` | **LEAVE** | Zero bare `except:` clauses; 4 `except Exception` sites documented below. |
+    | 7 | Least privilege | **LEAVE** | Restricted sudoers, `SandboxGuard.require_mounted()` + `resolve()`, unit allowlist, loopback-only HTTP. |
+    | 8 | Tests check behaviour, never weakened | **LEAVE** | All 374 testbed tests and AST boundary/no-deletion guards pass unweakened. |
+    | 9 | `make arch` passes | **LEAVE** | `import-linter` reports 13 kept, 0 broken; `testbed` never imports `mendro`. |
+    | 10 | Single deletion path & no import side effects | **LEAVE** | Deletion confined to `_clear_directory_targets` and healthy `/export` cleanup; import tests pass. |
+
+  - **Catch-all `except` Inventory (`testbed/`)**:
+    - `testbed/faults/runner.py:75` (`except Exception:`): rolls back partial fault activation (`fault.undo()`) and completes the label (`store.complete(run_id)`) before re-raising.
+    - `testbed/load/runner.py:128` (`except Exception:`): counts request/step errors in load generator stats instead of crashing the load loop.
+    - `testbed/load/runner.py:209` (`except Exception:`): catches worker future exceptions in concurrent batch execution and records an error sample.
+    - `testbed/load/executor.py:49` (`except Exception as exc:`): records unexpected request errors as `RequestOutcome(ok=False, error=str(exc))` so load continues cleanly.
+  - **Production Deletion Sites (`testbed/`)**:
+    - `testbed/scripts/reset.py` (`_clear_directory_targets`, lines 121, 129, 133, 135, 136): sole reset deletion function; validates direct children of `tmp_dir`/`logs_dir` via `SandboxGuard.resolve`, unlinks symlinks without traversal, preserves parent dirs.
+    - `testbed/shopapp/app.py:241` (`resolved_path.unlink()`): healthy `/export` temp-file cleanup when `export_leak` is off, resolved via `SandboxGuard.resolve`.
 
 ---
 

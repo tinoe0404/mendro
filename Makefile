@@ -74,7 +74,7 @@ fault-stop:
 	PYTHONPATH=. $(PYTHON) -m testbed.faults stop
 
 signature-check:
-	PYTHONPATH=. $(PYTHON) -m testbed.signature
+	PYTHONPATH=. $(PYTHON) -m testbed.signature $(ARGS)
 
 test-live:
 	cd backend && ../$(PYTEST) -m live -v tests/

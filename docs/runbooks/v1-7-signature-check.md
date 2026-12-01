@@ -42,7 +42,7 @@ Confirm `in_band=True` before continuing.
 ## 4. Dry-run the signature check
 
 ```
-PYTHONPATH=. .venv/bin/python -m testbed.signature --dry-run
+make signature-check ARGS=--dry-run
 ```
 
 ## 5. Run the real signature check (45–60 minutes)
