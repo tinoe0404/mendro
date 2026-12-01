@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
 from testbed.shopapp.db import (
@@ -18,13 +19,12 @@ class PostgresShopDatabase:
     def __init__(self, conninfo: str, psycopg_module: Any = None) -> None:
         if psycopg_module is None:
             try:
-                import psycopg
+                psycopg_module = importlib.import_module("psycopg")
             except ImportError as exc:
                 raise ImportError(
                     "psycopg is required for PostgresShopDatabase. "
                     "Install it in the VM with: pip install 'psycopg[binary]'"
                 ) from exc
-            psycopg_module = psycopg
         self._conninfo = conninfo
         self._psycopg: Any = psycopg_module
         self._conn: Any = None
