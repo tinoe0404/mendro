@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-6d (Make the Fault Knobs Work) completed on Mac. Branch: `phase-V1-testbed`.
-- **Next Step**: Proceed to **V1-7** (`make signature-check`).
+- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-7 (Signature Check) completed on Mac. Branch: `phase-V1-testbed`.
+- **Next Step**: Run `docs/runbooks/v1-7-signature-check.md` in the VM and paste the results, then proceed to **V1-8** (Close-out).
 
 ## Build Order (Objectives)
 
@@ -1167,6 +1167,29 @@ All Mac-side implementation and auditing for Phase V1 (Testbed) is complete. The
     - `service_down`: confirm CPU drop >= 10 points for >= 60 s.
     - `config_error`: confirm live `WorkerPool` spin reaches >= +15 points CPU.
   - Next step: **V1-7** (`make signature-check`).
+
+---
+
+### Phase V1-7: Signature Check
+
+#### Plan
+- **Goal**: Implement `make signature-check` (`testbed/signature/`) to run each of the five faults in accelerated mode, measure effects against pre-onset baselines, enforce safety abort limits (disk > 85%, RAM > 60%), write `evaluation/signature_check.csv`, and exit non-zero on any failure/abort (Mac only).
+- **Files**:
+  - `testbed/faults/faults.py`: One-line update `DiskTempFilesFault` `export_rows` proposal `200 -> 300`.
+  - `docs/V1_TESTBED_DESIGN.md`, `docs/VM_TRACK_DESIGN.md`, `docs/decisions/0016-fault-knobs.md`: Update `memory_leak` (10 points), `config_error` (CPU +10 OR cs down 5x), and `export_rows=300`.
+  - `testbed/signature/__init__.py`, `minimums.py`, `ports.py`, `adapters.py`, `measure.py`, `runner.py`, `report.py`, `__main__.py`.
+  - `Makefile`: Add `signature-check` target.
+  - `docs/runbooks/v1-7-signature-check.md`: Developer VM runbook.
+  - `testbed/tests/test_signature_check.py`, `testbed/tests/test_signature_boundary.py`, `testbed/tests/test_fault_scripts.py`.
+- **Tests First**: Write failing tests for `measure`, `runner` (order, reset before/after, finally undo, safety abort >85% disk / >60% RAM, signal handler, baseline failure), `minimums`, `report`/CSV path refusal, CLI (`--dry-run`, mount guard, `--only`), and boundary/no-deletion AST checks.
+- **Verification**: `testbed-test`, `lint`, `typecheck`, `arch`, `check` (backend 741).
+- **Outcome (Mac)**:
+  - Implemented `testbed/signature/` (`minimums.py`, `ports.py`, `adapters.py`, `measure.py`, `runner.py`, `report.py`, `__main__.py`), reusing `testbed.faults` start/stop and `testbed.scripts.reset` executor.
+  - Updated `DiskTempFilesFault` `export_rows` proposal `200 -> 300` (VM measured ~1.0 disk points/min at 200), revised `memory_leak` (10 points) and `config_error` (CPU +10 OR cs down 5x) minimums in `docs/V1_TESTBED_DESIGN.md` and `docs/VM_TRACK_DESIGN.md`, added `signature-check` to `Makefile`, and created `docs/runbooks/v1-7-signature-check.md`.
+  - **What V1-8 needs**:
+    - Developer's VM output from `make signature-check` (table + `evaluation/signature_check.csv`, labelled `VM output, pasted by developer`) confirming all five faults meet their minimums.
+    - Manual fix commands per fault run once by hand in the VM, standards audit, snapshot `testbed-ready`, developer sign-off, merge `--no-ff` to `main`, and tag `V1-done`.
+  - Next step: **V1-8** (after running `docs/runbooks/v1-7-signature-check.md` in the VM).
 
 ---
 

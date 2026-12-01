@@ -34,5 +34,5 @@ During Phase V1-6b VM testing, the five faults were exercised against `shopapp.s
 
 Three implementation gaps were observed in the VM after V1-6c:
 1. `memory_leak`: `cache_fill_kb_per_s: 2048` reached the app (`config_version: 2`), but RSS grew only ~270 KB/s because `CacheFiller` reused one shared `"X" * 1024` string object for every entry. Fixed by allocating a distinct 1 KB `bytes` object per entry.
-2. `disk_temp_files`: `export_rows: 400` gave ~0.3 disk points/min because unpadded rows were ~25 bytes each. Fixed by padding each data row to `EXPORT_ROW_PAD_BYTES = 1024` (~1 KB/row) and setting the starting proposal to `export_rows: 200` (to be measured in V1-7).
+2. **disk_temp_files**: `export_rows: 300` (updated from 200 after V1-7 starting measurement of ~1.0 disk points/min at 200 rows; target ~1.5 points/min).
 3. `config_error`: `background_workers: 8`, `report_interval_s: 0` raised CPU by nothing because `WorkerPool.start()` created threads once with startup count/interval and `apply_config()` only updated fields. Fixed by having workers read the current interval on every loop iteration and having `apply_config()` dynamically start/stop worker threads with per-worker stop events.

@@ -29,7 +29,7 @@ class DiskTempFilesFault:
     fault_type = FaultType.DISK_TEMP_FILES
 
     def __init__(
-        self, admin: AdminPort, config: ConfigPort, export_rows: int = 200
+        self, admin: AdminPort, config: ConfigPort, export_rows: int = 300
     ) -> None:
         self._admin = admin
         self._config = config
