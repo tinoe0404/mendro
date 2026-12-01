@@ -4964,3 +4964,21 @@ To be executed inside the workspace root upon user approval:
 
 
 
+---
+
+## V1 close-out (VM output, pasted by developer)
+
+Manual fixes, all five cleared and undone:
+- `disk_temp_files`, `mv` to quarantine: moved cleanly, undo ok. Disk did not drop (same filesystem).
+- `disk_logs`, `gzip` then `truncate`: disk dropped, undo ok. `gzip` warned the file changed while zipping.
+- `memory_leak`, restart `shopapp`: rss 854 MB to 63 MB, health ok.
+- `service_down`, start `postgresql`: `db_ok` false to true.
+- `config_error`, copy `.bak` over `settings.yaml`: `config_version` 2 to 3, `vmstat` back to baseline.
+
+Signature check: all five PASS (`evaluation/signature_check.csv`).
+
+Findings for V5 (executor):
+- `clear_temp` cannot free space with a same-disk `mv`; it must delete after retention or move off the sandbox.
+- `rotate_logs` must rename first, compress, and truncate only after a good archive.
+- `settings.yaml.bak.sha256` is a bare hash; `sha256sum -c` needs `"hash  filename"`.
+- `config_error` is invisible in `cpu_pct` alone (+3.3 points); `memory_leak` passed narrowly (+10.75 vs 10).
