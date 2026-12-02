@@ -34,7 +34,7 @@ sudo apt-get install -y sysstat
 make verify-metrics
 ```
 
-Paste the full `VM output, pasted by developer` table and own-process exclusion result into `PROGRESS.md`.
+Paste the full `VM output, pasted by developer` table, own-process exclusion result, `excluded_pids`, and `children_errors` into `PROGRESS.md`.
 
 ## 5. Power off and snapshot
 

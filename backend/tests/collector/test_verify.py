@@ -88,7 +88,8 @@ class FakeCommandRunner:
 
 
 class FakeChild:
-    def __init__(self) -> None:
+    def __init__(self, pid: int = 4242) -> None:
+        self.pid = pid
         self.stopped = False
 
     def stop(self) -> None:
@@ -96,13 +97,14 @@ class FakeChild:
 
 
 class FakeSpawner:
-    def __init__(self) -> None:
+    def __init__(self, pid: int = 4242) -> None:
+        self.pid = pid
         self.children: list[FakeChild] = []
         self.max_seconds_seen: list[float] = []
 
     def start_busy_child(self, max_seconds: float) -> FakeChild:
         self.max_seconds_seen.append(max_seconds)
-        child = FakeChild()
+        child = FakeChild(pid=self.pid)
         self.children.append(child)
         return child
 
@@ -170,20 +172,33 @@ def test_compare_metric_within_and_outside_tolerance() -> None:
 
 
 def test_run_verification_passes_within_tolerances_and_stops_child() -> None:
-    reader = FakeRawReader(
+    events: list[str] = []
+
+    class TrackingReader(FakeRawReader):
+        def read(self) -> RawReading:
+            events.append("read")
+            return super().read()
+
+    class TrackingRunner(FakeCommandRunner):
+        def run(self, args: Sequence[str]) -> str:
+            events.append(f"cmd:{args[0]}")
+            return super().run(args)
+
+    reader = TrackingReader(
         [
             RawReading(cpu_pct=25.0, ram_pct=4.0, disk_pct=53.5, net_bytes_total=5000),
             RawReading(cpu_pct=26.0, ram_pct=4.0, disk_pct=53.5, net_bytes_total=7000),
+            RawReading(cpu_pct=48.0, ram_pct=4.0, disk_pct=53.5, net_bytes_total=7000),
             RawReading(cpu_pct=26.5, ram_pct=4.0, disk_pct=53.5, net_bytes_total=7000),
         ]
     )
-    runner = FakeCommandRunner(
+    runner = TrackingRunner(
         {
             ("cat", "/proc/net/dev"): [
                 SAMPLE_PROC_NET_DEV,
                 SAMPLE_PROC_NET_DEV.replace("5000", "7000"),
             ],
-            ("mpstat", "1", "1"): [
+            ("mpstat", "2", "1"): [
                 SAMPLE_MPSTAT,
                 # System CPU jumps to 50% busy when child runs
                 SAMPLE_MPSTAT.replace("73.75", "50.00"),
@@ -193,7 +208,7 @@ def test_run_verification_passes_within_tolerances_and_stops_child() -> None:
         }
     )
     sleeper = FakeSleeper()
-    spawner = FakeSpawner()
+    spawner = FakeSpawner(pid=4242)
 
     report = run_verification(
         reader=reader,
@@ -203,22 +218,31 @@ def test_run_verification_passes_within_tolerances_and_stops_child() -> None:
         disk_path="/sandbox",
         tolerances=VerifyTolerances(),
         sample_window_s=2.0,
+        excluded_pids_fn=lambda: (100, 4242),
+        children_errors_fn=lambda: 0,
     )
 
     assert reader.primed is True
     assert report.passed is True
     assert report.own_process_demo.passed is True
+    assert report.own_process_demo.child_pid == 4242
+    assert 4242 in report.own_process_demo.excluded_pids
+    assert report.own_process_demo.children_errors == 0
     assert spawner.children[0].stopped is True
     assert spawner.max_seconds_seen == [20.0]
+    # Same-window ordering: read(start) -> mpstat -> read(end)
+    assert events[:4] == ["cmd:cat", "read", "cmd:mpstat", "read"]
     text = format_verify_report(report)
     assert "VM output, pasted by developer" in text
     assert "PASS" in text
+    assert "4242" in text
 
 
 def test_run_verification_fails_when_own_process_not_excluded() -> None:
     reader = FakeRawReader(
         [
             RawReading(cpu_pct=25.0, ram_pct=4.0, disk_pct=53.5, net_bytes_total=5000),
+            RawReading(cpu_pct=26.0, ram_pct=4.0, disk_pct=53.5, net_bytes_total=5000),
             RawReading(cpu_pct=26.0, ram_pct=4.0, disk_pct=53.5, net_bytes_total=5000),
             # Collector CPU jumped to 48% (failed to exclude busy child!)
             RawReading(cpu_pct=48.0, ram_pct=4.0, disk_pct=53.5, net_bytes_total=5000),
@@ -227,7 +251,7 @@ def test_run_verification_fails_when_own_process_not_excluded() -> None:
     runner = FakeCommandRunner(
         {
             ("cat", "/proc/net/dev"): [SAMPLE_PROC_NET_DEV],
-            ("mpstat", "1", "1"): [
+            ("mpstat", "2", "1"): [
                 SAMPLE_MPSTAT,
                 SAMPLE_MPSTAT.replace("73.75", "50.00"),
             ],
@@ -248,6 +272,46 @@ def test_run_verification_fails_when_own_process_not_excluded() -> None:
     assert report.own_process_demo.passed is False
     assert report.passed is False
     assert spawner.children[0].stopped is True
+
+
+def test_own_process_set_counts_children_errors() -> None:
+    from mendro.collector.own_processes import OwnProcessSet
+
+    class FakePsutilError(Exception):
+        pass
+
+    class FakeNoSuchProcess(FakePsutilError):
+        pass
+
+    class FakeRootProc:
+        pid = 100
+
+        def create_time(self) -> float:
+            return 1.0
+
+        def children(self, recursive: bool = True) -> list[Any]:
+            _ = recursive
+            raise FakePsutilError("access denied")
+
+        def cpu_percent(self, interval: float | None = None) -> float:
+            _ = interval
+            return 1.0
+
+        def memory_info(self) -> Any:
+            return type("Mem", (), {"rss": 1024})()
+
+    class FakePsutil:
+        Error = FakePsutilError
+        NoSuchProcess = FakeNoSuchProcess
+
+        def Process(self, pid: int) -> FakeRootProc:
+            _ = pid
+            return FakeRootProc()
+
+    own = OwnProcessSet(psutil_module=FakePsutil(), root_pid=100)
+    own.prime()
+    assert own.children_errors == 1
+    assert own.excluded_pids == (100,)
 
 
 # --- CommandRunner allowlist & CLI tests ---

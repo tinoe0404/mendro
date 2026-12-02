@@ -4993,12 +4993,16 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
 - **Deliverables**: V2 plan in `PROGRESS.md`, draft `docs/decisions/0012-v2-criteria.md`, draft `docs/heartbeat_format.md`, V1 numbers audit, and conflict/numbering check.
 - **VM steps**: `git pull`, verify `testbed-ready` snapshot, confirm V1 numbers and `0012` criteria.
 
-### V2-2: Linux Metric Verification (`make verify-metrics`) (Mac Done, VM Pending)
-- **Files created**: `backend/src/mendro/collector/verify.py`, `backend/src/mendro/collector/verify_cli.py`, `backend/tests/collector/test_verify.py`, `Makefile` (`verify-metrics` target), `docs/runbooks/v2-2-verify-metrics.md`.
-- **Outcome (Mac)**:
-  - Implemented pure parsers (`free`, `df`, `mpstat`, `/proc/net/dev`), tolerance comparisons (`cpu_pct <= 5.0`, `ram_pct <= 1.0`, `disk_pct <= 1.0`, `net_kbps` reported without gate), and own-process exclusion demo via injected `CommandRunner`, `Sleeper`, and `ProcessSpawner`.
-  - `verify_cli.main()` enforces Linux-only execution before constructing real adapters and restricts `SubprocessCommandRunner` to `free`, `df`, `mpstat`, and `cat /proc/net/dev` with `shell=False`.
-- **VM steps (developer)**: Run `docs/runbooks/v2-2-verify-metrics.md` (`sudo apt-get install -y sysstat`, `make verify-metrics`), paste paired readings into `PROGRESS.md`, poweroff, snapshot `v2-2-done`.
+### V2-2: Linux Metric Verification (`make verify-metrics`) (Mac Done, V2-2b Fix Ready for VM)
+- **Files created/updated**: `backend/src/mendro/collector/verify.py`, `backend/src/mendro/collector/verify_cli.py`, `backend/src/mendro/collector/own_processes.py`, `backend/tests/collector/test_verify.py`, `Makefile` (`verify-metrics` target), `docs/runbooks/v2-2-verify-metrics.md`.
+- **V2-2 VM Findings** (`VM output, pasted by developer`):
+  - `cpu_pct`: collector `19.20%` vs `mpstat` `25.91%` (FAIL, tol `5`) — different measurement windows (`2 s` reader vs `mpstat 1 1` afterwards).
+  - Own-process demo: baseline `19.20%`, busy collector `49.90%`, busy system `41.54%` (FAIL) — newly spawned child was unprimed on first `OwnProcessSet.measure()` tick, so its CPU was `0.0` on that tick.
+- **V2-2b Fix (Mac)**:
+  - Aligned `mpstat <window> 1` and `reader.read()` over the exact same `[t0, t0 + window]` window.
+  - Primed the spawned busy child PID in `OwnProcessSet` before measuring the equal busy window, reporting `baseline_stored`, `busy_stored`, `busy_system`, `excluded_pids`, and `children_errors`.
+  - Replaced silent `pass` on `root_proc.children()` failure in `OwnProcessSet` with counted `children_errors` and exposed `excluded_pids`.
+- **VM steps (developer)**: Run `docs/runbooks/v2-2-verify-metrics.md` (`git pull`, `make verify-metrics`), paste paired readings into `PROGRESS.md`, poweroff, snapshot `v2-2-done`.
 
 ### V2-3: The Runner (`python -m mendro.run`)
 - **Files to create/update**: `backend/src/mendro/run.py`, `testbed/systemd/mendro-agent.service` (finalised), `backend/tests/test_run.py`, `testbed/tests/test_heartbeat_contract.py`, `Makefile` (`agent-run` target), `docs/runbooks/v2-3-runner.md`.

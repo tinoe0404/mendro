@@ -58,6 +58,10 @@ class _SubprocessBusyChild:
     def __init__(self, proc: subprocess.Popen[bytes]) -> None:
         self._proc = proc
 
+    @property
+    def pid(self) -> int:
+        return self._proc.pid
+
     def stop(self) -> None:
         if self._proc.poll() is None:
             self._proc.terminate()
@@ -112,6 +116,8 @@ def main(argv: Sequence[str] | None = None, platform_system: str | None = None) 
         spawner=BusyChildSpawner(),
         disk_path=args.disk_path,
         tolerances=VerifyTolerances(),
+        excluded_pids_fn=lambda: own.excluded_pids,
+        children_errors_fn=lambda: own.children_errors,
     )
     print(format_verify_report(report))
     return 0 if report.passed else 1

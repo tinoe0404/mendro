@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -29,6 +29,11 @@ class Sleeper(Protocol):
 
 class BusyChild(Protocol):
     """Handle for a spawned busy child process."""
+
+    @property
+    def pid(self) -> int:
+        """Return OS process ID of the spawned child."""
+        ...
 
     def stop(self) -> None:
         """Terminate and wait for the child process."""
@@ -69,9 +74,12 @@ class MetricComparison:
 class OwnProcessDemoResult:
     """Result of the Linux own-process exclusion demonstration."""
 
-    baseline_collector_cpu: float
-    busy_collector_cpu: float
+    baseline_stored_cpu: float
+    busy_stored_cpu: float
     busy_system_cpu: float
+    child_pid: int
+    excluded_pids: tuple[int, ...]
+    children_errors: int
     passed: bool
 
 
@@ -187,22 +195,25 @@ def run_verification(
     disk_path: str,
     tolerances: VerifyTolerances = VerifyTolerances(),
     sample_window_s: float = 2.0,
+    excluded_pids_fn: Callable[[], Sequence[int]] | None = None,
+    children_errors_fn: Callable[[], int] | None = None,
 ) -> VerifyReport:
-    """Compare collector readings to standard Linux tools and run own-process demo."""
-    reader.prime()
-    sleeper.sleep(sample_window_s)
+    """Compare collector readings to standard Linux tools over the same window."""
+    _ = sleeper  # mpstat <window> 1 provides the wall-clock window
+    win_int = max(1, round(sample_window_s))
 
+    reader.prime()
     ref_net_0 = parse_proc_net_dev_bytes(runner.run(["cat", "/proc/net/dev"]))
     raw_0 = reader.read()
-    sleeper.sleep(sample_window_s)
 
-    ref_cpu = parse_mpstat_cpu_busy_pct(runner.run(["mpstat", "1", "1"]))
-    ref_ram = parse_free_ram_pct(runner.run(["free", "-b"]))
-    ref_disk = parse_df_disk_pct(runner.run(["df", "-P", disk_path]))
+    # mpstat <win_int> 1 and raw_1 cover the exact same window [t0, t0 + win_int]
+    ref_cpu = parse_mpstat_cpu_busy_pct(runner.run(["mpstat", str(win_int), "1"]))
     raw_1 = reader.read()
     ref_net_1 = parse_proc_net_dev_bytes(runner.run(["cat", "/proc/net/dev"]))
+    ref_ram = parse_free_ram_pct(runner.run(["free", "-b"]))
+    ref_disk = parse_df_disk_pct(runner.run(["df", "-P", disk_path]))
 
-    dt = max(1e-6, sample_window_s)
+    dt = float(win_int)
     collector_kbps = max(0.0, (raw_1.net_bytes_total - raw_0.net_bytes_total) / dt / 1000.0)
     ref_kbps = max(0.0, (ref_net_1 - ref_net_0) / dt / 1000.0)
 
@@ -213,23 +224,29 @@ def run_verification(
         compare_metric("net_kbps", collector_kbps, ref_kbps, None, "KB/s"),
     )
 
-    baseline_cpu = raw_1.cpu_pct
+    baseline_stored_cpu = raw_1.cpu_pct
     child = spawner.start_busy_child(20.0)
     try:
-        sleeper.sleep(sample_window_s)
+        # Discover and prime the newly spawned child PID before measuring the busy window
+        reader.read()
+        busy_sys_cpu = parse_mpstat_cpu_busy_pct(runner.run(["mpstat", str(win_int), "1"]))
         busy_raw = reader.read()
-        busy_sys_cpu = parse_mpstat_cpu_busy_pct(runner.run(["mpstat", "1", "1"]))
     finally:
         child.stop()
 
-    demo_passed = (
-        busy_sys_cpu > baseline_cpu + tolerances.cpu_pct
-        and abs(busy_raw.cpu_pct - baseline_cpu) <= tolerances.cpu_pct
-    )
+    excluded_pids = tuple(excluded_pids_fn()) if excluded_pids_fn is not None else ()
+    children_errors = int(children_errors_fn()) if children_errors_fn is not None else 0
+
+    demo_passed = (busy_sys_cpu - baseline_stored_cpu) > tolerances.cpu_pct and (
+        busy_raw.cpu_pct - baseline_stored_cpu
+    ) <= tolerances.cpu_pct
     own_demo = OwnProcessDemoResult(
-        baseline_collector_cpu=baseline_cpu,
-        busy_collector_cpu=busy_raw.cpu_pct,
+        baseline_stored_cpu=baseline_stored_cpu,
+        busy_stored_cpu=busy_raw.cpu_pct,
         busy_system_cpu=busy_sys_cpu,
+        child_pid=child.pid,
+        excluded_pids=excluded_pids,
+        children_errors=children_errors,
         passed=demo_passed,
     )
     return VerifyReport(comparisons=comparisons, own_process_demo=own_demo)
@@ -252,10 +269,15 @@ def format_verify_report(report: VerifyReport) -> str:
 
     demo = report.own_process_demo
     demo_status = "PASS" if demo.passed else "FAIL"
+    pids_str = ", ".join(str(p) for p in demo.excluded_pids) if demo.excluded_pids else "none"
     lines.append("-" * 68)
     lines.append(
-        f"Own-process exclusion: baseline_collector={demo.baseline_collector_cpu:.2f}%, "
-        f"busy_collector={demo.busy_collector_cpu:.2f}%, "
+        f"Own-process exclusion: baseline_stored={demo.baseline_stored_cpu:.2f}%, "
+        f"busy_stored={demo.busy_stored_cpu:.2f}%, "
         f"busy_system={demo.busy_system_cpu:.2f}% [{demo_status}]"
+    )
+    lines.append(
+        f"Excluded PIDs (child={demo.child_pid}): [{pids_str}], "
+        f"children_errors={demo.children_errors}"
     )
     return "\n".join(lines)
