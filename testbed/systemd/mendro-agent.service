@@ -1,6 +1,7 @@
 [Unit]
 Description=Mendro Autonomous SRE Agent
 After=network.target
+RequiresMountsFor=/sandbox
 
 [Service]
 Type=simple

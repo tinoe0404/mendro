@@ -99,6 +99,8 @@ class TestSystemdUnits:
         assert "-m mendro.run" in content
         assert "--db-path /var/lib/mendro/mendro.db" in content
         assert "--disk-path /sandbox" in content
+        unit_section = content.split("[Service]")[0]
+        assert "RequiresMountsFor=/sandbox" in unit_section
 
 
 class TestSudoersConfiguration:
