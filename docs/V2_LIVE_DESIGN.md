@@ -13,7 +13,7 @@ Commit as `docs/V2_LIVE_DESIGN.md`. It covers phase V2 only: verifying the colle
 | V0 | Done. VM `mendro-vm`, snapshots `clean-os` and `repo-ready` |
 | V1 | Done. Testbed built, `make signature-check` passed, snapshot `testbed-ready`, tagged `V1-done` (confirm in `PROGRESS.md`) |
 | V2 | This file. Objective 1 is done when V2 passes |
-| Still open | Supervisor (Mr Nzou) has not confirmed the five target faults. If the list changes after V2 starts, V2 results for the changed fault are void |
+| Still open | None for the five target faults (supervisor confirmation is done). |
 
 Items marked **[from V1]** below must be filled from the real V1 `PROGRESS.md` before V2-1 is approved. Nothing in this file may quote a V1 number that was not measured.
 
@@ -22,12 +22,12 @@ Items marked **[from V1]** below must be filled from the real V1 `PROGRESS.md` b
 - A VM with `/sandbox` mounted (2 GB loop file), the shop app, the load generator, and three unit files (`shopapp`, `shopload`, `mendro-agent`).
 - `make reset` (clean baseline with a baseline-band check), `make fault-*` (accelerated, label written) and `make signature-check`.
 - Label files in `/var/lib/mendro-testbed/labels/`, schema in `docs/fault_label_schema.md`.
-- Measured signatures per fault **[from V1]**: baseline CPU band, RAM band, disk baseline, and the delta each fault produced.
+- Measured signatures per fault (source: `docs/decisions/0017-v1-signature-results.md`): baseline CPU band (`20.0%`–`32.0%`), RAM band (`1.0%`–`60.0%`), disk baseline (`40.0%`–`60.0%`), and the delta each fault produced in V1-7.
 - Manual fix commands for each fault, hand-tested once.
 
 ### 0.2 What V2 is allowed to assume from T2
 
-Decision records 0008 and 0009 hold the approved detector settings: percentiles 99.0 and 99.9, persistence 3 of 5, `clear_samples` 5, exclusion margin 1800 s, minimum 1000 clean samples, 24 h rolling window, hourly retraining. Synthetic results: `disk_*` and `config_error` detected 5 of 5, `memory_leak` 1 of 5, `service_down` invisible, false READY 0.063 per hour mean and 0.089 per hour worst seed. These are the numbers V2 tests against real data. They are not targets to be matched by tuning.
+Decision records 0008 and 0009 hold the approved detector settings: percentiles 99.0 and 99.9, persistence 3 of 5, `clear_samples` 5, exclusion margin 1800 s, minimum 1000 clean samples, 24 h rolling window, hourly retraining. Synthetic results: `disk_*` detected 5 of 5, `memory_leak` 1 of 5, `service_down` invisible, false READY 0.063 per hour mean and 0.089 per hour worst seed. `config_error` was 5 of 5 on synthetic data, but the real VM signature is +3.3 points in `cpu_pct` (`docs/decisions/0017-v1-signature-results.md`), so a miss is expected and is reported as a finding, not tuned away. These are the numbers V2 tests against real data. They are not targets to be matched by tuning.
 
 ## 1. Working model
 
@@ -64,7 +64,7 @@ docs/
   V2_LIVE_DESIGN.md           # this file
   heartbeat_format.md         # contract: runner heartbeat line
   objective1-manual-test.md   # written in the V2 close-out
-  decisions/0011-v2-criteria.md
+  decisions/0012-v2-criteria.md
 ```
 
 The loader for label files lives on the mendro side. The testbed writes labels and never imports mendro. A contract test on each side reads the same example file (already the V1 pattern).
@@ -183,7 +183,7 @@ The developer decides. Thresholds and persistence are **not** changed to make V2
 
 A change of type 2 or 3 invalidates earlier V2 numbers for that part, and the affected soak or episodes are rerun.
 
-**Pre-decided expectation for `memory_leak`.** It scored 1 of 5 on synthetic data. If it is again below 4 of 5 on real data with a signature that passed V1 (RAM up at least 15 points), that is a **feature-design finding** and goes to you. It is not hidden and not tuned away inside V2. The same holds for `service_down`.
+**Pre-decided expectation for `memory_leak`.** It scored 1 of 5 on synthetic data. If it is again below 4 of 5 on real data with a signature that passed V1 (RAM up at least 10 points; V1-7 revised, measured +10.75 in `docs/decisions/0017-v1-signature-results.md`), that is a **feature-design finding** and goes to you. It is not hidden and not tuned away inside V2. The same holds for `service_down`.
 
 ## 5. The protocol (one continuous run)
 
@@ -200,7 +200,7 @@ Rough total about 46 hours (6 + 18 + 20 + under 1), plus setup and analysis. Pla
 
 ## 6. V2 acceptance (Objective 1)
 
-Proposed criteria. You confirm or change them **before the soak starts** and write them in `docs/decisions/0011-v2-criteria.md`. This replaces the earlier reference to a second 0010: **0010 is the V1 working model, 0011 is the V2 criteria**.
+Proposed criteria. You confirm or change them **before the soak starts** and write them in `docs/decisions/0012-v2-criteria.md`. (**0010 is the V1 working model, 0011 is the shop app core, and 0012 is the V2 criteria**).
 
 | Criterion | Proposed |
 |---|---|
@@ -222,12 +222,12 @@ Each prompt is a code block pasted to the Mac agent. Each has goal, files, tests
 
 | # | Mac agent builds | VM steps (you run) | Done when |
 |---|---|---|---|
-| V2-1 Plan and gate | Commits this file, writes the V2 plan in `PROGRESS.md`, drafts `0011-v2-criteria.md`, drafts `heartbeat_format.md`. No code | `git pull`, snapshot `testbed-ready` check, confirm the V1 numbers in section 0.1 | Plan approved, criteria drafted |
+| V2-1 Plan and gate | Commits this file, writes the V2 plan in `PROGRESS.md`, drafts `0012-v2-criteria.md`, drafts `heartbeat_format.md`. No code | `git pull`, snapshot `testbed-ready` check, confirm the V1 numbers in section 0.1 | Plan approved, criteria drafted |
 | V2-2 Linux metric verification | `tools/verify_metrics.py`, `make verify-metrics`, own-process demo, tests with fakes | `git pull`, `make verify-metrics`, paste the paired numbers | Tolerances met on Linux, numbers recorded |
 | V2-3 The runner | `mendro/run.py`, heartbeat, finalised `mendro-agent.service`, contract test for the heartbeat line, tests | `git pull`, `make agent-run` for 10 minutes under load, then install the service and check `systemctl status` and the heartbeat log | Runner starts, stops cleanly, heartbeat matches the contract |
 | V2-4 Read path and live-check logic | Repository read method, `detector/replay.py`, label loader, contract test with the V1 example label, tests | `git pull`, `make v2-test` | Tests pass on Mac and VM |
 | V2-5 Live-check CLI and episode driver | `mendro/livecheck.py`, CSV writer, `testbed/episodes.py`, manifest, resume, tests | `git pull`, run `make livecheck` on a short manual episode (`make fault-temp`, then `make reset`), then a one-episode dry run of the driver | Short episode scored correctly, driver completes one episode and resumes after a kill |
-| V2-6 Learning period and soak | Nothing new unless the dry runs found a fault. A written run sheet with exact commands and a timestamped checklist | Confirm `0011-v2-criteria.md`, snapshot, start the run (section 5, steps 1 to 3), disconnect | Soak finished, heartbeat log saved |
+| V2-6 Learning period and soak | Nothing new unless the dry runs found a fault. A written run sheet with exact commands and a timestamped checklist | Confirm `0012-v2-criteria.md`, snapshot, start the run (section 5, steps 1 to 3), disconnect | Soak finished, heartbeat log saved |
 | V2-7 Episodes and analysis | Analysis scripts only if livecheck lacks something | `make episodes` (continues the same run), step 5, `scp` results to the Mac. The Mac agent analyses the copies | Per-episode table, detection rates, honest reading, no tuning |
 | V2-8 Close-out | Standards audit (all ten, FIX NOW or LEAVE), `docs/objective1-manual-test.md`, criteria result, `PROGRESS.md` | Offline check (step 6), then the manual test from your checklist, snapshot `v2-done` | You sign off, merge `--no-ff`, tag `V2-done` |
 
@@ -244,10 +244,10 @@ Rules for the sequence:
 | V2-D1 | The episode driver reads one field of the heartbeat line (contract, tested on both sides) and never imports mendro | Yes |
 | V2-D2 | Episodes run in blocks of five with a seeded shuffle inside each block | Yes |
 | V2-D3 | Valid-episode rule and the 8-attempt cap (section 6) | Yes |
-| V2-D4 | Criteria in section 6, with the Poisson caution written into 0011 | Yes, you confirm before the soak |
+| V2-D4 | Criteria in section 6, with the Poisson caution written into 0012 | Yes, you confirm before the soak |
 | V2-D5 | No tuning inside V2. Weak results are findings (section 4) | Yes |
 | V2-D6 | Offline check after the episodes, adapter switched off from UTM | Yes |
-| V2-D7 | Decision numbering: 0010 V1 working model, 0011 V2 criteria. Fix the V2 reference in `VM_TRACK_DESIGN.md` | Yes |
+| V2-D7 | Decision numbering: 0010 V1 working model, 0011 shop app core, 0012 V2 criteria | Yes |
 | V2-D8 | `verify_metrics` and `livecheck` live inside `mendro` (they need the real collector and storage). The testbed stays free of mendro imports | Yes |
 
 ## 9. Risks
@@ -277,6 +277,6 @@ Rules for the sequence:
 
 - [ ] Fill section 0.1 from the real V1 `PROGRESS.md` (baseline bands, signature numbers, per-fault caps).
 - [ ] Confirm `V1-done` is merged and tagged, and the `testbed-ready` snapshot exists.
-- [ ] Message Mr Nzou to confirm the five target faults.
-- [ ] Fix the decision-numbering reference in `VM_TRACK_DESIGN.md` (0010 is V1, 0011 is V2).
+- [x] Supervisor confirmation of the five target faults is done.
+- [x] Decision numbering: 0010 is V1 working model, 0011 is shop app core, 0012 is V2 criteria.
 - [ ] Block out about 2 days with no SSH, installs or pulls on the VM for the run.

@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V1 Testbed** (Objective 1 VM validation) — Phase V1-8 (Close-out) completed on Mac. Branch: `phase-V1-testbed`.
-- **Next Step**: Developer runs `docs/runbooks/v1-8-manual-fixes.md`, `make testbed-test`, and `make check` in the VM, takes snapshot `testbed-ready`, signs off, merges `--no-ff` to `main`, and tags `V1-done`.
+- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-1 (Plan and gate) completed on Mac. Branch: `phase-V2-live`.
+- **Next Step**: Developer reviews and confirms V2 plan, `docs/decisions/0012-v2-criteria.md`, `docs/heartbeat_format.md`, and V1 numbers in `docs/V2_LIVE_DESIGN.md` §0.1 before starting **V2-2**.
 
 ## Build Order (Objectives)
 
@@ -4982,3 +4982,50 @@ Findings for V5 (executor):
 - `rotate_logs` must rename first, compress, and truncate only after a good archive.
 - `settings.yaml.bak.sha256` is a bare hash; `sha256sum -c` needs `"hash  filename"`.
 - `config_error` is invisible in `cpu_pct` alone (+3.3 points); `memory_leak` passed narrowly (+10.75 vs 10).
+
+---
+
+## Phase V2: Live Collection and Detection (Plan)
+
+Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and `docs/VM_TRACK_DESIGN.md` (fault definitions & acceptance).
+
+### V2-1: Plan and Gate (Current Phase — Docs Only)
+- **Deliverables**: V2 plan in `PROGRESS.md`, draft `docs/decisions/0012-v2-criteria.md`, draft `docs/heartbeat_format.md`, V1 numbers audit, and conflict/numbering check.
+- **VM steps**: `git pull`, verify `testbed-ready` snapshot, confirm V1 numbers and `0012` criteria.
+
+### V2-2: Linux Metric Verification (`make verify-metrics`)
+- **Files to create**: `backend/src/mendro/tools/__init__.py`, `backend/src/mendro/tools/verify_metrics.py`, `backend/tests/tools/test_verify_metrics.py`, `Makefile` (`verify-metrics` target), `docs/runbooks/v2-2-verify-metrics.md`.
+- **Tests**: Unit tests with fake subprocess runners/readers for `mpstat`, `top`, `free`, `df`, `/proc/net/dev` (argument lists only, no shell strings), tolerance checks (`cpu_pct <= 5`, `ram_pct <= 1`, `disk_pct <= 1`), and Linux own-process exclusion test.
+- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
+- **VM steps (developer)**: Snapshot `before-v2-2`, `git pull`, install `sysstat` if `mpstat` missing (`sudo apt-get install -y sysstat`), run `make verify-metrics` (idle, load, `stress-ng`), paste paired readings into `PROGRESS.md`.
+
+### V2-3: The Runner (`python -m mendro.run`)
+- **Files to create/update**: `backend/src/mendro/run.py`, `testbed/systemd/mendro-agent.service` (finalised), `backend/tests/test_run.py`, `testbed/tests/test_heartbeat_contract.py`, `Makefile` (`agent-run` target), `docs/runbooks/v2-3-runner.md`.
+- **Tests**: Runner start/stop order (`DetectorService` first, then `CollectorService`; reverse on `SIGINT`/`SIGTERM`), settings defaults without literals, heartbeat formatting/emission every `60 s`, contract tests on both `mendro` and `testbed` sides against `docs/heartbeat_format.md`, `make arch` boundary check.
+- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
+- **VM steps (developer)**: Snapshot `before-v2-3`, `git pull`, run `make agent-run` for `10 min` under load, install `mendro-agent.service`, check `systemctl status` and heartbeat log, paste output.
+
+### V2-4: Read Path and Live-Check Logic
+- **Files to create/update**: `backend/src/mendro/storage/sample_repository.py` (one read-only range query returning frozen `StoredSampleScore`), `backend/src/mendro/detector/replay.py` (pure replay through `IncidentTracker.from_settings` + `FixedLimits` + episode/soak scoring), `backend/src/mendro/collector/labels.py` (Pydantic `FaultLabel` loader on `mendro` side), `backend/tests/storage/test_sample_read_scores.py`, `backend/tests/detector/test_replay.py`, `backend/tests/collector/test_fault_label_contract.py`, `Makefile` (`v2-test` target).
+- **Tests**: Read-only storage range query, pure replay determinism, dirty-baseline and cold-start rejection, soak metrics, contract test against `docs/examples/fault_label_example.json`, `make arch` (storage does not import detector; detector does not import storage).
+- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
+- **VM steps (developer)**: `git pull`, run `make v2-test`, paste output.
+
+### V2-5: Live-Check CLI and Episode Driver
+- **Files to create**: `backend/src/mendro/livecheck.py`, `testbed/episodes.py`, `backend/tests/test_livecheck.py`, `testbed/tests/test_episodes.py`, `Makefile` (`livecheck`, `episodes` targets), `docs/runbooks/v2-5-dry-run.md`.
+- **Tests**: `livecheck` CLI table + CSV output, `episodes.py` seeded block shuffling, heartbeat parsing (`incident=none`, `mode=model`, `incident=confirmed`), manifest persistence/resume, `--only fault:n`, mount guard refusal, no `mendro` import in `testbed/episodes.py`.
+- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
+- **VM steps (developer)**: `git pull`, run one manual episode (`make fault-temp`, `make reset`, `make livecheck`), then a one-episode dry run of `testbed/episodes.py` including kill/resume check.
+
+### V2-6: Learning Period and Soak
+- **Files to create**: `docs/runbooks/v2-6-soak.md` (timestamped checklist and exact commands). No new code unless V2-5 dry runs uncovered a bug.
+- **VM steps (developer)**: Confirm `0012-v2-criteria.md`, snapshot `before-v2-6`, `make reset`, start `shopload.service` and `mendro-agent.service`, disconnect SSH, let learning (`>= 6 h`) + soak (`>= 18 h`, `24 h` preferred) run unattended, save heartbeat log.
+
+### V2-7: Episodes and Analysis
+- **Files to create**: Analysis notes/tables in `PROGRESS.md` (and helper analysis script only if `livecheck` lacks something).
+- **VM steps (developer)**: Run `make episodes` (`5` blocks of `5` faults, ~`20 h`), stop agent, run `make livecheck`, `scp` database, labels, manifest, and heartbeat log to Mac (`evaluation/v2_run/`, git-ignored). Mac agent analyses copies and reports per-episode table and detection rates without tuning.
+
+### V2-8: Close-Out
+- **Files to create/update**: `docs/objective1-manual-test.md`, 10-point standards audit in `PROGRESS.md`, criteria result summary.
+- **VM steps (developer)**: Run `30 min` offline check (VM network adapter off in UTM), run `docs/objective1-manual-test.md` checklist, take snapshot `v2-done`, sign off, merge `--no-ff` to `main`, and tag `V2-done`.
+
