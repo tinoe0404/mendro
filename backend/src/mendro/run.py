@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import logging
 import os
 import signal
@@ -55,72 +56,45 @@ class _ThreadingStopSignal:
 
 
 class InstanceLockError(RuntimeError):
-    """Raised when the runner DB lock is already held or stale."""
-
-
-def _remove_owned_lock_file(lock_path: Path) -> None:
-    """Remove the lock file owned by this runner instance.
-
-    This is the ONLY function in mendro/run.py permitted to delete a file.
-    """
-    lock_path.unlink()
+    """Raised when the runner DB lock is already held by another active runner."""
 
 
 class InstanceLock:
-    """Exclusive single-instance lock file next to --db-path."""
+    """Non-blocking flock single-instance lock file next to --db-path."""
 
     def __init__(self, db_path: Path | str) -> None:
         self._lock_path = Path(f"{db_path}.lock")
-        self._acquired = False
+        self._fd: int | None = None
 
     @property
     def lock_path(self) -> Path:
         return self._lock_path
 
     def acquire(self) -> None:
-        """Create lock file exclusively; refuse if active or stale lock exists."""
+        """Open lock file and acquire LOCK_EX | LOCK_NB; refuse if already held."""
+        if self._fd is not None:
+            return
         self._lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(self._lock_path), os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            fd = os.open(
-                str(self._lock_path),
-                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                0o600,
-            )
-        except FileExistsError as exc:
-            detail = self._describe_existing_lock()
-            raise InstanceLockError(detail) from exc
-        try:
-            os.write(fd, f"{os.getpid()}\n".encode())
-        finally:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
             os.close(fd)
-        self._acquired = True
-
-    def _describe_existing_lock(self) -> str:
-        try:
-            raw = self._lock_path.read_text(encoding="utf-8").strip()
-            pid = int(raw)
-        except (OSError, ValueError):
-            return (
-                f"Refusing start: lock file '{self._lock_path}' already exists (unreadable/stale)."
-            )
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return (
-                f"Refusing start: stale lock file '{self._lock_path}' from dead PID {pid}. "
-                "Inspect and remove manually after verifying no runner is active."
-            )
-        except PermissionError:
-            return f"Refusing start: '{self._lock_path}' is already locked by PID {pid}."
-        return f"Refusing start: '{self._lock_path}' is already locked by active PID {pid}."
+            raise InstanceLockError(
+                f"Refusing start: '{self._lock_path}' is already locked by another active runner."
+            ) from exc
+        self._fd = fd
 
     def release(self) -> None:
-        """Remove the lock file only if this instance acquired it."""
-        if not self._acquired:
+        """Release flock and close the descriptor (lock file is never deleted)."""
+        if self._fd is None:
             return
-        self._acquired = False
-        if self._lock_path.exists():
-            _remove_owned_lock_file(self._lock_path)
+        fd = self._fd
+        self._fd = None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 @dataclass(frozen=True)
@@ -187,14 +161,14 @@ def snapshot_from_pipeline(pipeline: Pipeline, clock: Clock) -> HeartbeatSnapsho
 def emit_heartbeat(
     build_snapshot: Callable[[], HeartbeatSnapshot],
     log_fn: Callable[[str], None] = logger.info,
-    error_fn: Callable[[str], None] = logger.error,
+    error_fn: Callable[[str], None] = logger.exception,
 ) -> bool:
     """Emit one heartbeat line; never raises on snapshot/format failure."""
     try:
         line = format_heartbeat(build_snapshot())
         log_fn(line)
     except Exception as exc:  # noqa: BLE001
-        # Heartbeat must never crash the agent; log one error line and continue.
+        # Heartbeat must never crash the agent; log traceback and continue.
         error_fn(f"heartbeat_error={exc}")
         return False
     return True

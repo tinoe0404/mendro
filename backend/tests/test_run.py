@@ -140,6 +140,17 @@ def test_emit_heartbeat_and_scheduling_resilience() -> None:
     assert stop.wait_timeouts == [60.0, 60.0, 60.0]
 
 
+def test_emit_heartbeat_logs_traceback_by_default(caplog: pytest.LogCaptureFixture) -> None:
+    def boom() -> HeartbeatSnapshot:
+        raise RuntimeError("boom snapshot")
+
+    with caplog.at_level("ERROR"):
+        ok = emit_heartbeat(boom)
+
+    assert ok is False
+    assert any("boom snapshot" in r.message and r.exc_info is not None for r in caplog.records)
+
+
 # --- Runner start/stop tests ---
 
 
@@ -180,32 +191,28 @@ def test_runner_half_failed_start_stops_only_started_service() -> None:
 # --- Lock tests ---
 
 
-def test_instance_lock_exclusive_stale_and_owner_only_removal(tmp_path: Path) -> None:
+def test_instance_lock_flock_reacquire_and_never_deleted(tmp_path: Path) -> None:
     db_path = tmp_path / "mendro.db"
-    lock1 = InstanceLock(db_path)
-    lock2 = InstanceLock(db_path)
-
-    lock1.acquire()
     lock_file = tmp_path / "mendro.db.lock"
+
+    # (c) Pre-existing unheld lock file (simulating crash) still allows acquire
+    lock_file.write_text("999999\n", encoding="utf-8")
+    lock1 = InstanceLock(db_path)
+    lock1.acquire()
     assert lock_file.exists()
 
-    # Second runner refused
+    # (a) Second acquire while first is held fails
+    lock2 = InstanceLock(db_path)
     with pytest.raises(InstanceLockError, match="already locked"):
         lock2.acquire()
 
-    # Non-owner release does not remove lock1's lock
-    lock2.release()
+    # (b) Acquire succeeds after release, and (d) lock file is never deleted
+    lock1.release()
     assert lock_file.exists()
 
-    # Owner release removes it
-    lock1.release()
-    assert not lock_file.exists()
-
-    # Stale lock file left on disk is reported, never silently deleted
-    lock_file.write_text("999999\n", encoding="utf-8")
     lock3 = InstanceLock(db_path)
-    with pytest.raises(InstanceLockError, match="stale"):
-        lock3.acquire()
+    lock3.acquire()
+    lock3.release()
     assert lock_file.exists()
 
 
@@ -270,7 +277,8 @@ def test_cli_signal_registration_and_clean_exit(
         "stop:collector",
         "stop:detector",
     ]
-    assert not (tmp_path / "mendro.db.lock").exists()
+    # Lock file persists (released via flock close, never deleted)
+    assert (tmp_path / "mendro.db.lock").exists()
 
 
 def test_importing_run_has_no_side_effects() -> None:
@@ -284,29 +292,19 @@ def test_importing_run_has_no_side_effects() -> None:
     _ = contextlib.nullcontext()
 
 
-def test_run_py_deletion_calls_confined_to_lock_removal() -> None:
-    """AST scan: deletion calls in mendro/run.py exist only in _remove_owned_lock_file."""
+def test_run_py_has_zero_deletion_calls() -> None:
+    """AST scan: mendro/run.py contains zero deletion calls."""
     run_path = Path(__file__).resolve().parent.parent / "src" / "mendro" / "run.py"
     tree = ast.parse(run_path.read_text(encoding="utf-8"), filename=str(run_path))
     forbidden_names = {"unlink", "rmtree", "remove", "rmdir", "truncate"}
     violations: list[str] = []
 
-    def _visit(node: ast.AST, current_fn: str | None) -> None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for child in ast.iter_child_nodes(node):
-                _visit(child, node.name)
-            return
+    for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             func = node.func
-            hit: str | None = None
             if isinstance(func, ast.Attribute) and func.attr in forbidden_names:
-                hit = f".{func.attr}()"
+                violations.append(f"run.py:{node.lineno}: .{func.attr}()")
             elif isinstance(func, ast.Name) and func.id in forbidden_names:
-                hit = f"{func.id}()"
-            if hit is not None and current_fn != "_remove_owned_lock_file":
-                violations.append(f"run.py:{node.lineno} (in {current_fn}): {hit}")
-        for child in ast.iter_child_nodes(node):
-            _visit(child, current_fn)
+                violations.append(f"run.py:{node.lineno}: {func.id}()")
 
-    _visit(tree, None)
-    assert not violations, "Unexpected deletion calls in run.py:\n" + "\n".join(violations)
+    assert not violations, "Deletion calls are forbidden in run.py:\n" + "\n".join(violations)
