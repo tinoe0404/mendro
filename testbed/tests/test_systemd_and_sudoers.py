@@ -91,9 +91,14 @@ class TestSystemdUnits:
         assert "[Install]" not in content, (
             "mendro-agent.service must not have [Install] section"
         )
-        assert "NOT READY: do not install or start before V2-3" in content
+        assert "NOT READY" not in content
         assert "User=mendro" in content
         assert "Restart=on-failure" in content
+        assert "ReadWritePaths=/var/lib/mendro" in content
+        assert "Environment=PYTHONPATH=/home/mendro/mendro/backend/src" in content
+        assert "-m mendro.run" in content
+        assert "--db-path /var/lib/mendro/mendro.db" in content
+        assert "--disk-path /sandbox" in content
 
 
 class TestSudoersConfiguration:

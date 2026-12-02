@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-2 (Linux Metric Verification) completed on Mac. Branch: `phase-V2-live`.
-- **Next Step**: Developer runs `docs/runbooks/v2-2-verify-metrics.md` in the VM and pastes output, then proceed to **V2-3**.
+- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-3 (The Runner) completed on Mac. Branch: `phase-V2-live`.
+- **Next Step**: Developer runs `docs/runbooks/v2-3-runner.md` in the VM and pastes output, then proceed to **V2-4**.
 
 ## Build Order (Objectives)
 
@@ -5004,11 +5004,12 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
   - Replaced silent `pass` on `root_proc.children()` failure in `OwnProcessSet` with counted `children_errors` and exposed `excluded_pids`.
 - **VM steps (developer)**: Run `docs/runbooks/v2-2-verify-metrics.md` (`git pull`, `make verify-metrics`), paste paired readings into `PROGRESS.md`, poweroff, snapshot `v2-2-done`.
 
-### V2-3: The Runner (`python -m mendro.run`)
-- **Files to create/update**: `backend/src/mendro/run.py`, `testbed/systemd/mendro-agent.service` (finalised), `backend/tests/test_run.py`, `testbed/tests/test_heartbeat_contract.py`, `Makefile` (`agent-run` target), `docs/runbooks/v2-3-runner.md`.
-- **Tests**: Runner start/stop order (`DetectorService` first, then `CollectorService`; reverse on `SIGINT`/`SIGTERM`), settings defaults without literals, heartbeat formatting/emission every `60 s`, contract tests on both `mendro` and `testbed` sides against `docs/heartbeat_format.md`, `make arch` boundary check.
-- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
-- **VM steps (developer)**: Snapshot `before-v2-3`, `git pull`, run `make agent-run` for `10 min` under load, install `mendro-agent.service`, check `systemctl status` and heartbeat log, paste output.
+### V2-3: The Runner (`python -m mendro.run`) (Mac Done, VM Pending)
+- **Files created/updated**: `backend/src/mendro/run.py`, `testbed/systemd/mendro-agent.service` (finalised), `backend/tests/test_run.py`, `testbed/tests/test_heartbeat_contract.py`, `testbed/tests/test_systemd_and_sudoers.py`, `Makefile` (`agent-run` target), `docs/runbooks/v2-3-runner.md`.
+- **Outcome (Mac)**:
+  - Implemented `mendro.run` (`Runner`, `build_runner`, `format_heartbeat`, `snapshot_from_pipeline`, `emit_heartbeat`, `InstanceLock`, `main`) with `DetectorService` started first and `CollectorService` stopped first, `SIGINT`/`SIGTERM` handling in `main()`, exclusive DB lock file (stale locks reported, never deleted; removal confined to `_remove_owned_lock_file`), and 9-field heartbeat formatting matching `docs/heartbeat_format.md`.
+  - Finalised `testbed/systemd/mendro-agent.service` (removed `NOT READY`, `ReadWritePaths=/var/lib/mendro`, `Environment=PYTHONPATH=/home/mendro/mendro/backend/src`, `ExecStart=... -m mendro.run --db-path /var/lib/mendro/mendro.db --disk-path /sandbox`, no `[Install]`).
+  - **What V2-4 needs**: Developer's VM output from `docs/runbooks/v2-3-runner.md` (`journalctl` heartbeats, `sqlite3` sample count, clean stop, restart check), then V2-4 adds the storage read path (`StoredSampleScore`), pure `detector/replay.py`, and `collector/labels.py`.
 
 ### V2-4: Read Path and Live-Check Logic
 - **Files to create/update**: `backend/src/mendro/storage/sample_repository.py` (one read-only range query returning frozen `StoredSampleScore`), `backend/src/mendro/detector/replay.py` (pure replay through `IncidentTracker.from_settings` + `FixedLimits` + episode/soak scoring), `backend/src/mendro/collector/labels.py` (Pydantic `FaultLabel` loader on `mendro` side), `backend/tests/storage/test_sample_read_scores.py`, `backend/tests/detector/test_replay.py`, `backend/tests/collector/test_fault_label_contract.py`, `Makefile` (`v2-test` target).

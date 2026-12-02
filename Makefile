@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test testbed-test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset fault-temp fault-logs fault-memory fault-db fault-config fault-stop signature-check verify-metrics
+.PHONY: help setup lint typecheck arch test testbed-test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset fault-temp fault-logs fault-memory fault-db fault-config fault-stop signature-check verify-metrics agent-run
 
 help:
 	@echo "Available targets:"
@@ -78,6 +78,9 @@ signature-check:
 
 verify-metrics:
 	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.collector.verify_cli
+
+agent-run:
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.run --db-path /var/lib/mendro/mendro.db --disk-path /sandbox $(ARGS)
 
 test-live:
 	cd backend && ../$(PYTEST) -m live -v tests/
