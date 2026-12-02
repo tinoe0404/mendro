@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-1 (Plan and gate) completed on Mac. Branch: `phase-V2-live`.
-- **Next Step**: Developer reviews and confirms V2 plan, `docs/decisions/0012-v2-criteria.md`, `docs/heartbeat_format.md`, and V1 numbers in `docs/V2_LIVE_DESIGN.md` §0.1 before starting **V2-2**.
+- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-2 (Linux Metric Verification) completed on Mac. Branch: `phase-V2-live`.
+- **Next Step**: Developer runs `docs/runbooks/v2-2-verify-metrics.md` in the VM and pastes output, then proceed to **V2-3**.
 
 ## Build Order (Objectives)
 
@@ -4993,11 +4993,12 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
 - **Deliverables**: V2 plan in `PROGRESS.md`, draft `docs/decisions/0012-v2-criteria.md`, draft `docs/heartbeat_format.md`, V1 numbers audit, and conflict/numbering check.
 - **VM steps**: `git pull`, verify `testbed-ready` snapshot, confirm V1 numbers and `0012` criteria.
 
-### V2-2: Linux Metric Verification (`make verify-metrics`)
-- **Files to create**: `backend/src/mendro/tools/__init__.py`, `backend/src/mendro/tools/verify_metrics.py`, `backend/tests/tools/test_verify_metrics.py`, `Makefile` (`verify-metrics` target), `docs/runbooks/v2-2-verify-metrics.md`.
-- **Tests**: Unit tests with fake subprocess runners/readers for `mpstat`, `top`, `free`, `df`, `/proc/net/dev` (argument lists only, no shell strings), tolerance checks (`cpu_pct <= 5`, `ram_pct <= 1`, `disk_pct <= 1`), and Linux own-process exclusion test.
-- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
-- **VM steps (developer)**: Snapshot `before-v2-2`, `git pull`, install `sysstat` if `mpstat` missing (`sudo apt-get install -y sysstat`), run `make verify-metrics` (idle, load, `stress-ng`), paste paired readings into `PROGRESS.md`.
+### V2-2: Linux Metric Verification (`make verify-metrics`) (Mac Done, VM Pending)
+- **Files created**: `backend/src/mendro/collector/verify.py`, `backend/src/mendro/collector/verify_cli.py`, `backend/tests/collector/test_verify.py`, `Makefile` (`verify-metrics` target), `docs/runbooks/v2-2-verify-metrics.md`.
+- **Outcome (Mac)**:
+  - Implemented pure parsers (`free`, `df`, `mpstat`, `/proc/net/dev`), tolerance comparisons (`cpu_pct <= 5.0`, `ram_pct <= 1.0`, `disk_pct <= 1.0`, `net_kbps` reported without gate), and own-process exclusion demo via injected `CommandRunner`, `Sleeper`, and `ProcessSpawner`.
+  - `verify_cli.main()` enforces Linux-only execution before constructing real adapters and restricts `SubprocessCommandRunner` to `free`, `df`, `mpstat`, and `cat /proc/net/dev` with `shell=False`.
+- **VM steps (developer)**: Run `docs/runbooks/v2-2-verify-metrics.md` (`sudo apt-get install -y sysstat`, `make verify-metrics`), paste paired readings into `PROGRESS.md`, poweroff, snapshot `v2-2-done`.
 
 ### V2-3: The Runner (`python -m mendro.run`)
 - **Files to create/update**: `backend/src/mendro/run.py`, `testbed/systemd/mendro-agent.service` (finalised), `backend/tests/test_run.py`, `testbed/tests/test_heartbeat_contract.py`, `Makefile` (`agent-run` target), `docs/runbooks/v2-3-runner.md`.
