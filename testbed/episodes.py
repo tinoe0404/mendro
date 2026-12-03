@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import random
 import re
@@ -37,7 +38,19 @@ DEFAULT_STALENESS_S: float = 180.0
 DEFAULT_READY_POST_S: float = 600.0
 DEFAULT_COOLDOWN_S: float = 900.0
 MAX_ATTEMPTS_PER_FAULT: int = 8
+MAX_CONSECUTIVE_SKIPPED_DIRTY: int = 3
 DEFAULT_MANIFEST_PATH = Path("/var/lib/mendro-testbed/episodes/manifest.json")
+NO_HEARTBEAT_MSG = (
+    "no fresh heartbeat from mendro-agent.service: "
+    "is the agent running, and is this user in the systemd-journal group?"
+)
+
+logger = logging.getLogger(__name__)
+
+
+class HeartbeatPreflightError(RuntimeError):
+    """Raised when no fresh heartbeat is available before starting episodes."""
+
 
 FAULT_CAPS_S: dict[FaultType, float] = {
     FaultType.DISK_TEMP_FILES: 40.0 * 60.0,
@@ -108,6 +121,7 @@ class EpisodeManifest(BaseModel):
 
     seed: int
     episodes: tuple[PlannedEpisode, ...]
+    stop_reason: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> EpisodeManifest:
@@ -277,6 +291,16 @@ def _run_single_episode(
     return ep.model_copy(update={"status": status, "run_id": run_id})
 
 
+def _check_heartbeat_preflight(
+    heartbeats: HeartbeatSource, now: float, staleness_s: float
+) -> None:
+    """Verify at least one fresh heartbeat exists before starting any fault."""
+    lines = heartbeats.read_recent()
+    if not lines or (now - max(h.ts for h in lines)) > staleness_s:
+        print(NO_HEARTBEAT_MSG)
+        raise HeartbeatPreflightError(NO_HEARTBEAT_MSG)
+
+
 def run_episodes(
     *,
     config: EpisodeDriverConfig,
@@ -296,6 +320,8 @@ def run_episodes(
     faults.stop(abort_ts=None)
     reset_ctrl.reset()
 
+    _check_heartbeat_preflight(heartbeats, clock.time(), config.staleness_s)
+
     if config.manifest_path.exists():
         manifest = EpisodeManifest.load(config.manifest_path)
     else:
@@ -310,6 +336,31 @@ def run_episodes(
         manifest.save_atomic(config.manifest_path)
 
     episodes = list(manifest.episodes)
+    consecutive_dirty = 0
+
+    def _record_step(ep_result: PlannedEpisode) -> EpisodeManifest | None:
+        nonlocal consecutive_dirty, manifest
+        if ep_result.status == EpisodeStatus.SKIPPED_DIRTY:
+            consecutive_dirty += 1
+        else:
+            consecutive_dirty = 0
+        if consecutive_dirty >= MAX_CONSECUTIVE_SKIPPED_DIRTY:
+            reason = (
+                f"circuit_breaker: {MAX_CONSECUTIVE_SKIPPED_DIRTY} consecutive "
+                f"skipped_dirty ({NO_HEARTBEAT_MSG})"
+            )
+            manifest = EpisodeManifest(
+                seed=manifest.seed, episodes=tuple(episodes), stop_reason=reason
+            )
+            manifest.save_atomic(config.manifest_path)
+            print(reason)
+            return manifest
+        manifest = EpisodeManifest(
+            seed=manifest.seed, episodes=tuple(episodes), stop_reason=None
+        )
+        manifest.save_atomic(config.manifest_path)
+        return None
+
     for idx, ep in enumerate(episodes):
         if ep.status != EpisodeStatus.PENDING:
             continue
@@ -325,8 +376,9 @@ def run_episodes(
             config=config,
         )
         episodes[idx] = updated
-        manifest = EpisodeManifest(seed=manifest.seed, episodes=tuple(episodes))
-        manifest.save_atomic(config.manifest_path)
+        stopped = _record_step(updated)
+        if stopped is not None:
+            return stopped
 
     # Rerun skipped_dirty episodes at the end, up to MAX_ATTEMPTS_PER_FAULT per fault.
     attempts: Counter[FaultType] = Counter(ep.fault_type for ep in episodes)
@@ -352,8 +404,9 @@ def run_episodes(
                 config=config,
             )
             episodes.append(rerun_ep)
-            manifest = EpisodeManifest(seed=manifest.seed, episodes=tuple(episodes))
-            manifest.save_atomic(config.manifest_path)
+            stopped = _record_step(rerun_ep)
+            if stopped is not None:
+                return stopped
         idx += 1
 
     return manifest
@@ -378,13 +431,18 @@ class JournalctlHeartbeatSource:
             text=True,
             check=False,
         )
-        if proc.returncode != 0:
+        if proc.returncode != 0 or "permission" in proc.stderr.lower():
+            logger.warning(
+                "journalctl failed (rc=%d): %s", proc.returncode, proc.stderr.strip()
+            )
             return []
         lines: list[HeartbeatLine] = []
         for raw in proc.stdout.splitlines():
             parsed = parse_heartbeat_line(raw)
             if parsed is not None:
                 lines.append(parsed)
+        if not lines:
+            logger.warning("no heartbeat lines yet from mendro-agent.service")
         return lines
 
 
@@ -500,17 +558,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         blocks=args.blocks,
         only=args.only,
     )
-    run_episodes(
-        config=cfg,
-        guard=guard,
-        clock=_RealClock(),
-        sleeper=_RealSleeper(),
-        heartbeats=JournalctlHeartbeatSource(),
-        faults=_RealFaultControl(settings=settings, guard=guard),
-        reset_ctrl=reset_runner,
-        safety=_RealSafetyMetrics(settings.sandbox_root),
-        baseline_check=reset_runner.reset,
-    )
+    try:
+        manifest = run_episodes(
+            config=cfg,
+            guard=guard,
+            clock=_RealClock(),
+            sleeper=_RealSleeper(),
+            heartbeats=JournalctlHeartbeatSource(),
+            faults=_RealFaultControl(settings=settings, guard=guard),
+            reset_ctrl=reset_runner,
+            safety=_RealSafetyMetrics(settings.sandbox_root),
+            baseline_check=reset_runner.reset,
+        )
+    except HeartbeatPreflightError:
+        return 1
+    if manifest.stop_reason is not None:
+        return 1
     return 0
 
 

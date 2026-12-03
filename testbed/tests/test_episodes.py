@@ -19,6 +19,8 @@ from testbed.episodes import (
     EpisodeManifest,
     EpisodeStatus,
     HeartbeatLine,
+    HeartbeatPreflightError,
+    JournalctlHeartbeatSource,
     build_block_plan,
     main,
     parse_heartbeat_line,
@@ -335,6 +337,35 @@ class TestDriverExecution:
             baseline_timeout_s=30.0,
             poll_s=15.0,
         )
+        # Circuit breaker stops after 3 consecutive skipped_dirty; resuming reaches max 8 attempts.
+        manifest = run_episodes(
+            config=cfg,
+            guard=_mounted_guard(tmp_path),
+            clock=clock,
+            sleeper=sleeper,
+            heartbeats=hb,
+            faults=fc,
+            reset_ctrl=rc,
+            safety=safety,
+            baseline_check=rc.reset,
+        )
+        assert len(manifest.episodes) == 3
+        assert manifest.stop_reason is not None
+
+        manifest = run_episodes(
+            config=cfg,
+            guard=_mounted_guard(tmp_path),
+            clock=clock,
+            sleeper=sleeper,
+            heartbeats=hb,
+            faults=fc,
+            reset_ctrl=rc,
+            safety=safety,
+            baseline_check=rc.reset,
+        )
+        assert len(manifest.episodes) == 6
+        assert manifest.stop_reason is not None
+
         manifest = run_episodes(
             config=cfg,
             guard=_mounted_guard(tmp_path),
@@ -350,6 +381,276 @@ class TestDriverExecution:
         assert len(manifest.episodes) == 8
         assert all(ep.status == EpisodeStatus.SKIPPED_DIRTY for ep in manifest.episodes)
         assert len(fc.started) == 0
+
+    def test_preflight_fails_when_no_heartbeat_lines(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        labels_dir = tmp_path / "labels"
+        labels_dir.mkdir()
+        manifest_path = tmp_path / "episodes" / "manifest.json"
+        manifest_path.parent.mkdir()
+        clock = FakeClock(start=10000.0)
+        sleeper = FakeSleeper(clock)
+        store = LabelStore(labels_dir, clock)
+        hb = FakeHeartbeatSource(clock, lines=[])
+        fc = FakeFaultControl(store, clock)
+        rc = FakeResetControl(in_band=True)
+        safety = FakeSafetyMetrics([(50.0, 10.0)])
+
+        cfg = EpisodeDriverConfig(
+            manifest_path=manifest_path,
+            seed=1,
+            only=(FaultType.CONFIG_ERROR, 1),
+        )
+        with pytest.raises(HeartbeatPreflightError):
+            run_episodes(
+                config=cfg,
+                guard=_mounted_guard(tmp_path),
+                clock=clock,
+                sleeper=sleeper,
+                heartbeats=hb,
+                faults=fc,
+                reset_ctrl=rc,
+                safety=safety,
+                baseline_check=rc.reset,
+            )
+        out = capsys.readouterr().out
+        assert "no fresh heartbeat from mendro-agent.service" in out
+        assert "systemd-journal" in out
+        assert len(fc.started) == 0
+
+    def test_preflight_fails_when_heartbeat_is_stale(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        labels_dir = tmp_path / "labels"
+        labels_dir.mkdir()
+        manifest_path = tmp_path / "episodes" / "manifest.json"
+        manifest_path.parent.mkdir()
+        clock = FakeClock(start=10000.0)
+        sleeper = FakeSleeper(clock)
+        store = LabelStore(labels_dir, clock)
+        hb = FakeHeartbeatSource(
+            clock,
+            lines=[HeartbeatLine(ts=10000.0 - 181.0, mode="model", incident="none")],
+        )
+        fc = FakeFaultControl(store, clock)
+        rc = FakeResetControl(in_band=True)
+        safety = FakeSafetyMetrics([(50.0, 10.0)])
+
+        cfg = EpisodeDriverConfig(
+            manifest_path=manifest_path,
+            seed=1,
+            only=(FaultType.CONFIG_ERROR, 1),
+            staleness_s=180.0,
+        )
+        with pytest.raises(HeartbeatPreflightError):
+            run_episodes(
+                config=cfg,
+                guard=_mounted_guard(tmp_path),
+                clock=clock,
+                sleeper=sleeper,
+                heartbeats=hb,
+                faults=fc,
+                reset_ctrl=rc,
+                safety=safety,
+                baseline_check=rc.reset,
+            )
+        out = capsys.readouterr().out
+        assert "no fresh heartbeat from mendro-agent.service" in out
+        assert len(fc.started) == 0
+
+    def test_main_exits_nonzero_on_preflight_and_circuit_breaker(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        import testbed.episodes as ep_mod
+
+        monkeypatch.setattr(
+            ep_mod, "load_settings", lambda: type("S", (), {"sandbox_root": tmp_path})()
+        )
+        monkeypatch.setattr(
+            ep_mod, "guard_from_settings", lambda _: _mounted_guard(tmp_path)
+        )
+        monkeypatch.setattr(ep_mod, "build_real_adapters", lambda **_: object())
+        monkeypatch.setattr(ep_mod, "RealResetRunner", lambda **_: FakeResetControl())
+        monkeypatch.setattr(ep_mod, "_RealFaultControl", lambda **_: object())
+        monkeypatch.setattr(ep_mod, "_RealSafetyMetrics", lambda *_: object())
+
+        def fail_preflight(**_: Any) -> EpisodeManifest:
+            print(
+                "no fresh heartbeat from mendro-agent.service: "
+                "is the agent running, and is this user in the systemd-journal group?"
+            )
+            raise HeartbeatPreflightError("no fresh heartbeat")
+
+        monkeypatch.setattr(ep_mod, "run_episodes", fail_preflight)
+        rc = main(["--manifest", str(tmp_path / "m.json")])
+        assert rc != 0
+        assert "no fresh heartbeat from mendro-agent.service" in capsys.readouterr().out
+
+        monkeypatch.setattr(
+            ep_mod,
+            "run_episodes",
+            lambda **_: EpisodeManifest(
+                seed=42,
+                episodes=(),
+                stop_reason="circuit_breaker: 3 consecutive skipped_dirty",
+            ),
+        )
+        rc2 = main(["--manifest", str(tmp_path / "m.json")])
+        assert rc2 != 0
+
+    def test_circuit_breaker_stops_after_three_consecutive_skipped_dirty(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        labels_dir = tmp_path / "labels"
+        labels_dir.mkdir()
+        manifest_path = tmp_path / "episodes" / "manifest.json"
+        manifest_path.parent.mkdir()
+        clock = FakeClock(start=10000.0)
+        sleeper = FakeSleeper(clock)
+        store = LabelStore(labels_dir, clock)
+        hb = FakeHeartbeatSource(clock)
+        hb.incident = "open"
+        fc = FakeFaultControl(store, clock)
+        rc = FakeResetControl(in_band=True)
+        safety = FakeSafetyMetrics([(50.0, 10.0)])
+
+        cfg = EpisodeDriverConfig(
+            manifest_path=manifest_path,
+            seed=1,
+            only=(FaultType.CONFIG_ERROR, 5),
+            baseline_timeout_s=30.0,
+            poll_s=15.0,
+        )
+        manifest = run_episodes(
+            config=cfg,
+            guard=_mounted_guard(tmp_path),
+            clock=clock,
+            sleeper=sleeper,
+            heartbeats=hb,
+            faults=fc,
+            reset_ctrl=rc,
+            safety=safety,
+            baseline_check=rc.reset,
+        )
+        assert len(manifest.episodes) == 5
+        assert [ep.status for ep in manifest.episodes[:3]] == [
+            EpisodeStatus.SKIPPED_DIRTY,
+            EpisodeStatus.SKIPPED_DIRTY,
+            EpisodeStatus.SKIPPED_DIRTY,
+        ]
+        assert [ep.status for ep in manifest.episodes[3:]] == [
+            EpisodeStatus.PENDING,
+            EpisodeStatus.PENDING,
+        ]
+        assert manifest.stop_reason is not None
+        assert "3" in manifest.stop_reason
+        assert "skipped_dirty" in manifest.stop_reason
+        loaded = EpisodeManifest.load(manifest_path)
+        assert loaded.stop_reason == manifest.stop_reason
+        out = capsys.readouterr().out
+        assert "no fresh heartbeat from mendro-agent.service" in out
+        assert len(fc.started) == 0
+
+    def test_circuit_breaker_resets_count_on_normal_episode(
+        self, tmp_path: Path
+    ) -> None:
+        labels_dir = tmp_path / "labels"
+        labels_dir.mkdir()
+        manifest_path = tmp_path / "episodes" / "manifest.json"
+        manifest_path.parent.mkdir()
+        clock = FakeClock(start=10000.0)
+        sleeper = FakeSleeper(clock)
+        store = LabelStore(labels_dir, clock)
+        hb = FakeHeartbeatSource(clock)
+        fc = FakeFaultControl(store, clock)
+
+        # 2 dirty, 1 clean (resets count), 2 dirty, 1 clean -> never reaches 3 consecutive
+        # Note: dirty episodes are rerun at the end, so make reruns clean too.
+        episode_clean = [False, False, True, False, False, True, True, True, True, True]
+        reset_ctrl = FakeResetControl(in_band=True)
+        call_idx = {"n": 0}
+
+        def single_shot_baseline() -> BaselineCheckResult:
+            ok = episode_clean[min(call_idx["n"], len(episode_clean) - 1)]
+            call_idx["n"] += 1
+            return BaselineCheckResult(
+                cpu=MetricCheckResult("cpu_pct", 25.0, 20.0, 32.0, ok),
+                ram=MetricCheckResult("ram_pct", 10.0, 1.0, 60.0, True),
+                disk=MetricCheckResult("disk_pct", 50.0, 40.0, 60.0, True),
+                attempts=1,
+            )
+
+        cfg = EpisodeDriverConfig(
+            manifest_path=manifest_path,
+            seed=1,
+            only=(FaultType.CONFIG_ERROR, 6),
+            baseline_timeout_s=0.0,
+            poll_s=15.0,
+        )
+        manifest = run_episodes(
+            config=cfg,
+            guard=_mounted_guard(tmp_path),
+            clock=clock,
+            sleeper=sleeper,
+            heartbeats=hb,
+            faults=fc,
+            reset_ctrl=reset_ctrl,
+            safety=FakeSafetyMetrics([(50.0, 10.0)]),
+            baseline_check=single_shot_baseline,
+        )
+        assert manifest.stop_reason is None
+        assert [ep.status for ep in manifest.episodes[:6]] == [
+            EpisodeStatus.SKIPPED_DIRTY,
+            EpisodeStatus.SKIPPED_DIRTY,
+            EpisodeStatus.COMPLETED,
+            EpisodeStatus.SKIPPED_DIRTY,
+            EpisodeStatus.SKIPPED_DIRTY,
+            EpisodeStatus.COMPLETED,
+        ]
+        assert len(manifest.episodes) == 8
+        assert all(ep.status == EpisodeStatus.COMPLETED for ep in manifest.episodes[6:])
+
+    def test_journalctl_distinguishes_failure_from_empty_output(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import subprocess
+
+        import testbed.episodes as ep_mod
+
+        class FakeProc:
+            def __init__(self, returncode: int, stdout: str, stderr: str) -> None:
+                self.returncode = returncode
+                self.stdout = stdout
+                self.stderr = stderr
+
+        src = JournalctlHeartbeatSource()
+
+        monkeypatch.setattr(
+            subprocess,
+            "run",
+            lambda *a, **kw: FakeProc(
+                1, "", "Insufficient permissions to access the system journal."
+            ),
+        )
+        with caplog.at_level("WARNING", logger=ep_mod.__name__):
+            lines = src.read_recent()
+        assert lines == []
+        assert any("journalctl failed" in rec.message for rec in caplog.records)
+
+        caplog.clear()
+        monkeypatch.setattr(
+            subprocess,
+            "run",
+            lambda *a, **kw: FakeProc(0, "Started mendro-agent.service.\n", ""),
+        )
+        with caplog.at_level("WARNING", logger=ep_mod.__name__):
+            lines = src.read_recent()
+        assert lines == []
+        assert any("no heartbeat lines yet" in rec.message for rec in caplog.records)
 
     def test_manifest_never_half_written_on_replace_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

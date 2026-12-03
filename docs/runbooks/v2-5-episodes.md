@@ -60,3 +60,9 @@ ps -p "$(cat /var/lib/mendro-testbed/episodes/driver.pid)" -o pid,etime,cmd
 tail -n 20 /var/lib/mendro-testbed/episodes/driver.log
 cat /var/lib/mendro-testbed/episodes/manifest.json
 ```
+
+## 7. Preflight and Circuit Breaker Troubleshooting
+- **Preflight failure** (`no fresh heartbeat from mendro-agent.service: is the agent running, and is this user in the systemd-journal group?`):
+  Before starting any fault (including after a restart), the driver reads the journal heartbeat once and exits non-zero if no parseable heartbeat is found within `180 s`. Check `driver.log` to see whether `journalctl failed` (permission/unit error) or `no heartbeat lines yet`, then verify `systemctl is-active mendro-agent.service` and `id -nG` (ensure the user is in `systemd-journal`).
+- **Circuit breaker in `manifest.json`**:
+  If `3` consecutive episodes are marked `skipped_dirty`, the driver stops the run, sets `"stop_reason": "circuit_breaker: 3 consecutive skipped_dirty (...)"` in `/var/lib/mendro-testbed/episodes/manifest.json`, prints the message, and exits non-zero. Fix the underlying agent or journal issue, then re-run the exact same driver command to resume from the manifest.
