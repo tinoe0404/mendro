@@ -34,6 +34,12 @@ Phase V2 validates the collector and anomaly detector (frozen T1/T2 settings fro
 
 ## Episode Safety Abort
 - The episode driver (`testbed/episodes.py`) must use the same safety abort as the V1 signature check: if sandbox disk usage rises above `85%` or system RAM rises above `60%`, abort that episode immediately, undo the fault, and run `make reset`.
+- **Source of abort thresholds**: Phase V1-7 signature check (`PROGRESS.md` line `1176`, `testbed/signature/runner.py` lines `18`–`19`: `SAFETY_DISK_PCT = 85.0`, `SAFETY_RAM_PCT = 60.0`).
+- **Scoring of aborted episodes**:
+  - An episode aborted **after** the first `READY_FOR_PLANNING` inside its window `[onset_ts, end_ts)` counts as **valid** and **detected**.
+  - An episode aborted **before** `READY_FOR_PLANNING` counts as **valid** and **missed** (it is not rejected and not rerun).
+  - An abort caused by a dirty or cold-start baseline is **not** an abort; it is a **rejected** episode.
+- The abort is recorded in the label file's `params` (as a numeric `int` or `float`, per `docs/fault_label_schema.md`) so `livecheck` can tell an abort from a normal stop.
 
 ## Known weak faults
 - **Decision 0016 (`docs/decisions/0016-fault-knobs.md`)**: revised the `config_error` minimum signature from `30` to `15` points (`CPU up at least 15 points (single-core ceiling under the GIL; measured +5 with the current tick)`).
@@ -42,4 +48,4 @@ Phase V2 validates the collector and anomaly detector (frozen T1/T2 settings fro
   - `config_error`: final minimum `CPU up >= 10 points OR cs down >= 5x vs pre-onset mean`; measured `cs ratio 23.7x down; CPU delta +3.3 points (cpu_pct alone >= 10 points: NO)` (`Pre 110 s, run 40 s`). Context switches (`cs`) is **not** one of the five detector features.
   - `service_down` (quoted verbatim from Decision 0017):
     `| service_down | **PASS** | Max |cpu_delta| 23.4 points for 90 s | |CPU delta| >= 10 points for >= 60 s (either direction) | Pre 110 s, run 90 s |`
-- **Detection pass rule**: A fault recorded in `0017` as not visible in the detector's five features may miss the 4-of-5 criterion. This is reported as a finding and does not fail Objective 1. This carve-out was decided before the soak and applies only to faults already named in `0017` as not visible: `config_error` (`docs/decisions/0017-v1-signature-results.md` lines `16`, `27`–`29`; `0017` names no other fault beyond `config_error` as not visible). The other four faults (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`) must still meet 4 of 5.
+- **Detection pass rule**: A fault recorded in `0017` as not visible in the detector's five features may miss the 4-of-5 criterion. This is reported as a finding and does not fail Objective 1. This carve-out was decided before the soak and applies only to faults already named in `0017` as not visible: `config_error` (`docs/decisions/0017-v1-signature-results.md` line `27`: `"1. **config_error is not visible in cpu_pct alone**:"` and line `28`: `"Busy CPU rose only +3.3 points (cpu_pct >= 10 points: NO). The fault was detected only via context switches (cs down 23.7x), which the Mendro detector does not currently use as a feature."`; `0017` names only `config_error`). Every other fault must still meet `4` of `5`.
