@@ -85,6 +85,8 @@ def start_fault(
 def stop_active_fault(
     store: LabelStore,
     fault_factory: Callable[[FaultType], FaultAction],
+    *,
+    extra_params: dict[str, int | float] | None = None,
 ) -> FaultLabel:
     """Undo the currently active fault and complete its label."""
     active = find_active_run_id(store)
@@ -93,7 +95,7 @@ def stop_active_fault(
     label = store.load(active)
     fault = fault_factory(label.fault_type)
     fault.undo()
-    return store.complete(active)
+    return store.complete(active, extra_params=extra_params)
 
 
 def run_fault(
