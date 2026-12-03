@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test testbed-test v2-test test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset fault-temp fault-logs fault-memory fault-db fault-config fault-stop signature-check verify-metrics agent-run
+.PHONY: help setup lint typecheck arch test testbed-test v2-test livecheck episodes test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset fault-temp fault-logs fault-memory fault-db fault-config fault-stop signature-check verify-metrics agent-run
 
 help:
 	@echo "Available targets:"
@@ -47,7 +47,13 @@ testbed-test:
 	PYTHONPATH=. $(PYTEST) -v testbed/tests/
 
 v2-test:
-	cd backend && ../$(PYTEST) -v tests/storage/test_sample_read_scores.py tests/collector/test_fault_label_contract.py tests/detector/test_replay.py
+	cd backend && ../$(PYTEST) -v tests/storage/test_sample_read_scores.py tests/collector/test_fault_label_contract.py tests/detector/test_replay.py tests/test_livecheck.py
+
+livecheck:
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.livecheck $(ARGS)
+
+episodes:
+	PYTHONPATH=. $(PYTHON) -m testbed.episodes $(ARGS)
 
 sandbox:
 	PYTHONPATH=. $(PYTHON) -m testbed.scripts.sandbox

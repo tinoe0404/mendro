@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-4 (Read Path and Live-Check Logic) completed on Mac. Branch: `phase-V2-live`.
-- **Next Step**: Developer runs `make v2-test` in VM and pastes output, then proceed to **V2-5**.
+- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-5 (Live-Check CLI and Episode Driver) completed on Mac. Branch: `phase-V2-live`.
+- **Next Step**: Developer runs `docs/runbooks/v2-5-episodes.md` in VM (`make v2-test`, `make testbed-test`, `--dry-run`, 1-episode smoke + kill/resume), then proceed to **V2-6**.
 
 ## Build Order (Objectives)
 
@@ -5020,11 +5020,16 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
 - **Checks (Mac)**: `ruff check` + `ruff format --check` passed; `mypy --strict` (128 files) and full `mypy` (196 files) passed; `lint-imports` passed (13 kept, 0 broken); `pytest` backend suite passed (790 passed, 8 deselected `live`, 96% coverage); `testbed/tests/` passed (375 passed).
 - **VM steps (developer)**: `git pull`, run `make v2-test`, paste output.
 
-### V2-5: Live-Check CLI and Episode Driver
-- **Files to create**: `backend/src/mendro/livecheck.py`, `testbed/episodes.py`, `backend/tests/test_livecheck.py`, `testbed/tests/test_episodes.py`, `Makefile` (`livecheck`, `episodes` targets), `docs/runbooks/v2-5-dry-run.md`.
-- **Tests**: `livecheck` CLI table + CSV output, `episodes.py` seeded block shuffling, heartbeat parsing (`incident=none`, `mode=model`, `incident=confirmed`), manifest persistence/resume, `--only fault:n`, mount guard refusal, no `mendro` import in `testbed/episodes.py`.
-- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
-- **VM steps (developer)**: `git pull`, run one manual episode (`make fault-temp`, `make reset`, `make livecheck`), then a one-episode dry run of `testbed/episodes.py` including kill/resume check.
+### V2-5: Live-Check CLI and Episode Driver (DONE on Mac)
+- **Implemented**:
+  - `backend/src/mendro/detector/criteria.py`: single constants module for confirmed Decision 0012 values (`SOAK_MAX_READY_18H = 2`, `SOAK_WINDOW_HOURS = 18.0`, `LEARNING_MIN_HOURS = 6.0`, `LEARNING_MIN_SAMPLES = 1000`, `EPISODE_MIN_DETECTED = 4`, `EPISODE_TARGET_VALID = 5`, `EPISODE_MAX_ATTEMPTS = 8`, `CARVE_OUT_FAULTS = ("config_error",)`).
+  - `backend/src/mendro/storage/sample_repository.py`: added `read_only: bool = False` URI mode (`?mode=ro`) to `SqliteSampleRepository`.
+  - `backend/src/mendro/livecheck.py`: read-only CLI (`--db`, `--labels`, `--soak-start`, `--out-csv`, `--policy` matching `run.py` default, optional `--heartbeat-log`), heartbeat parser (`docs/heartbeat_format.md`), `0012` abort scoring via `abort_ts` in `label.params`, per-episode/per-fault/soak tables + CSV, `PASS`/`FAIL`/`FINDING`/`MANUAL` verdicts, rerun `--only <fault>:<n>` commands for rejected episodes, and `journalctl`/`grep` command when `--heartbeat-log` is omitted.
+  - `testbed/faults/labels.py` & `testbed/faults/runner.py`: added `extra_params` to `LabelStore.complete` and `stop_active_fault` so `abort_ts` is recorded atomically.
+  - `testbed/episodes.py`: unattended 5-block shuffled episode driver (never imports `mendro`), `BASELINE_WINDOW_S = 600` (`CLEAN_BASELINE_HOLD_S = 660`, timeout `1800 s`, poll `15 s`, staleness `180 s`), `FAULT_CAPS_S` (`2400/2700/1800/900/900 s`), `JournalctlHeartbeatSource`, `PsutilMetricsSource` safety abort (`> 85%` disk or `> 60%` RAM), atomic manifest (`/var/lib/mendro-testbed/episodes/manifest.json`), kill/resume recovery (stop active fault + reset), `skipped_dirty` reruns up to `8` attempts, `--only fault:n`, `--dry-run`, mount guard.
+  - `Makefile` (`v2-test`, `livecheck`, `episodes`) and `docs/runbooks/v2-5-episodes.md`.
+- **Tests**: `backend/tests/test_livecheck.py`, `testbed/tests/test_episodes.py`, `testbed/tests/test_labels.py`.
+- **VM steps (developer)**: follow `docs/runbooks/v2-5-episodes.md` (`make v2-test`, `make testbed-test`, `--dry-run`, 1-episode smoke + kill/resume).
 
 ### V2-6: Learning Period and Soak
 - **Files to create**: `docs/runbooks/v2-6-soak.md` (timestamped checklist and exact commands). No new code unless V2-5 dry runs uncovered a bug.
