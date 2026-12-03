@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-3 (The Runner) completed on Mac. Branch: `phase-V2-live`.
-- **Next Step**: Developer runs `docs/runbooks/v2-3-runner.md` in the VM and pastes output, then proceed to **V2-4**.
+- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-4 (Read Path and Live-Check Logic) completed on Mac. Branch: `phase-V2-live`.
+- **Next Step**: Developer runs `make v2-test` in VM and pastes output, then proceed to **V2-5**.
 
 ## Build Order (Objectives)
 
@@ -5011,10 +5011,13 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
   - Finalised `testbed/systemd/mendro-agent.service` (removed `NOT READY`, added `RequiresMountsFor=/sandbox`, `ReadWritePaths=/var/lib/mendro`, `Environment=PYTHONPATH=/home/mendro/mendro/backend/src`, `ExecStart=... -m mendro.run --db-path /var/lib/mendro/mendro.db --disk-path /sandbox`, no `[Install]`).
   - **What V2-4 needs**: Developer's VM output from `docs/runbooks/v2-3-runner.md` (`journalctl` heartbeats, `sqlite3` sample count, clean stop, restart check), then V2-4 adds the storage read path (`StoredSampleScore`), pure `detector/replay.py`, and `collector/labels.py`.
 
-### V2-4: Read Path and Live-Check Logic
-- **Files to create/update**: `backend/src/mendro/storage/sample_repository.py` (one read-only range query returning frozen `StoredSampleScore`), `backend/src/mendro/detector/replay.py` (pure replay through `IncidentTracker.from_settings` + `FixedLimits` + episode/soak scoring), `backend/src/mendro/collector/labels.py` (Pydantic `FaultLabel` loader on `mendro` side), `backend/tests/storage/test_sample_read_scores.py`, `backend/tests/detector/test_replay.py`, `backend/tests/collector/test_fault_label_contract.py`, `Makefile` (`v2-test` target).
-- **Tests**: Read-only storage range query, pure replay determinism, dirty-baseline and cold-start rejection, soak metrics, contract test against `docs/examples/fault_label_example.json`, `make arch` (storage does not import detector; detector does not import storage).
-- **Commands (Mac)**: `.venv/bin/pytest`, `.venv/bin/ruff`, `.venv/bin/mypy`, `.venv/bin/lint-imports`.
+### V2-4: Read Path and Live-Check Logic (DONE on Mac)
+- **Implemented**:
+  - `backend/src/mendro/storage/sample_repository.py`: added frozen `ScoredSample` and read-only `SqliteSampleRepository.range_scored(start, end)` (no `detector` import).
+  - `backend/src/mendro/collector/labels.py`: added `FaultLabelSchema` and `load_fault_label` matching `docs/fault_label_schema.md` (`schema_version == 1`, `end_ts > onset_ts` when set, `end_ts: null` allowed), plus `backend/tests/fixtures/fault_label_example.json` and `backend/tests/collector/test_fault_label_contract.py` (byte-for-byte check against `docs/examples/fault_label_example.json`).
+  - `backend/src/mendro/detector/replay.py`: pure `replay_stream`, `validate_episode`, `score_episode`, and `score_soak` using `IncidentTracker.from_settings` and `FixedLimits`, skipping `llm_running` rows to match `Detector.observe`, deriving `mode_at_onset` from `anomaly_score` (`None` or `llm_running` -> `not_model`; missing within `max_gap_s` -> `unknown`), rejecting gaps in the 10-min baseline, bounding `cleared` search by `next_onset_ts`, and taking `soak_start_ts` as an explicit argument.
+  - `Makefile`: added `v2-test` target.
+- **Checks (Mac)**: `ruff check` + `ruff format --check` passed; `mypy --strict` (128 files) and full `mypy` (196 files) passed; `lint-imports` passed (13 kept, 0 broken); `pytest` backend suite passed (790 passed, 8 deselected `live`, 96% coverage); `testbed/tests/` passed (375 passed).
 - **VM steps (developer)**: `git pull`, run `make v2-test`, paste output.
 
 ### V2-5: Live-Check CLI and Episode Driver
