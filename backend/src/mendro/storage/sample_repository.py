@@ -140,11 +140,13 @@ class SqliteSampleRepository:
     Satisfies the SampleStore protocol structurally.
     """
 
-    def __init__(self, db_path: str | Path) -> None:
-        """Initialize the repository, connecting to the database and applying migrations.
+    def __init__(self, db_path: str | Path, *, read_only: bool = False) -> None:
+        """Initialize the repository, connecting to the database and optionally migrating.
 
         Args:
             db_path: Path to SQLite file or ':memory:' for transient in-memory database.
+            read_only: If True, open an existing SQLite file in read-only URI mode
+                without creating directories or running migrations.
 
         Raises:
             StorageError: If database directory cannot be created or connection fails.
@@ -158,6 +160,14 @@ class SqliteSampleRepository:
                 self._conn: sqlite3.Connection = sqlite3.connect(
                     ":memory:", check_same_thread=False
                 )
+                migrate(self._conn)
+            elif read_only:
+                resolved = Path(db_path).resolve()
+                if not resolved.exists():
+                    raise StorageError(f"Database file does not exist: '{db_path}'")
+                self._conn = sqlite3.connect(
+                    f"file:{resolved}?mode=ro", uri=True, check_same_thread=False
+                )
             else:
                 path = Path(db_path)
                 try:
@@ -169,8 +179,7 @@ class SqliteSampleRepository:
                 self._conn = sqlite3.connect(str(path), check_same_thread=False)
                 self._conn.execute("PRAGMA journal_mode=WAL")
                 self._conn.execute("PRAGMA synchronous=NORMAL")
-
-            migrate(self._conn)
+                migrate(self._conn)
         except sqlite3.Error as exc:
             msg = f"Failed to initialize SQLite database at '{db_path}': {exc}"
             raise StorageError(msg) from exc
