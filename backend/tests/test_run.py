@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import importlib
+import logging
 import signal
 import sys
 from pathlib import Path
@@ -279,6 +280,32 @@ def test_cli_signal_registration_and_clean_exit(
     ]
     # Lock file persists (released via flock close, never deleted)
     assert (tmp_path / "mendro.db.lock").exists()
+
+
+def test_main_sets_apscheduler_warning_while_heartbeat_keeps_info(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "mendro.db"
+    det = FakeService("detector", [])
+    col = FakeService("collector", [])
+
+    monkeypatch.setattr(
+        "mendro.run.build_runner",
+        lambda *_a, **_kw: (Runner(collector_service=col, detector_service=det), None),
+    )
+    monkeypatch.setattr(
+        "mendro.run.snapshot_from_pipeline",
+        lambda _p, _c: HeartbeatSnapshot(1.0, 0, "cold_start", "none", 0, 0, 0, 0, None),
+    )
+
+    rc = main(
+        ["--db-path", str(db_path), "--log-level", "INFO"],
+        signal_fn=lambda _s, _h: None,
+        stop_signal=FakeStopSignal(beats_before_stop=0),
+    )
+    assert rc == 0
+    assert logging.getLogger("apscheduler").level == logging.WARNING
+    assert logging.getLogger("mendro.run").isEnabledFor(logging.INFO) is True
 
 
 def test_importing_run_has_no_side_effects() -> None:

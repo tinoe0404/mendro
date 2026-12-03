@@ -282,10 +282,13 @@ def main(
         print(f"Error: --interval-s must be > 0, got {args.interval_s}.")
         return 1
 
+    level = getattr(logging, args.log_level)
     logging.basicConfig(
-        level=getattr(logging, args.log_level),
+        level=level,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    logging.getLogger("mendro").setLevel(level)
+    logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
     collector_settings = CollectorSettings(
         db_path=args.db_path,
