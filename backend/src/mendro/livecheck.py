@@ -235,7 +235,7 @@ def _print_report(
         print("retrains: not available from DB")
         print(
             "Run on VM to inspect heartbeats: "
-            'journalctl -u mendro-agent.service -o cat | grep "^ts="'
+            'journalctl -u mendro-agent.service -o cat --no-pager | grep " ts="'
         )
     else:
         print(

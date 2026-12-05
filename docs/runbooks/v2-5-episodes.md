@@ -39,7 +39,8 @@ SOAK_START=$(date -d '1 hour ago' +%s)
 ## 5. Soak Check Before Starting Full Episodes
 After the `>= 18 h` soak finishes and **before** starting the 25-episode driver, run `livecheck` on the soak data to record the observed noise-open rate and false-READY count:
 ```bash
-journalctl -u mendro-agent.service -o cat | grep "^ts=" > /tmp/mendro_soak_hb.log
+journalctl -u mendro-agent.service -o cat --no-pager | grep " ts=" > /tmp/mendro_soak_hb.log
+wc -l /tmp/mendro_soak_hb.log
 .venv/bin/python -m mendro.livecheck \
   --db /var/lib/mendro/mendro.db \
   --labels /var/lib/mendro-testbed/labels \

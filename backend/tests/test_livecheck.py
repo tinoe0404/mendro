@@ -332,3 +332,4 @@ class TestLivecheckCLI:
         assert rc_empty == 0
         out = capsys.readouterr().out
         assert "0.00" in out
+        assert 'grep " ts="' in out
