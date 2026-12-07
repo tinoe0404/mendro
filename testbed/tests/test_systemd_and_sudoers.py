@@ -78,7 +78,7 @@ class TestSystemdUnits:
         # Ensure finite duration
         match = re.search(r"--duration-s\s+(\d+)", content)
         assert match is not None
-        assert int(match.group(1)) > 0
+        assert int(match.group(1)) >= 172800
         # Check calibration reference to decision 0014
         assert "decision 0014" in content.lower()
         assert "calibrated" in content.lower()

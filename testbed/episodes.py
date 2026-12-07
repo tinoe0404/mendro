@@ -291,6 +291,20 @@ def _run_single_episode(
     return ep.model_copy(update={"status": status, "run_id": run_id})
 
 
+def _circuit_breaker_detail(
+    heartbeats: HeartbeatSource, now: float, staleness_s: float
+) -> str:
+    lines = heartbeats.read_recent()
+    if lines:
+        latest = max(lines, key=lambda h: h.ts)
+        if now - latest.ts <= staleness_s:
+            return (
+                f"baseline stayed dirty (mode={latest.mode}, "
+                f"incident={latest.incident})"
+            )
+    return NO_HEARTBEAT_MSG
+
+
 def _check_heartbeat_preflight(
     heartbeats: HeartbeatSource, now: float, staleness_s: float
 ) -> None:
@@ -345,9 +359,12 @@ def run_episodes(
         else:
             consecutive_dirty = 0
         if consecutive_dirty >= MAX_CONSECUTIVE_SKIPPED_DIRTY:
+            detail = _circuit_breaker_detail(
+                heartbeats, clock.time(), config.staleness_s
+            )
             reason = (
                 f"circuit_breaker: {MAX_CONSECUTIVE_SKIPPED_DIRTY} consecutive "
-                f"skipped_dirty ({NO_HEARTBEAT_MSG})"
+                f"skipped_dirty ({detail})"
             )
             manifest = EpisodeManifest(
                 seed=manifest.seed, episodes=tuple(episodes), stop_reason=reason

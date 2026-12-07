@@ -549,10 +549,12 @@ class TestDriverExecution:
         assert manifest.stop_reason is not None
         assert "3" in manifest.stop_reason
         assert "skipped_dirty" in manifest.stop_reason
+        assert "baseline stayed dirty" in manifest.stop_reason
         loaded = EpisodeManifest.load(manifest_path)
         assert loaded.stop_reason == manifest.stop_reason
         out = capsys.readouterr().out
-        assert "no fresh heartbeat from mendro-agent.service" in out
+        assert "baseline stayed dirty" in out
+        assert "no fresh heartbeat from mendro-agent.service" not in out
         assert len(fc.started) == 0
 
     def test_circuit_breaker_resets_count_on_normal_episode(
