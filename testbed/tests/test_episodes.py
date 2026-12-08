@@ -204,6 +204,54 @@ class TestPlanningAndHeartbeat:
         )
         assert ok is False
 
+    def test_transient_open_in_hold_passes_but_confirmed_fails(self) -> None:
+        clock = FakeClock(start=1710.0)
+        sleeper = FakeSleeper(clock)
+        reset = FakeResetControl(in_band=True)
+        hb_transient = FakeHeartbeatSource(
+            clock,
+            lines=[
+                HeartbeatLine(ts=1000.0, mode="model", incident="none"),
+                HeartbeatLine(ts=1300.0, mode="model", incident="open"),
+                HeartbeatLine(ts=1700.0, mode="model", incident="none"),
+            ],
+        )
+        assert (
+            wait_for_clean_baseline(
+                clock=clock,
+                sleeper=sleeper,
+                heartbeats=hb_transient,
+                baseline_check=reset.reset,
+                timeout_s=30.0,
+                poll_s=15.0,
+                staleness_s=180.0,
+                hold_s=660.0,
+            )
+            is True
+        )
+
+        hb_confirmed = FakeHeartbeatSource(
+            clock,
+            lines=[
+                HeartbeatLine(ts=1000.0, mode="model", incident="none"),
+                HeartbeatLine(ts=1300.0, mode="model", incident="confirmed"),
+                HeartbeatLine(ts=1700.0, mode="model", incident="none"),
+            ],
+        )
+        assert (
+            wait_for_clean_baseline(
+                clock=clock,
+                sleeper=sleeper,
+                heartbeats=hb_confirmed,
+                baseline_check=reset.reset,
+                timeout_s=30.0,
+                poll_s=15.0,
+                staleness_s=180.0,
+                hold_s=660.0,
+            )
+            is False
+        )
+
 
 class TestDriverExecution:
     def test_refuses_when_sandbox_not_mounted(self, tmp_path: Path) -> None:

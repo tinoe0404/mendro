@@ -194,12 +194,14 @@ def _has_continuous_clean_hold(
     ordered = sorted(lines, key=lambda h: h.ts)
     if now - ordered[-1].ts > staleness_s:
         return False
+    if ordered[-1].mode != "model" or ordered[-1].incident != "none":
+        return False
     window_start = ordered[-1].ts - hold_s
     if ordered[0].ts > window_start:
         return False
     for line in ordered:
         if line.ts >= window_start and (
-            line.mode != "model" or line.incident != "none"
+            line.mode != "model" or line.incident == "confirmed"
         ):
             return False
     return True

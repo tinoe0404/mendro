@@ -129,15 +129,36 @@ class TestValidEpisodeRule:
         validity = validate_episode(replayed, onset_ts=onset, max_gap_s=15.0)
         assert validity.valid is False
 
-    def test_invalid_when_dirty_baseline(self) -> None:
+    def test_invalid_when_dirty_baseline_ready_or_open_at_onset(self) -> None:
+        onset = 2000.0
+        # 1) READY_FOR_PLANNING inside 10 min baseline -> invalid
+        rows_ready = _clean_baseline_rows(onset)
+        for ts in (1800.0, 1805.0, 1810.0):
+            idx = next(i for i, r in enumerate(rows_ready) if r.sample.timestamp == ts)
+            rows_ready[idx] = _row(ts, score=0.9, level=2)
+        replayed_ready = replay_stream(rows_ready, _settings(), _limits())
+        v_ready = validate_episode(replayed_ready, onset_ts=onset, max_gap_s=15.0)
+        assert v_ready.valid is False
+        assert v_ready.invalid_reason == "dirty_baseline"
+
+        # 2) Incident still open at onset -> invalid
+        rows_open = _clean_baseline_rows(onset)
+        idx_last = next(i for i, r in enumerate(rows_open) if r.sample.timestamp == 1995.0)
+        rows_open[idx_last] = _row(1995.0, score=0.9, level=1)
+        replayed_open = replay_stream(rows_open, _settings(), _limits())
+        v_open = validate_episode(replayed_open, onset_ts=onset, max_gap_s=15.0)
+        assert v_open.valid is False
+        assert v_open.invalid_reason == "dirty_baseline"
+
+    def test_valid_when_transient_open_cleared_before_onset(self) -> None:
         onset = 2000.0
         rows = _clean_baseline_rows(onset)
-        # Inject an anomaly at ts = 1800.0 (inside 10 min baseline)
+        # Single transient OPENED (level=1) that clears before onset (no READY)
         idx = next(i for i, r in enumerate(rows) if r.sample.timestamp == 1800.0)
-        rows[idx] = _row(1800.0, score=0.9, level=2)
+        rows[idx] = _row(1800.0, score=0.5, level=1)
         replayed = replay_stream(rows, _settings(), _limits())
         validity = validate_episode(replayed, onset_ts=onset, max_gap_s=15.0)
-        assert validity.valid is False
+        assert validity.valid is True
 
 
 class TestEpisodeAndSoakScoring:

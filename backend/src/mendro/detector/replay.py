@@ -237,10 +237,15 @@ def validate_episode(
                 invalid_reason="gap_in_baseline",
             )
 
+    if baseline[-1].incident_open:
+        return EpisodeValidity(
+            valid=False,
+            mode_at_onset=OnsetMode.MODEL,
+            invalid_reason="dirty_baseline",
+        )
+
     for d in baseline:
-        if d.incident_open or any(
-            ev.type in (EventType.OPENED, EventType.READY_FOR_PLANNING) for ev in d.events
-        ):
+        if any(ev.type == EventType.READY_FOR_PLANNING for ev in d.events):
             return EpisodeValidity(
                 valid=False,
                 mode_at_onset=OnsetMode.MODEL,

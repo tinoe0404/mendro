@@ -65,7 +65,10 @@ def _add_baseline(
     while ts < onset_ts:
         is_last = ts + step_s >= onset_ts
         score: float | None = None if (cold_start_at_onset and is_last) else 0.2
-        level = 2 if (dirty_at is not None and abs(ts - dirty_at) < 1e-6) else 0
+        is_dirty = dirty_at is not None and any(
+            abs(ts - (dirty_at + k * step_s)) < 1e-6 for k in range(3)
+        )
+        level = 2 if is_dirty else 0
         if level == 2:
             score = 0.95
         sample = make_sample(timestamp=ts, cpu_pct=25.0, ram_pct=10.0, disk_pct=50.0)
