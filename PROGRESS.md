@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — Phase V2-5 (Live-Check CLI and Episode Driver) completed on Mac. Branch: `phase-V2-live`.
-- **Next Step**: Developer runs `docs/runbooks/v2-5-episodes.md` in VM (`make v2-test`, `make testbed-test`, `--dry-run`, 1-episode smoke + kill/resume), then proceed to **V2-6**.
+- **Current Phase**: **V2 Live Collection & Detection** — V2-1 through V2-8 complete on branch `phase-V2-live` (pending developer sign-off, merge to `main`, and tag `V2-done`).
+- **Next Step**: Developer reviews V2 findings and signs off on close-out; merge `phase-V2-live` into `main` (`--no-ff`), run `make check` on `main`, tag `V2-done`, and begin **Objective 2 (T3 Matcher and Rule Table)**.
 
 ## Build Order (Objectives)
 
@@ -5031,15 +5031,59 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
 - **Tests**: `backend/tests/test_livecheck.py`, `testbed/tests/test_episodes.py`, `testbed/tests/test_labels.py`.
 - **VM steps (developer)**: follow `docs/runbooks/v2-5-episodes.md` (`make v2-test`, `make testbed-test`, `--dry-run`, 1-episode smoke + kill/resume).
 
-### V2-6: Learning Period and Soak
-- **Files to create**: `docs/runbooks/v2-6-soak.md` (timestamped checklist and exact commands). No new code unless V2-5 dry runs uncovered a bug.
-- **VM steps (developer)**: Confirm `0012-v2-criteria.md`, snapshot `before-v2-6`, `make reset`, start `shopload.service` and `mendro-agent.service`, disconnect SSH, let learning (`>= 6 h`) + soak (`>= 18 h`, `24 h` preferred) run unattended, save heartbeat log.
+### V2-5b: VM Driver Verification & Fixes (from VM run, pasted by developer)
+- **VM driver tests passed (`2eaccb7` -> `52595d9` -> `0cba952`)**:
+  - `smoke` (`--only disk_temp_files:1`): completed `disk_temp_files-1796456291`, `/sandbox` reset to `54%`, all 4 services `active`.
+  - `kill-and-resume` (`--only config_error:1`): `pkill` mid-fault, restarted exact command -> stopped `config_error-1796459892`, reset `settings.yaml`, ran `config_error-1796460826` to completion, restored `settings.yaml`.
+  - `preflight`: stopped `mendro-agent`, waited `4 min` -> printed `no fresh heartbeat from mendro-agent.service...`, exit code `1`, no new label created.
+  - `livecheck` smoke: ran cleanly without traceback (`evaluation/v2_run/smoke_livecheck.csv`).
+- **Mac fixes applied during V2-5/V2-6**:
+  - `52595d9`: Fixed `journalctl` heartbeat grep pattern (`grep " ts="`) in `backend/src/mendro/livecheck.py` and `docs/runbooks/v2-5-episodes.md`.
+  - `edd90b5`: Extended `testbed/systemd/shopload.service` `--duration-s` from `3600` to `172800` (48 h) after the first soak attempt revealed `shopload` exited after 1 h; fixed `circuit_breaker` message in `testbed/episodes.py`.
+  - `0cba952`: Aligned `validate_episode()` (`backend/src/mendro/detector/replay.py`) and `_has_continuous_clean_hold()` (`testbed/episodes.py`) with frozen Decision `0012` ("no incident open at onset, and no `READY` in the prior 10 min").
 
-### V2-7: Episodes and Analysis
-- **Files to create**: Analysis notes/tables in `PROGRESS.md` (and helper analysis script only if `livecheck` lacks something).
-- **VM steps (developer)**: Run `make episodes` (`5` blocks of `5` faults, ~`20 h`), stop agent, run `make livecheck`, `scp` database, labels, manifest, and heartbeat log to Mac (`evaluation/v2_run/`, git-ignored). Mac agent analyses copies and reports per-episode table and detection rates without tuning.
+### V2-6: Learning Period and Soak (from VM run, pasted by developer)
+- **Timeline (UTC)**:
+  - **Run start**: `2026-12-07 07:14:12.7 UTC` (`ts=1796627652.7`; `make reset`: `cpu_pct=28.90%`, `ram_pct=4.17%`, `disk_pct=53.30%`).
+  - **Cold start -> `mode=model`**: `2026-12-07 08:40:12.7 UTC` (`ts=1796632812.7`, `86.0 min`).
+  - **`SOAK_START` (+6 h)**: `2026-12-07 13:14:40 UTC` (`1796649280`).
+  - **Pre-episode soak check-in (`06:01 UTC` Dec 8, `16.77 h`)**: `hours=16.77`, `ready_per_h=0.0596 (1)` (**PASS `<= 2`**), `opens_per_h=14.3111 (240)`, `gaps=1` (~56-min Mac sleep `04:31`–`05:27 UTC`), `retrain_ok=20`, `retrain_starved_after_first=0`, `max_collect_failures=0` (**Stability: PASS**). Agent memory: `137.1M` (`151.3M` peak; earlier 20.75 h run peaked at `272.1M`).
+  - **Full pre-episode soak window (`13:14:40` Dec 7 -> `06:25:40` Dec 8, `17.18 h`, scored on Mac copy)**: `hours=17.18`, `ready=3 (0.1746/h)`, `opens=251 (14.6077/h)`, `gaps=1` (2 `READY` events occurred during the post-sleep `06:03`–`06:25 UTC` recovery).
 
-### V2-8: Close-Out
-- **Files to create/update**: `docs/objective1-manual-test.md`, 10-point standards audit in `PROGRESS.md`, criteria result summary.
-- **VM steps (developer)**: Run `30 min` offline check (VM network adapter off in UTM), run `docs/objective1-manual-test.md` checklist, take snapshot `v2-done`, sign off, merge `--no-ff` to `main`, and tag `V2-done`.
+### V2-7: Episodes and Analysis (from VM run, pasted by developer; zero tuning)
+- **Run**: `2026-12-08 06:25:40 UTC` (`service_down-1796711140`) to `2026-12-09 00:55:42 UTC` (`disk_logs-1796775337`), `25` episodes (`5` blocks x `5` faults), `0` `skipped_dirty`, `stop_reason: null`.
+- **Copies preserved on Mac**: `evaluation/v2_run/` (`mendro.db`, `25` labels, `manifest.json`, `driver.log`, `mendro_full_hb.log`, `livecheck.csv`).
+- **Livecheck per-fault results**:
+  - `disk_temp_files`: `valid=4/5`, `detected=1` (`1686.9s`, `MODEL`), `rejected=1` (`dirty_baseline`), `aborted=0` -> **FAIL**
+  - `disk_logs`: `valid=2/5`, `detected=1` (`2317.7s`, `MODEL`), `rejected=3` (`dirty_baseline`; 1 rejected detected at `2692.3s` `MODEL`), `aborted=0` -> **FAIL**
+  - `memory_leak`: `valid=3/5`, `detected=0`, `rejected=2` (`dirty_baseline`), `aborted=0` -> **FAIL**
+  - `service_down`: `valid=4/5`, `detected=0`, `rejected=1` (`dirty_baseline`; rejected detected at `12.6s` `MODEL`), `aborted=0` -> **FAIL**
+  - `config_error`: `valid=1/5`, `detected=0`, `rejected=4` (`dirty_baseline`), `aborted=0` -> **FINDING** (`0012` option-b carve-out)
+- **Root-cause findings (no tuning performed in V2)**:
+  1. **Retrain contamination during back-to-back unconfirmed faults**: Under Decision `0008` D18, `during_incident` is set only from `READY_FOR_PLANNING` to `CLEARED`. Hourly retraining (`retrain_ok=43`) absorbed unconfirmed fault samples (`memory_leak` RAM up to `20.3%`, `service_down` CPU `2.2%`, `disk_*` ramps) into the 24 h rolling "normal" window, progressively raising normal tolerance from Block 0 to Block 4 (`disk_temp_files` max score `0.263` -> `0.134`; `service_down` level-2 samples `127` -> `0`).
+  2. **`memory_leak` feature visibility**: Reached `19.9%`–`20.3%` RAM (`+15` points over baseline), `0/3` valid detected — confirms T2/0017 finding that 1 feature out of 5 needs a RAM-trend feature or process-level check.
+  3. **`config_error` feature visibility**: CPU `22.8%`–`31.3%` against `26.7%`–`29.6%` baseline, `0/1` valid detected — confirms `0017` finding (`cs` not in the 5 features).
+
+### V2-8: Close-Out (Offline Check, Manual Checklist, Standards Audit)
+- **Offline check (`30+ min`, from VM run, pasted by developer)**: `enp0s1` disabled `07:23 UTC` -> re-enabled `07:54 UTC` on Dec 9 (`33` consecutive 60 s heartbeats from `07:22:54` to `07:54:54 UTC`; `samples` grew `587` -> `971`; `retrain_ok` `1` -> `2`; `collect_failures=0`; `retrain_starved=0`) -> **PASS**.
+- **Manual test checklist**: `docs/objective1-manual-test.md` created.
+- **Decision 0012 Criteria Summary**:
+  - Linux metrics (`V2-2`): **PASS** (within tolerances, own-process exclusion proven)
+  - Stability: **PASS** (`0` unhandled exceptions, `collect_failures=0`, `retrain_starved_after_first=0`, `retrain_ok=43`)
+  - Soak false alarms: **PASS** at `16.77 h` check-in (`1 <= 2`, `0.0596/h`); **FAIL** over `17.18 h` full pre-episode window (`3 > 2`, `0.1746/h`, 2 `READY` after 56-min Mac sleep) / `40.91 h` combined DB (`7 > 2`, includes episode window)
+  - Detection (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`): **FAIL** (`1/4`, `1/2`, `0/3`, `0/4`)
+  - Detection (`config_error`): **FINDING** (`0/1`, `0012` carve-out)
+  - Clearing: **PASS** (`24/25` cleared; `config_error-1796749794` never opened)
+  - Offline (`>= 30 min`): **PASS** (`33` heartbeats, `587 -> 971` samples, `collect_failures=0`)
+- **10-Point Standards Audit**:
+  - `DRY`: **LEAVE** — `FixedLimits` construction from `policy.thresholds` is small and localized in `livecheck.py`.
+  - `KISS & YAGNI`: **LEAVE** — `run.py`, `livecheck.py`, `replay.py`, and `episodes.py` add only V2-required pieces.
+  - `SOLID`: **LEAVE** — protocols (`HeartbeatSource`, `FaultControl`, `ResetControl`, `SafetyMetrics`) keep I/O out of pure replay/driver logic.
+  - `Separation of concerns`: **LEAVE** — `testbed` never imports `mendro`; `detector` never imports `storage`.
+  - `Clean architecture`: **LEAVE** — `make arch` (`13` contracts kept, `0` broken).
+  - `Low coupling & high cohesion`: **LEAVE** — coupled only via documented `docs/fault_label_schema.md` and `docs/heartbeat_format.md` contracts.
+  - `Security by design`: **LEAVE** — read-only DB mode (`?mode=ro`) for `livecheck`; mount-guard + sandbox-root enforcement in `testbed`.
+  - `Design patterns`: **LEAVE** — protocols/ports used only for testability and VM/Mac boundary.
+  - `Unit & integration testing`: **LEAVE** — `30` V2 tests, `394` testbed tests, `790`+ backend tests, zero weakened tests.
+  - `Small behaviour-preserving steps`: **LEAVE** — each fix committed separately with TDD tests first (`52595d9`, `edd90b5`, `0cba952`).
 
