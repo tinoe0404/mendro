@@ -38,20 +38,22 @@ Verified from `backend/src/mendro/models/` and `backend/src/mendro/evidence/`:
 
 ## 3. Matcher (`backend/src/mendro/matcher/`)
 
-### 3.1 Policy roots and thresholds (from `config/policy.yaml`, none invented)
+### 3.1 Policy roots and matcher thresholds (Decisions `0023`, `policy.yaml`, `MatcherSettings`)
 
-| FaultType | Operation | Scope roots (`policy.yaml`) | Policy thresholds (`policy.yaml`) |
-|---|---|---|---|
-| `disk_temp_files` | `clear_temp` | `[/sandbox/app/tmp]` | `disk_pct: 90`, `disk_growth_pct_per_min: 2` |
-| `disk_logs` | `rotate_logs` | `[/sandbox/app/logs]` | `disk_pct: 90`, `disk_growth_pct_per_min: 2` |
-| `memory_leak` | `restart_application` | `[shopapp.service]` | `ram_pct: 90` |
-| `service_down` | `restart_service` | `[postgresql.service]` | — |
-| `config_error` | `rollback_config` | `[/sandbox/app/config]` | `cpu_pct: 90` |
+Scope roots come from `config/policy.yaml`. Matcher thresholds live in `MatcherSettings` (`backend/src/mendro/config/settings.py`) and are taken from the V1 testbed minimum signatures — **not** from `policy.yaml`'s `2`%/min fixed safety limit (because V1/V2 accelerated disk faults run below `2`%/min).
+
+| FaultType | Operation | Scope roots (`policy.yaml`) | Matcher threshold (`MatcherSettings`) | Source of threshold |
+|---|---|---|---|---|
+| `disk_temp_files` | `clear_temp` | `[/sandbox/app/tmp]` | `disk_temp_growth_pct_per_min = 0.5` | V1 min signature (`0023`) |
+| `disk_logs` | `rotate_logs` | `[/sandbox/app/logs]` | `disk_logs_growth_pct_per_min = 0.2` | V1 min signature (`0023`) |
+| `memory_leak` | `restart_application` | `[shopapp.service]` | `memory_leak_ram_rise_pct = 15.0` | V1 min signature (`0023`) |
+| `service_down` | `restart_service` | `[postgresql.service]` | `active_state != "active"` | Service state (`service_state`) |
+| `config_error` | `rollback_config` | `[/sandbox/app/config]` | `exists is True` and `checksum_matches is True` | Backup state (`backup_info`) |
 
 ### 3.2 Target identification (`targets.py`)
 
-- **`identify_disk_target(evidence, candidate_paths, tracker)`**: samples `path_info(path)["size_bytes"]` into `FolderGrowthTracker`. If any candidate has positive growth (`bytes/min > 0`), selects the fastest-growing folder. When growth is `"unknown"` (fewer than 2 samples), checks `evidence.metrics().disk_growth_pct_per_min > 0` and falls back to the largest folder by `size_bytes`. Returns `(None, "unknown")` if no sizes are available or growth is not positive.
-- **`identify_memory_target(evidence, candidate_services)`**: queries `evidence.process_info(name)`. Selects the service with the steepest positive `ram_slope_mb_per_min`, or falls back to highest `ram_mb` if slope is absent.
+- **`identify_disk_target(evidence, candidate_paths, tracker, *, min_disk_growth_pct_per_min, min_folder_growth_bytes_per_min=1.0)`**: samples `path_info(path)["size_bytes"]` into `FolderGrowthTracker`. First checks `evidence.metrics().disk_growth_pct_per_min >= min_disk_growth_pct_per_min` (returns `(None, "unknown")` if below threshold or on `EvidenceError`). If any candidate has `growth_bytes_per_min >= min_folder_growth_bytes_per_min`, selects the fastest-growing folder. When growth is `"unknown"` (fewer than 2 samples), falls back to the largest folder by `size_bytes`.
+- **`identify_memory_target(evidence, candidate_services, *, min_ram_rise_pct)`**: queries `evidence.process_info(name)`. Filters to processes whose `ram_rise_pct` (or `ram_pct`) is `>= min_ram_rise_pct` (`15.0`), then selects the one with the steepest `ram_slope_mb_per_min` (tie-breaking on highest rise).
 - **`identify_stopped_service(evidence, candidate_services)`**: queries `evidence.service_state(name)` and returns the first service whose `active_state != "active"`.
 - **`identify_config_target(evidence, candidate_paths)`**: queries `evidence.backup_info(path)` and returns the first path where `exists is True` and `checksum_matches is True`.
 
@@ -82,13 +84,14 @@ Verified from `backend/src/mendro/models/` and `backend/src/mendro/evidence/`:
 | `service_down` | `restart_service` | `identify_stopped_service` | `rule` |
 | `config_error` | `rollback_config` | `identify_config_target` | `rule` |
 
-`RuleTablePlanner(policy, tracker=None, config_paths=None)` implements `Planner.plan(fault_type, evidence) -> FixPlan | None`. Known faults never load the LLM.
+`RuleTablePlanner(policy, tracker=None, config_paths=None, settings=None)` implements `Planner.plan(fault_type, evidence) -> FixPlan | None`. Known faults never load the LLM.
 
 ---
 
 ## 5. Replay planner & planner chain (`replay.py`, `chain.py`)
 
-- **`ReplayPlanner(Planner)`**: serves pre-recorded or mutation plans from `FixPlan` sequences or JSONL files (`from_jsonl`), relabelling every returned plan with `source=PlanSource.REPLAY`. Origin metadata (`recorded` vs `synthetic`) distinguishes recorded LLM runs from designed mutations in evaluation.
+- **`PlanOrigin` & `ReplayEntry` (`replay.py`)**: `PlanOrigin` (`"recorded"`, `"synthetic"`) and frozen `ReplayEntry(plan: FixPlan, origin: PlanOrigin)` carry replay origin without altering `FixPlan`.
+- **`ReplayPlanner(Planner)`**: serves `ReplayEntry` records via `plan_entry(...) -> ReplayEntry | None` and `plan(...) -> FixPlan | None`, stamping every `FixPlan` with `source=PlanSource.REPLAY`. `from_jsonl(path)` treats recorded plans as untrusted input: enforces regular-file check, `MAX_REPLAY_FILE_BYTES = 1_048_576`, `MAX_REPLAY_LINE_BYTES = 16_384`, parses line-by-line JSON, validates each line with `ReplayEntry.model_validate`, and raises `ReplayLoadError` on malformed or oversized input.
 - **`PlannerChain(Planner)`**: tries an ordered sequence of `Planner` instances (`RuleTablePlanner` first, then `T4` fallbacks) and returns the first non-`None` `FixPlan`, or `None` if nothing produces a plan.
 
 ---
@@ -120,6 +123,7 @@ backend/tests/
     test_rule_table.py
     test_replay_planner.py
     test_chain.py
+    test_planners_cli.py
 ```
 
 **Dependency rules (`make arch` / `backend/pyproject.toml`):**
@@ -145,11 +149,14 @@ backend/tests/
 |---|---|---|
 | D1 | `EvidenceSource.process_info` in `T3` | Moved from `T6` to `T3` (Decision `0021`) so `matcher/` reads process memory through `EvidenceSource` instead of importing `psutil`. |
 | D2 | Folder-growth history (Option A) | In-memory ring buffer in `matcher/folder_history.py` with injectable `Clock` (Decision `0022`). No SQLite migration, no `EvidenceSource` state. |
-| D3 | No-history fallback | Fewer than 2 samples returns `"unknown"` (never a guessed rate) and falls back to `size_bytes` + `metrics().disk_growth_pct_per_min > 0`. |
+| D3 | No-history fallback | Fewer than 2 samples returns `"unknown"` (never a guessed rate) and falls back to `size_bytes` when `disk_growth_pct_per_min` meets the fault threshold. |
 | D4 | `RuleTablePlanner` returns `None` on miss | Returning `None` when `FaultType.UNKNOWN` or `target is None` lets `PlannerChain` hand over cleanly to `T4`. |
 | D5 | `ReplayPlanner` labels `PlanSource.REPLAY` | Every plan served by `ReplayPlanner` is stamped `PlanSource.REPLAY` so evaluation never confuses replayed plans with live rules. |
 | D6 | `UNKNOWN` inference order | `SERVICE_DOWN` -> `DISK_TEMP_FILES`/`DISK_LOGS` -> `MEMORY_LEAK` -> `UNKNOWN`. `CONFIG_ERROR` is not inferred from `backup_info` alone to avoid false positives when a healthy `.bak` exists. |
 | D7 | No `llm_running` provider in `T3` | Built in `T4` with the Ollama recorder so `V3` can test `llm_running=true` isolation. |
+| D8 | `MatcherSettings` thresholds (Decision `0023`) | `0.5` (`disk_temp_files`), `0.2` (`disk_logs`), `15.0` (`memory_leak`), `1.0` bytes/min folder floor. Taken from V1 minimum signatures, not `policy.yaml`'s `2`%/min fixed limit. |
+| D9 | `ReplayEntry` origin & JSONL validation | Frozen `ReplayEntry(plan, origin)` tracks `recorded` vs `synthetic` without changing `FixPlan`. `from_jsonl` validates line-by-line with Pydantic and caps file (`1 MiB`) and line (`16 KiB`) size. |
+| D10 | CLI boundary validation (`planners/__main__.py`) | Validates scenario file existence, regular file, size cap (`1 MiB`), JSON object shape, and policy loading; exits `2` on invalid input, `0` on success. |
 
 ---
 

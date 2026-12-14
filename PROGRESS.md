@@ -31,10 +31,10 @@
 - **Design**: [docs/T3_MATCHER_DESIGN.md](docs/T3_MATCHER_DESIGN.md) (sequencing in [docs/OBJECTIVE2_DESIGN.md](docs/OBJECTIVE2_DESIGN.md)).
 - **Status**: In progress on branch `phase-T3-matcher` (finishing tasks A–E before `"review the rules"` gate).
 - **T3 Task List**:
-  - [ ] **Task A**: `ReplayPlanner` origin (`recorded` / `synthetic`) via frozen `ReplayEntry` without changing `FixPlan`, JSONL line-by-line Pydantic validation, file/line size caps, tests for both origins and malformed entries.
-  - [ ] **Task B**: Matcher thresholds (`MatcherSettings` in `config/settings.py`: `disk_temp_files` `0.5` pts/min, `disk_logs` `0.2` pts/min, `memory_leak` RAM rise `15` pts; Decision `0023`), remove bare `> 0` in `matcher/targets.py`, boundary tests at/below/above each threshold.
-  - [ ] **Task C**: Manual trigger path (`planners/__main__.py`) input/boundary validation, read-only, clear exit codes, unit tests for full coverage.
-  - [ ] **Task D**: Docs sync (`PROGRESS.md`, `docs/T3_MATCHER_DESIGN.md` for `folder_history.py`, `__main__.py`, `test_replay_planner.py`, Tasks A & B, and Decisions table).
+  - [x] **Task A**: `ReplayPlanner` origin (`recorded` / `synthetic`) via frozen `ReplayEntry` without changing `FixPlan`, JSONL line-by-line Pydantic validation, file/line size caps, tests for both origins and malformed entries (`3a80696`).
+  - [x] **Task B**: Matcher thresholds (`MatcherSettings` in `config/settings.py`: `disk_temp_files` `0.5` pts/min, `disk_logs` `0.2` pts/min, `memory_leak` RAM rise `15` pts; Decision `0023`), remove bare `> 0` in `matcher/targets.py`, boundary tests at/below/above each threshold (`a6161f5`, `6e67331`).
+  - [x] **Task C**: Manual trigger path (`planners/__main__.py`) input/boundary validation, read-only, clear exit codes, unit tests for full coverage (`f03600c`).
+  - [x] **Task D**: Docs sync (`PROGRESS.md`, `docs/T3_MATCHER_DESIGN.md` for `folder_history.py`, `__main__.py`, `test_replay_planner.py`, Tasks A & B, and Decisions table).
   - [ ] **Task E**: Close-out audit against all ten engineering standards (`FIX NOW` vs `LEAVE`), fix `FIX NOW` items, run `make check`, stop at `"review the rules"` gate.
 
 ---
