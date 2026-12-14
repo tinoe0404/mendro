@@ -6,9 +6,10 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — live run complete (`0012` criteria **NOT met**); Objective 1 closed under **Option A** ([0019-v2-results-and-objective1-status.md](docs/decisions/0019-v2-results-and-objective1-status.md)) and tagged `V2-run-complete` (not `V2-done`).
+- **Objective 1**: **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** ([0019-v2-results-and-objective1-status.md](docs/decisions/0019-v2-results-and-objective1-status.md)).
+- **Objective 2**: **in progress** (`T3` -> `T4` -> `T5` -> `T6` -> `T7` -> `V3` -> `V4` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md)).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
-- **Next Step**: Step 8 (update Objective 3 start date to `1 January 2027` via Decision `0020`), then await developer confirmation before starting Objective 2 (`T3` Matcher and Rule Table).
+- **Next Step**: Developer review and approval of `docs/OBJECTIVE2_DESIGN.md`, then write the `T3` (Matcher and Rule Table) plan in `PROGRESS.md`.
 
 ## Build Order (Objectives)
 
@@ -16,8 +17,8 @@
 |---|---|---|---|
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
-| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | Active (T1 DONE, T2 DONE, V0 DONE, V1 in progress) |
-| 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | Not started |
+| 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** |
+| 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **In progress** (`V3` moves after `T7` per Decision `0020`) |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |

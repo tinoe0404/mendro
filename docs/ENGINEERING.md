@@ -182,6 +182,10 @@ The project is built in objectives, in order. Objective N+1 does not start until
 
 T0 is done. The dashboard (old T6) was delivered early as Track F and is complete, tagged `frontend-v1`.
 
+**Current status:**
+- **Objective 1:** CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates).
+- **Objective 2:** in progress (per Decision 0020, `V3` moves after `T7`: `T3 -> T4 -> T5 -> T6 -> T7 -> V3 -> V4`).
+
 ### Objective 1: Collect and detect
 
 | Phase | Goal | Acceptance | Developer checkpoint |
