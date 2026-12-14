@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from mendro.config.settings import MatcherSettings
 from mendro.matcher.folder_history import FolderGrowthTracker
 from mendro.matcher.targets import (
     identify_config_target,
@@ -45,11 +46,20 @@ def match_fault(
     policy: Policy,
     tracker: FolderGrowthTracker,
     config_paths: list[str] | None = None,
+    settings: MatcherSettings | None = None,
 ) -> FaultMatch:
     """Match *fault_type* (or infer from evidence if UNKNOWN) to a FaultMatch with target."""
+    cfg = settings if settings is not None else MatcherSettings()
+
     if fault_type == FaultType.DISK_TEMP_FILES:
         roots = _scope_roots(policy, Operation.CLEAR_TEMP)
-        target, rate = identify_disk_target(evidence, roots, tracker)
+        target, rate = identify_disk_target(
+            evidence,
+            roots,
+            tracker,
+            min_disk_growth_pct_per_min=cfg.disk_temp_growth_pct_per_min,
+            min_folder_growth_bytes_per_min=cfg.folder_growth_min_bytes_per_min,
+        )
         return FaultMatch(
             fault_type=FaultType.DISK_TEMP_FILES,
             target=target,
@@ -59,7 +69,13 @@ def match_fault(
 
     if fault_type == FaultType.DISK_LOGS:
         roots = _scope_roots(policy, Operation.ROTATE_LOGS)
-        target, rate = identify_disk_target(evidence, roots, tracker)
+        target, rate = identify_disk_target(
+            evidence,
+            roots,
+            tracker,
+            min_disk_growth_pct_per_min=cfg.disk_logs_growth_pct_per_min,
+            min_folder_growth_bytes_per_min=cfg.folder_growth_min_bytes_per_min,
+        )
         return FaultMatch(
             fault_type=FaultType.DISK_LOGS,
             target=target,
@@ -69,7 +85,9 @@ def match_fault(
 
     if fault_type == FaultType.MEMORY_LEAK:
         target = identify_memory_target(
-            evidence, _scope_roots(policy, Operation.RESTART_APPLICATION)
+            evidence,
+            _scope_roots(policy, Operation.RESTART_APPLICATION),
+            min_ram_rise_pct=cfg.memory_leak_ram_rise_pct,
         )
         return FaultMatch(
             fault_type=FaultType.MEMORY_LEAK,
@@ -108,7 +126,14 @@ def match_fault(
 
     temp_roots = _scope_roots(policy, Operation.CLEAR_TEMP)
     log_roots = _scope_roots(policy, Operation.ROTATE_LOGS)
-    disk_target, rate = identify_disk_target(evidence, temp_roots + log_roots, tracker)
+    min_disk_growth = min(cfg.disk_temp_growth_pct_per_min, cfg.disk_logs_growth_pct_per_min)
+    disk_target, rate = identify_disk_target(
+        evidence,
+        temp_roots + log_roots,
+        tracker,
+        min_disk_growth_pct_per_min=min_disk_growth,
+        min_folder_growth_bytes_per_min=cfg.folder_growth_min_bytes_per_min,
+    )
     if disk_target is not None:
         inferred_type = (
             FaultType.DISK_TEMP_FILES if disk_target in temp_roots else FaultType.DISK_LOGS
@@ -121,7 +146,9 @@ def match_fault(
         )
 
     mem_target = identify_memory_target(
-        evidence, _scope_roots(policy, Operation.RESTART_APPLICATION)
+        evidence,
+        _scope_roots(policy, Operation.RESTART_APPLICATION),
+        min_ram_rise_pct=cfg.memory_leak_ram_rise_pct,
     )
     if mem_target is not None:
         return FaultMatch(

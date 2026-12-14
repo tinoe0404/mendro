@@ -11,8 +11,11 @@ def identify_disk_target(
     evidence: EvidenceSource,
     candidate_paths: list[str],
     tracker: FolderGrowthTracker,
+    *,
+    min_disk_growth_pct_per_min: float,
+    min_folder_growth_bytes_per_min: float = 1.0,
 ) -> tuple[str | None, GrowthRate]:
-    """Pick the fastest-growing folder; fall back to size + disk_growth when history is unknown."""
+    """Pick the fastest-growing folder above threshold; fall back to size when unknown."""
     sizes: dict[str, int] = {}
     rates: dict[str, float] = {}
 
@@ -24,51 +27,65 @@ def identify_disk_target(
         if isinstance(rate, float):
             rates[path] = rate
 
-    positive_rates = {p: r for p, r in rates.items() if r > 0}
-    if positive_rates:
-        best_path = max(positive_rates, key=lambda p: positive_rates[p])
-        return best_path, positive_rates[best_path]
+    try:
+        disk_growth = evidence.metrics().disk_growth_pct_per_min
+    except EvidenceError:
+        return None, "unknown"
+
+    if disk_growth < min_disk_growth_pct_per_min:
+        return None, "unknown"
+
+    qualifying_rates = {p: r for p, r in rates.items() if r >= min_folder_growth_bytes_per_min}
+    if qualifying_rates:
+        best_path = max(qualifying_rates, key=lambda p: qualifying_rates[p])
+        return best_path, qualifying_rates[best_path]
 
     if not sizes:
         return None, "unknown"
 
-    try:
-        disk_growth = evidence.metrics().disk_growth_pct_per_min
-    except EvidenceError:
-        disk_growth = 0.0
-
-    if disk_growth > 0:
-        largest_path = max(sizes, key=lambda p: sizes[p])
-        return largest_path, "unknown"
-
-    return None, "unknown"
+    largest_path = max(sizes, key=lambda p: sizes[p])
+    return largest_path, "unknown"
 
 
 def identify_memory_target(
     evidence: EvidenceSource,
     candidate_services: list[str],
+    *,
+    min_ram_rise_pct: float,
 ) -> str | None:
-    """Return the service with the steepest positive RAM slope, or highest RAM if slope absent."""
+    """Return the service meeting min_ram_rise_pct with the steepest RAM slope."""
     best_name: str | None = None
-    best_slope = 0.0
-    fallback_name: str | None = None
-    fallback_ram = 0.0
+    best_slope: float | None = None
+    best_rise = 0.0
 
     for name in candidate_services:
         try:
             info = evidence.process_info(name)
         except EvidenceError:
             continue
-        slope = info.get("ram_slope_mb_per_min")
-        if isinstance(slope, (int, float)) and not isinstance(slope, bool) and slope > best_slope:
-            best_slope = float(slope)
-            best_name = name
-        ram = info.get("ram_mb")
-        if isinstance(ram, (int, float)) and not isinstance(ram, bool) and ram > fallback_ram:
-            fallback_ram = float(ram)
-            fallback_name = name
+        raw_rise = info.get("ram_rise_pct", info.get("ram_pct"))
+        if isinstance(raw_rise, bool) or not isinstance(raw_rise, (int, float)):
+            continue
+        rise = float(raw_rise)
+        if rise < min_ram_rise_pct:
+            continue
 
-    return best_name if best_name is not None else fallback_name
+        raw_slope = info.get("ram_slope_mb_per_min")
+        slope = (
+            float(raw_slope)
+            if isinstance(raw_slope, (int, float)) and not isinstance(raw_slope, bool)
+            else 0.0
+        )
+        if (
+            best_name is None
+            or (best_slope is not None and slope > best_slope)
+            or (slope == best_slope and rise > best_rise)
+        ):
+            best_name = name
+            best_slope = slope
+            best_rise = rise
+
+    return best_name
 
 
 def identify_stopped_service(

@@ -25,7 +25,12 @@ def _full_evidence() -> FakeEvidence:
                 "/sandbox/app/logs": {"size_bytes": 100_000_000, "exists": True},
             },
             "processes": {
-                "shopapp.service": {"pid": 101, "ram_mb": 650.0, "ram_slope_mb_per_min": 25.0}
+                "shopapp.service": {
+                    "pid": 101,
+                    "ram_mb": 650.0,
+                    "ram_rise_pct": 18.0,
+                    "ram_slope_mb_per_min": 25.0,
+                }
             },
             "services": {"postgresql.service": {"active_state": "failed"}},
             "backups": {

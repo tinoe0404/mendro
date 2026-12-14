@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mendro.config.settings import MatcherSettings
 from mendro.matcher.folder_history import FolderGrowthTracker
 from mendro.matcher.signatures import match_fault
 from mendro.models.core import FixPlan, Policy
@@ -25,10 +26,12 @@ class RuleTablePlanner(Planner):
         policy: Policy,
         tracker: FolderGrowthTracker | None = None,
         config_paths: list[str] | None = None,
+        settings: MatcherSettings | None = None,
     ) -> None:
         self._policy = policy
         self._tracker = tracker if tracker is not None else FolderGrowthTracker()
         self._config_paths = config_paths
+        self._settings = settings
 
     def plan(self, fault_type: FaultType, evidence: EvidenceSource) -> FixPlan | None:
         """Match *fault_type* against *evidence* and return a FixPlan, or None if unmatched."""
@@ -38,6 +41,7 @@ class RuleTablePlanner(Planner):
             self._policy,
             self._tracker,
             config_paths=self._config_paths,
+            settings=self._settings,
         )
         operation = FAULT_TO_OPERATION.get(matched.fault_type)
         if operation is None or matched.target is None:

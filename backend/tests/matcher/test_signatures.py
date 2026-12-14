@@ -38,7 +38,12 @@ def test_match_fault_known_types() -> None:
                 "/sandbox/app/logs": {"size_bytes": 10_000_000, "exists": True},
             },
             "processes": {
-                "shopapp.service": {"pid": 101, "ram_mb": 650.0, "ram_slope_mb_per_min": 25.0}
+                "shopapp.service": {
+                    "pid": 101,
+                    "ram_mb": 650.0,
+                    "ram_rise_pct": 18.0,
+                    "ram_slope_mb_per_min": 25.0,
+                }
             },
             "services": {"postgresql.service": {"active_state": "failed"}},
             "backups": {
