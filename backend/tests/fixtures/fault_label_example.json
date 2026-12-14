@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "run_id": "20261129T120000Z_disk_temp_files_acc",
+  "fault_type": "disk_temp_files",
+  "mode": "accelerated",
+  "onset_ts": 1795953600.0,
+  "end_ts": 1795954200.0,
+  "params": {
+    "export_per_min": 12.0,
+    "target_disk_pct": 90
+  }
+}

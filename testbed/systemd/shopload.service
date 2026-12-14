@@ -10,9 +10,8 @@ Group=mendro
 WorkingDirectory=/home/mendro/mendro
 
 # Calibrated in the VM, see decision 0014.
-# Base-rps 50 with 4 workers and 1 hour (3600s) default duration.
-# For 24-hour soak runs in V2, increase --duration-s to 86400.
-ExecStart=/home/mendro/mendro/.venv/bin/python -m testbed.load --base-url http://127.0.0.1:8000 --seed 1 --base-rps 50 --workers 4 --max-requests-per-step 1000 --duration-s 3600
+# Base-rps 50 with 4 workers and 48 hour (172800s) duration for V2 learning + soak.
+ExecStart=/home/mendro/mendro/.venv/bin/python -m testbed.load --base-url http://127.0.0.1:8000 --seed 1 --base-rps 50 --workers 4 --max-requests-per-step 1000 --duration-s 172800
 
 Restart=on-failure
 RestartSec=5s

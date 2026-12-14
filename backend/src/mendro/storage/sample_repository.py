@@ -10,6 +10,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict
+
 from mendro.models.core import Sample
 from mendro.storage.schema import (
     COL_ANOMALY_SCORE,
@@ -28,7 +30,18 @@ from mendro.storage.schema import (
     migrate,
 )
 
-__all__ = ["SqliteSampleRepository", "StorageError"]
+__all__ = ["ScoredSample", "SqliteSampleRepository", "StorageError"]
+
+
+class ScoredSample(BaseModel):
+    """Frozen metric sample paired with its stored detector score and level."""
+
+    model_config = ConfigDict(frozen=True)
+
+    sample: Sample
+    anomaly_score: float | None = None
+    detection_level: int | None = None
+
 
 # Shared SQL statement constants
 _SELECT_COLUMNS: str = (
@@ -62,6 +75,13 @@ _LATEST_SQL: str = (
 
 _RANGE_SQL: str = (
     f"SELECT {_SELECT_COLUMNS} FROM {TABLE_METRIC_SAMPLE} "
+    f"WHERE {COL_TS} >= ? AND {COL_TS} < ? "
+    f"ORDER BY {COL_TS} ASC, {COL_ID} ASC"
+)
+
+_RANGE_SCORED_SQL: str = (
+    f"SELECT {_SELECT_COLUMNS}, {COL_ANOMALY_SCORE}, {COL_DETECTION_LEVEL} "
+    f"FROM {TABLE_METRIC_SAMPLE} "
     f"WHERE {COL_TS} >= ? AND {COL_TS} < ? "
     f"ORDER BY {COL_TS} ASC, {COL_ID} ASC"
 )
@@ -120,11 +140,13 @@ class SqliteSampleRepository:
     Satisfies the SampleStore protocol structurally.
     """
 
-    def __init__(self, db_path: str | Path) -> None:
-        """Initialize the repository, connecting to the database and applying migrations.
+    def __init__(self, db_path: str | Path, *, read_only: bool = False) -> None:
+        """Initialize the repository, connecting to the database and optionally migrating.
 
         Args:
             db_path: Path to SQLite file or ':memory:' for transient in-memory database.
+            read_only: If True, open an existing SQLite file in read-only URI mode
+                without creating directories or running migrations.
 
         Raises:
             StorageError: If database directory cannot be created or connection fails.
@@ -138,6 +160,14 @@ class SqliteSampleRepository:
                 self._conn: sqlite3.Connection = sqlite3.connect(
                     ":memory:", check_same_thread=False
                 )
+                migrate(self._conn)
+            elif read_only:
+                resolved = Path(db_path).resolve()
+                if not resolved.exists():
+                    raise StorageError(f"Database file does not exist: '{db_path}'")
+                self._conn = sqlite3.connect(
+                    f"file:{resolved}?mode=ro", uri=True, check_same_thread=False
+                )
             else:
                 path = Path(db_path)
                 try:
@@ -149,8 +179,7 @@ class SqliteSampleRepository:
                 self._conn = sqlite3.connect(str(path), check_same_thread=False)
                 self._conn.execute("PRAGMA journal_mode=WAL")
                 self._conn.execute("PRAGMA synchronous=NORMAL")
-
-            migrate(self._conn)
+                migrate(self._conn)
         except sqlite3.Error as exc:
             msg = f"Failed to initialize SQLite database at '{db_path}': {exc}"
             raise StorageError(msg) from exc
@@ -290,6 +319,29 @@ class SqliteSampleRepository:
                 return [_row_to_sample(row) for row in cursor.fetchall()]
             except sqlite3.Error as exc:
                 raise StorageError(f"Failed to query samples in range: {exc}") from exc
+
+    def range_scored(self, start: float, end: float) -> list[ScoredSample]:
+        """Return scored samples in [start, end) in chronological order."""
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError("range start and end must be finite numbers")
+        if start > end:
+            raise ValueError(f"range start ({start}) must be <= end ({end})")
+
+        with self._lock:
+            self._assert_open()
+            try:
+                cursor = self._conn.execute(_RANGE_SCORED_SQL, (start, end))
+                rows = cursor.fetchall()
+                return [
+                    ScoredSample(
+                        sample=_row_to_sample(row[:8]),
+                        anomaly_score=float(row[8]) if row[8] is not None else None,
+                        detection_level=int(row[9]) if row[9] is not None else None,
+                    )
+                    for row in rows
+                ]
+            except sqlite3.Error as exc:
+                raise StorageError(f"Failed to query scored samples in range: {exc}") from exc
 
     def training_window(self, since: float, exclude_flagged: bool = True) -> list[Sample]:
         """Return samples since the given timestamp in chronological order.

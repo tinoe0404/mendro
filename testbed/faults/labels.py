@@ -187,7 +187,12 @@ class LabelStore:
         )
         return label
 
-    def complete(self, run_id: str) -> FaultLabel:
+    def complete(
+        self,
+        run_id: str,
+        *,
+        extra_params: dict[str, int | float] | None = None,
+    ) -> FaultLabel:
         """Complete an existing running label by setting end_ts from the clock."""
         target = self._label_path(run_id)
         if not target.exists():
@@ -196,6 +201,9 @@ class LabelStore:
         if existing.end_ts is not None:
             raise ValueError(f"Label for run_id {run_id!r} is already completed")
         end_ts = float(self._clock.time())
+        merged_params = dict(existing.params)
+        if extra_params:
+            merged_params.update(extra_params)
         completed = FaultLabel(
             schema_version=existing.schema_version,
             run_id=existing.run_id,
@@ -203,7 +211,7 @@ class LabelStore:
             mode=existing.mode,
             onset_ts=existing.onset_ts,
             end_ts=end_ts,
-            params=existing.params,
+            params=merged_params,
         )
         self._atomic_write(target, completed.model_dump_json(indent=2) + "\n")
         return completed

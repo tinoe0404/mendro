@@ -92,11 +92,23 @@ class OwnProcessSet:
         self._psutil: Any = psutil_module
         self._root_pid: int = root_pid if root_pid is not None else os.getpid()
         self._cache: dict[_ProcessKey, Any] = {}
+        self._children_errors: int = 0
+        self._excluded_pids: tuple[int, ...] = ()
 
     @property
     def cache_size(self) -> int:
         """Number of cached process objects (for test assertions)."""
         return len(self._cache)
+
+    @property
+    def children_errors(self) -> int:
+        """Number of times querying root_proc.children() failed."""
+        return self._children_errors
+
+    @property
+    def excluded_pids(self) -> tuple[int, ...]:
+        """Sorted PIDs excluded during the most recent measurement."""
+        return self._excluded_pids
 
     def prime(self) -> None:
         """Discover own processes and establish CPU baselines.
@@ -156,6 +168,7 @@ class OwnProcessSet:
 
         # Prune cache: remove entries for processes no longer in candidates
         self._cache = {k: v for k, v in self._cache.items() if k in seen_keys}
+        self._excluded_pids = tuple(sorted({pid for pid, _ in seen_keys}))
 
         return OwnUsage(
             cpu_core_pct=total_cpu,
@@ -196,7 +209,7 @@ class OwnProcessSet:
                 children = root_proc.children(recursive=True)
                 candidates.extend(children)
             except self._psutil.Error:
-                pass  # Root exists but children() failed; still measure root
+                self._children_errors += 1  # Root exists but children() failed; still measure root
         except self._psutil.Error:
             pass  # Root itself not accessible
 

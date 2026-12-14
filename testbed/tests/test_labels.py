@@ -298,6 +298,25 @@ class TestLabelStoreAtomicity:
         assert target.read_bytes() == original_bytes
         assert [p.name for p in tmp_path.iterdir()] == ["dup_run.json"]
 
+    def test_complete_with_extra_params_preserves_existing_and_writes_atomically(
+        self, tmp_path: Path
+    ) -> None:
+        clock = FakeClock(start=1000.0)
+        store = LabelStore(tmp_path, clock=clock)
+        store.start(
+            "abort_run",
+            FaultType.MEMORY_LEAK,
+            FaultMode.ACCELERATED,
+            {"target_ram_mb": 1500},
+        )
+        clock.advance(42.0)
+        completed = store.complete("abort_run", extra_params={"abort_ts": 1042.0})
+        assert completed.end_ts == 1042.0
+        assert completed.params == {"target_ram_mb": 1500, "abort_ts": 1042.0}
+        reloaded = store.load("abort_run")
+        assert reloaded == completed
+        assert [p.name for p in tmp_path.iterdir()] == ["abort_run.json"]
+
 
 class TestNoDeletionInFaultsPackage:
     """AST test: testbed/faults contains no deletion calls."""
