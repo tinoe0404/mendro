@@ -35,7 +35,7 @@
   - [x] **Task B**: Matcher thresholds (`MatcherSettings` in `config/settings.py`: `disk_temp_files` `0.5` pts/min, `disk_logs` `0.2` pts/min, `memory_leak` RAM rise `15` pts; Decision `0023`), remove bare `> 0` in `matcher/targets.py`, boundary tests at/below/above each threshold (`a6161f5`, `6e67331`).
   - [x] **Task C**: Manual trigger path (`planners/__main__.py`) input/boundary validation, read-only, clear exit codes, unit tests for full coverage (`f03600c`).
   - [x] **Task D**: Docs sync (`PROGRESS.md`, `docs/T3_MATCHER_DESIGN.md` for `folder_history.py`, `__main__.py`, `test_replay_planner.py`, Tasks A & B, and Decisions table).
-  - [ ] **Task E**: Close-out audit against all ten engineering standards (`FIX NOW` vs `LEAVE`), fix `FIX NOW` items, run `make check`, stop at `"review the rules"` gate.
+  - [x] **Task E**: Close-out audit against all ten engineering standards (`0` `FIX NOW`, `2` `LEAVE`), `make check` passed (`837 passed, 8 deselected`, `96%` coverage), stopped at `"review the rules"` gate (`865c033` + audit commit).
 
 ---
 
