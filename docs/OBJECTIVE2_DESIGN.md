@@ -105,7 +105,7 @@ From `testbed/settings.py` (`TestbedSettings`) and `docs/V1_TESTBED_DESIGN.md`:
 
 - **Approved design (Option A, Decision `0022`)**: an **in-memory ring buffer inside `matcher/`** using an **injectable `Clock`** (`models.clock.Clock`), recording `(ts, size_bytes)` per candidate folder across `path_info` calls.
 - **No-history fallback**: when a folder has fewer than two samples, growth is **`"unknown"`** (never a guessed rate), and the matcher falls back to **folder size (`size_bytes`) plus filesystem `disk_growth_pct_per_min`** from `EvidenceSource.metrics()`.
-- **V3 requirement**: `V3` live planning must feed the folder-growth tracker from live `path_info` samples.
+- **V3 requirement**: `V3` live planning must feed `FolderGrowthTracker` from live `path_info` samples (`0022`) and `ProcessMemoryTracker` from live `process_info` samples (`0024`).
 
 ---
 
@@ -142,7 +142,7 @@ Same split working model as V1 and V2 (Decision `0010`): **no coding agent is in
 |---|---|---|---|
 | `T3` Matcher & rule table | `matcher/` (fault signatures, target identification), `planners/` (rule table, replay planner, planner chain/order), manual trigger path, unit tests with `FakeEvidence` (no `llm_running` provider in `T3`; built in `T4` so `V3` can test isolation) | None (Mac-only phase) | `make check` passes; deterministic rules match all 5 faults on `FakeEvidence`; replay planner serves recorded/mutation plans; developer approves rules. |
 | `T4` LLM recorder | `planners/llm_recorder.py` (or `llm.py`), Ollama client, JSON-schema constrained output, runbook RAG (`20`–`30` entries, SQLite vectors + numpy cosine), resource gate (`ReasonCode.RESOURCES_INSUFFICIENT`), on-demand load/unload, `llm_running` flag provider, optional cloud adapter (off by default, redacted), saves to `evaluation/recorded_plans/` | None (Mac-only phase; developer approves Ollama install on Mac) | `make check` passes; plans saved to `evaluation/recorded_plans/` with prompt, model name, local/cloud, and timestamp; never executes; developer reviews a sample. |
-| `V3` Live planning | Minimal real `EvidenceSource` adapters (folder size, process memory, service state), feed `FolderGrowthTracker` from live `path_info` samples (`0022`), VM smoke/bench script for Ollama latency | `git pull`, snapshot, run matcher + rule table against each triggered fault (`make fault-*` + `make reset`), install/run Ollama in VM, measure plan latency and `llm_running` isolation | Correct rule-table plans on all 5 real faults; LLM speed measured and model size confirmed (`<= ~30 s` target); no false detection while model runs; numbers pasted and labelled. |
+| `V3` Live planning | Minimal real `EvidenceSource` adapters (folder size, process memory, service state), feed `FolderGrowthTracker` from live `path_info` samples (`0022`) and `ProcessMemoryTracker` from live `process_info` samples (`0024`), VM smoke/bench script for Ollama latency | `git pull`, snapshot, run matcher + rule table against each triggered fault (`make fault-*` + `make reset`), install/run Ollama in VM, measure plan latency and `llm_running` isolation | Correct rule-table plans on all 5 real faults; LLM speed measured and model size confirmed (`<= ~30 s` target); no false detection while model runs; numbers pasted and labelled. |
 
 ### 6.2 Acceptance criteria
 

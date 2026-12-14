@@ -38,30 +38,30 @@ Verified from `backend/src/mendro/models/` and `backend/src/mendro/evidence/`:
 
 ## 3. Matcher (`backend/src/mendro/matcher/`)
 
-### 3.1 Policy roots and matcher thresholds (Decisions `0023`, `policy.yaml`, `MatcherSettings`)
+### 3.1 Policy roots and matcher thresholds (Decisions `0023`, `0024`, `policy.yaml`, `MatcherSettings`)
 
 Scope roots come from `config/policy.yaml`. Matcher thresholds live in `MatcherSettings` (`backend/src/mendro/config/settings.py`) and are taken from the V1 testbed minimum signatures — **not** from `policy.yaml`'s `2`%/min fixed safety limit (because V1/V2 accelerated disk faults run below `2`%/min).
 
-| FaultType | Operation | Scope roots (`policy.yaml`) | Matcher threshold (`MatcherSettings`) | Source of threshold |
+| FaultType | Operation | Scope roots (`policy.yaml`) | Matcher threshold (`MatcherSettings` / rule) | Source of threshold |
 |---|---|---|---|---|
 | `disk_temp_files` | `clear_temp` | `[/sandbox/app/tmp]` | `disk_temp_growth_pct_per_min = 0.5` | V1 min signature (`0023`) |
 | `disk_logs` | `rotate_logs` | `[/sandbox/app/logs]` | `disk_logs_growth_pct_per_min = 0.2` | V1 min signature (`0023`) |
-| `memory_leak` | `restart_application` | `[shopapp.service]` | `memory_leak_ram_rise_pct = 15.0` | V1 min signature (`0023`) |
+| `memory_leak` | `restart_application` | `[shopapp.service]` | `memory_leak_ram_rise_pct = 10.0` | V1-7 min signature (`0017`, `0024`) |
 | `service_down` | `restart_service` | `[postgresql.service]` | `active_state != "active"` | Service state (`service_state`) |
-| `config_error` | `rollback_config` | `[/sandbox/app/config]` | `exists is True` and `checksum_matches is True` | Backup state (`backup_info`) |
+| `config_error` | `rollback_config` | `[/sandbox/app/config]` | Validated scope-root target (no checksum check) | `policy.yaml` scope roots (`0024`; check 6 owns backup/checksum) |
 
 ### 3.2 Target identification (`targets.py`)
 
 - **`identify_disk_target(evidence, candidate_paths, tracker, *, min_disk_growth_pct_per_min, min_folder_growth_bytes_per_min=1.0)`**: samples `path_info(path)["size_bytes"]` into `FolderGrowthTracker`. First checks `evidence.metrics().disk_growth_pct_per_min >= min_disk_growth_pct_per_min` (returns `(None, "unknown")` if below threshold or on `EvidenceError`). If any candidate has `growth_bytes_per_min >= min_folder_growth_bytes_per_min`, selects the fastest-growing folder. When growth is `"unknown"` (fewer than 2 samples), falls back to the largest folder by `size_bytes`.
-- **`identify_memory_target(evidence, candidate_services, *, min_ram_rise_pct)`**: queries `evidence.process_info(name)`. Filters to processes whose `ram_rise_pct` (or `ram_pct`) is `>= min_ram_rise_pct` (`15.0`), then selects the one with the steepest `ram_slope_mb_per_min` (tie-breaking on highest rise).
+- **`identify_memory_target(evidence, candidate_services, mem_tracker, *, min_ram_rise_pct)`**: samples instantaneous `process_info(name)["ram_pct"]` into `ProcessMemoryTracker`, computes `ram_rise_pct` (`latest - oldest`) from tracker history, and returns the service with the largest rise `>= min_ram_rise_pct` (`10.0`), or `None` if history is `"unknown"` (`< 2` samples) or below threshold.
 - **`identify_stopped_service(evidence, candidate_services)`**: queries `evidence.service_state(name)` and returns the first service whose `active_state != "active"`.
-- **`identify_config_target(evidence, candidate_paths)`**: queries `evidence.backup_info(path)` and returns the first path where `exists is True` and `checksum_matches is True`.
+- **`identify_config_target(evidence, candidate_paths, *, scope_roots)`**: validates every candidate path sits inside `scope_roots` (raises `ValueError` otherwise) and returns the first target without checking `exists` or `checksum_matches` (verifier check 6 owns backup/checksum verification per Decision `0024`).
 
-### 3.3 Folder-growth ring buffer (`folder_history.py`, Decision `0022` Option A)
+### 3.3 In-memory history ring buffers (`folder_history.py`, `process_history.py`, Decisions `0022`, `0024`)
 
-- `FolderGrowthTracker(clock=None, max_samples=10)` stores an in-memory `deque(maxlen=max_samples)` of `(timestamp, size_bytes)` per folder using an injectable `Clock`.
-- When fewer than 2 samples exist (or `elapsed_s <= 0`), `growth_bytes_per_min(path)` returns `"unknown"` — never a guessed rate.
-- **V3 requirement**: `V3` live planning must feed `FolderGrowthTracker` from live `path_info` samples on each cycle.
+- `FolderGrowthTracker(clock=None, max_samples=10)` stores `(timestamp, size_bytes)` per folder with an injectable `Clock`. Fewer than `2` samples or `elapsed_s <= 0` returns `"unknown"` — never a guessed rate.
+- `ProcessMemoryTracker(clock=None, max_samples=10)` stores `(timestamp, ram_pct)` per process with an injectable `Clock`. Fewer than `2` samples or `elapsed_s <= 0` returns `"unknown"` — never a guessed rate.
+- **V3 requirement**: `V3` live planning must feed `FolderGrowthTracker` from live `path_info` samples (`0022`) and `ProcessMemoryTracker` from live `process_info` samples (`0024`).
 
 ### 3.4 Signature rules and `UNKNOWN` handover (`signatures.py`)
 
@@ -105,6 +105,7 @@ backend/src/mendro/
   matcher/
     __init__.py
     folder_history.py      # FolderGrowthTracker (Option A, Clock)
+    process_history.py     # ProcessMemoryTracker (Decision 0024, Clock)
     targets.py             # identify_* helpers
     signatures.py          # FaultMatch, match_fault
   planners/
@@ -117,6 +118,7 @@ backend/tests/
   test_evidence.py
   matcher/
     test_folder_history.py
+    test_process_history.py
     test_targets.py
     test_signatures.py
   planners/
@@ -154,9 +156,11 @@ backend/tests/
 | D5 | `ReplayPlanner` labels `PlanSource.REPLAY` | Every plan served by `ReplayPlanner` is stamped `PlanSource.REPLAY` so evaluation never confuses replayed plans with live rules. |
 | D6 | `UNKNOWN` inference order | `SERVICE_DOWN` -> `DISK_TEMP_FILES`/`DISK_LOGS` -> `MEMORY_LEAK` -> `UNKNOWN`. `CONFIG_ERROR` is not inferred from `backup_info` alone to avoid false positives when a healthy `.bak` exists. |
 | D7 | No `llm_running` provider in `T3` | Built in `T4` with the Ollama recorder so `V3` can test `llm_running=true` isolation. |
-| D8 | `MatcherSettings` thresholds (Decision `0023`) | `0.5` (`disk_temp_files`), `0.2` (`disk_logs`), `15.0` (`memory_leak`), `1.0` bytes/min folder floor. Taken from V1 minimum signatures, not `policy.yaml`'s `2`%/min fixed limit. |
+| D8 | `MatcherSettings` thresholds (Decisions `0023`, `0024`) | `0.5` (`disk_temp_files`), `0.2` (`disk_logs`), `10.0` (`memory_leak` from `V1-7` / `0017`, superseding `15.0` in `0023`), `1.0` bytes/min folder floor (not a noise filter; filesystem growth gate is). |
 | D9 | `ReplayEntry` origin & JSONL validation | Frozen `ReplayEntry(plan, origin)` tracks `recorded` vs `synthetic` without changing `FixPlan`. `from_jsonl` validates line-by-line with Pydantic and caps file (`1 MiB`) and line (`16 KiB`) size. |
 | D10 | CLI boundary validation (`planners/__main__.py`) | Validates scenario file existence, regular file, size cap (`1 MiB`), JSON object shape, and policy loading; exits `2` on invalid input, `0` on success. |
+| D11 | `ProcessMemoryTracker` (`0024`) | In-memory ring buffer (`Clock` injected) computes `ram_rise_pct` from instantaneous `process_info(name)["ram_pct"]`; `< 2` samples returns `"unknown"`. `V3` must feed it live samples. |
+| D12 | `config_error` target & scope check (`0024`) | `identify_config_target` validates `config_paths` sit inside `rollback_config` `scope_roots` and returns the target without checking `exists` or `checksum_matches` (owned by verifier check 6). |
 
 ---
 
