@@ -1,3 +1,5 @@
+import pytest
+
 from mendro.evidence.fake import FakeEvidence
 from mendro.matcher.folder_history import FolderGrowthTracker
 from mendro.models.clock import FakeClock
@@ -55,3 +57,32 @@ def test_folder_growth_sample_from_evidence_handles_missing_gracefully() -> None
 
     assert tracker.sample_from_evidence("/sandbox/app/tmp", evidence) == 2048
     assert tracker.sample_from_evidence("/sandbox/app/missing", evidence) is None
+
+
+def test_folder_growth_validation_and_error_paths() -> None:
+    with pytest.raises(ValueError, match="max_samples must be at least 2"):
+        FolderGrowthTracker(max_samples=1)
+
+    clock = FakeClock(100.0)
+    tracker = FolderGrowthTracker(clock=clock)
+    with pytest.raises(ValueError, match="size_bytes must be non-negative"):
+        tracker.record("/sandbox/app/tmp", -1)
+
+    # Non-advancing clock returns "unknown"
+    tracker.record("/sandbox/app/tmp", 100)
+    tracker.record("/sandbox/app/tmp", 200)
+    assert tracker.growth_bytes_per_min("/sandbox/app/tmp") == "unknown"
+
+    # Non-numeric, bool, and negative size_bytes in path_info return None
+    bad_ev = FakeEvidence(
+        {
+            "paths": {
+                "/a": {"size_bytes": True},
+                "/b": {"size_bytes": "not-an-int"},
+                "/c": {"size_bytes": -5},
+            }
+        }
+    )
+    assert tracker.sample_from_evidence("/a", bad_ev) is None
+    assert tracker.sample_from_evidence("/b", bad_ev) is None
+    assert tracker.sample_from_evidence("/c", bad_ev) is None

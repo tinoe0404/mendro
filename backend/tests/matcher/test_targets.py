@@ -238,3 +238,55 @@ def test_identify_config_target() -> None:
         identify_config_target(evidence, ["/sandbox/app/config/settings.yaml"])
         == "/sandbox/app/config/settings.yaml"
     )
+
+
+def test_identify_targets_error_and_missing_paths() -> None:
+    tracker = FolderGrowthTracker(clock=FakeClock(1000.0))
+
+    # Disk: metrics ok with growth >= 0.5, but path_info missing -> (None, "unknown")
+    no_paths_ev = FakeEvidence(
+        {
+            "metrics": {
+                "timestamp": 1000.0,
+                "cpu_pct": 10.0,
+                "ram_pct": 20.0,
+                "disk_pct": 90.0,
+                "disk_growth_pct_per_min": 1.0,
+                "net_kbps": 0.0,
+                "during_incident": True,
+                "llm_running": False,
+            }
+        }
+    )
+    assert identify_disk_target(
+        no_paths_ev,
+        ["/sandbox/app/tmp"],
+        tracker,
+        min_disk_growth_pct_per_min=0.5,
+    ) == (None, "unknown")
+
+    # Memory: non-numeric / bool ram_rise_pct is ignored safely
+    bad_mem_ev = FakeEvidence(
+        {
+            "processes": {
+                "shopapp.service": {"pid": 101, "ram_rise_pct": True},
+            }
+        }
+    )
+    assert identify_memory_target(bad_mem_ev, ["shopapp.service"], min_ram_rise_pct=15.0) is None
+
+    # Config: EvidenceError and checksum_matches=False both return None
+    err_cfg_ev = FakeEvidence({"errors": {"backup_info": "disk read failed"}})
+    assert identify_config_target(err_cfg_ev, ["/sandbox/app/config/settings.yaml"]) is None
+
+    bad_sum_ev = FakeEvidence(
+        {
+            "backups": {
+                "/sandbox/app/config/settings.yaml": {
+                    "exists": True,
+                    "checksum_matches": False,
+                }
+            }
+        }
+    )
+    assert identify_config_target(bad_sum_ev, ["/sandbox/app/config/settings.yaml"]) is None
