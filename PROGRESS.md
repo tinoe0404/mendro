@@ -9,7 +9,7 @@
 - **Objective 1**: **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** ([0019-v2-results-and-objective1-status.md](docs/decisions/0019-v2-results-and-objective1-status.md)).
 - **Objective 2**: **in progress** (`T3` -> `T4` -> `T5` -> `T6` -> `T7` -> `V3` -> `V4` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md)).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
-- **Next Step**: Await developer approval of the `T3` plan below (and the folder-growth history choice in `docs/OBJECTIVE2_DESIGN.md` §3.4) before writing `T3` code.
+- **Next Step**: At the `T3` `"review the rules"` gate on branch `phase-T3-matcher` (`make check` passed: `819 passed, 8 deselected`). Await developer review of the matcher rules and rule table before merging `phase-T3-matcher` or starting `T4`.
 
 ## Build Order (Objectives)
 
@@ -27,7 +27,7 @@
 
 ---
 
-## Phase T3: Matcher, Rule Table, and Replay Planner (Plan — Awaiting Approval)
+## Phase T3: Matcher, Rule Table, and Replay Planner (At `"Review the Rules"` Gate)
 
 Following `docs/OBJECTIVE2_DESIGN.md` and Decision `0021`, `T3` runs on the Mac against `FakeEvidence` on branch `phase-T3-matcher` (no `llm_running` provider in `T3`; built in `T4` so `V3` can test isolation).
 
@@ -65,6 +65,13 @@ Following `docs/OBJECTIVE2_DESIGN.md` and Decision `0021`, `T3` runs on the Mac 
 ### 5. Developer Gate
 - Approve this `T3` plan and the folder-growth history design choice (`docs/OBJECTIVE2_DESIGN.md` §3.4) before coding starts.
 - After `T3` implementation and `make check`, review the matcher rules and rule table (`"Review the rules"` gate).
+
+### 6. What Passed (`phase-T3-matcher`)
+- **Contract update (`04f8d7a`)**: Added `EvidenceSource.process_info(name: str) -> dict[str, Any]` (`backend/src/mendro/models/interfaces.py`) and `FakeEvidence.process_info` (`backend/src/mendro/evidence/fake.py`), with unit tests in `backend/tests/test_evidence.py`.
+- **Matcher (`fd2bce3`)**: Implemented `FolderGrowthTracker` (in-memory ring buffer, injectable `Clock`, returns `"unknown"` with `< 2` samples and falls back to `size_bytes` + `disk_growth_pct_per_min` per Decision `0022`), target identification (`targets.py`), and deterministic fault matching (`signatures.py`) with unit tests (`backend/tests/matcher/`).
+- **Planners (`7b6263a`, `668d63a`)**: Implemented `RuleTablePlanner` (`FAULT_TO_OPERATION`), `ReplayPlanner` (`PlanSource.REPLAY`), `PlannerChain`, and manual CLI (`backend/src/mendro/planners/__main__.py`) with unit tests (`backend/tests/planners/`).
+- **Verification (`make check`)**: `ruff check` clean, `ruff format --check` (`216` files formatted), `mypy --strict` (`131` files clean), `mypy` full (`215` files clean), `lint-imports` (`13` contracts kept, `0` broken), `pytest` (**`819 passed, 8 deselected`**, `96%` coverage).
+- **Gate**: Stopped at `"review the rules"` (not merged, not pushed, not tagged).
 
 ---
 
