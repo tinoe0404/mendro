@@ -26,3 +26,5 @@ T0 is done. The dashboard (old T6) was delivered early as Track F and is complet
 - Each objective has a clear done-when that includes VM validation.
 - The schedule guard protects the verifier and evaluation from being squeezed by upstream delays.
 - Phase numbers (T1–T8, V0–V8) are renumbered from the old plan. All documents and references use the new numbering.
+
+Order superseded for T5 to T7 by 0020.
