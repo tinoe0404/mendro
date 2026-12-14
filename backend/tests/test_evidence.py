@@ -122,14 +122,13 @@ def test_fake_evidence_process_info() -> None:
                     "ram_mb": 420.5,
                     "ram_pct": 18.2,
                     "cpu_pct": 12.0,
-                    "ram_slope_mb_per_min": 45.0,
                 }
             }
         }
     )
     p_info = evidence.process_info("shopapp.service")
     assert p_info["ram_mb"] == 420.5
-    assert p_info["ram_slope_mb_per_min"] == 45.0
+    assert p_info["ram_pct"] == 18.2
 
     with pytest.raises(EvidenceError, match="Process info not found"):
         evidence.process_info("missing.service")

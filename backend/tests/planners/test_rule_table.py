@@ -1,6 +1,7 @@
 from mendro.config.loader import load_policy
 from mendro.evidence.fake import FakeEvidence
 from mendro.matcher.folder_history import FolderGrowthTracker
+from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.models.clock import FakeClock
 from mendro.models.enums import FaultType, Operation, PlanSource
 from mendro.models.interfaces import Planner
@@ -28,24 +29,32 @@ def _full_evidence() -> FakeEvidence:
                 "shopapp.service": {
                     "pid": 101,
                     "ram_mb": 650.0,
-                    "ram_rise_pct": 18.0,
-                    "ram_slope_mb_per_min": 25.0,
+                    "ram_pct": 16.0,
+                    "cpu_pct": 12.0,
                 }
             },
             "services": {"postgresql.service": {"active_state": "failed"}},
-            "backups": {
-                "/sandbox/app/config/settings.yaml": {
-                    "exists": True,
-                    "checksum_matches": True,
-                }
-            },
         }
     )
 
 
 def test_rule_table_planner_implements_interface_and_plans_all_five_faults() -> None:
     policy = load_policy()
-    planner = RuleTablePlanner(policy=policy, tracker=FolderGrowthTracker(clock=FakeClock(1000.0)))
+    clock = FakeClock(1000.0)
+    mem_tracker = ProcessMemoryTracker(clock=clock)
+    mem_tracker.sample_from_evidence(
+        "shopapp.service",
+        FakeEvidence(
+            {"processes": {"shopapp.service": {"pid": 101, "ram_mb": 200.0, "ram_pct": 4.0}}}
+        ),
+    )
+    clock.advance(60.0)
+
+    planner = RuleTablePlanner(
+        policy=policy,
+        tracker=FolderGrowthTracker(clock=clock),
+        mem_tracker=mem_tracker,
+    )
     assert isinstance(planner, Planner)
 
     evidence = _full_evidence()

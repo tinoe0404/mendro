@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from mendro.config.settings import MatcherSettings
 from mendro.matcher.folder_history import FolderGrowthTracker
+from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.matcher.signatures import match_fault
 from mendro.models.core import FixPlan, Policy
 from mendro.models.enums import FaultType, Operation, PlanSource
@@ -25,11 +26,13 @@ class RuleTablePlanner(Planner):
         self,
         policy: Policy,
         tracker: FolderGrowthTracker | None = None,
+        mem_tracker: ProcessMemoryTracker | None = None,
         config_paths: list[str] | None = None,
         settings: MatcherSettings | None = None,
     ) -> None:
         self._policy = policy
         self._tracker = tracker if tracker is not None else FolderGrowthTracker()
+        self._mem_tracker = mem_tracker if mem_tracker is not None else ProcessMemoryTracker()
         self._config_paths = config_paths
         self._settings = settings
 
@@ -40,6 +43,7 @@ class RuleTablePlanner(Planner):
             evidence,
             self._policy,
             self._tracker,
+            mem_tracker=self._mem_tracker,
             config_paths=self._config_paths,
             settings=self._settings,
         )

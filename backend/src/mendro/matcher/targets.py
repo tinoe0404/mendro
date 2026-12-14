@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from mendro.evidence.base import EvidenceError
 from mendro.matcher.folder_history import FolderGrowthTracker, GrowthRate
+from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.models.interfaces import EvidenceSource
 
 
@@ -50,39 +53,21 @@ def identify_disk_target(
 def identify_memory_target(
     evidence: EvidenceSource,
     candidate_services: list[str],
+    mem_tracker: ProcessMemoryTracker,
     *,
     min_ram_rise_pct: float,
 ) -> str | None:
-    """Return the service meeting min_ram_rise_pct with the steepest RAM slope."""
+    """Return the service meeting min_ram_rise_pct from ProcessMemoryTracker history."""
     best_name: str | None = None
-    best_slope: float | None = None
     best_rise = 0.0
 
     for name in candidate_services:
-        try:
-            info = evidence.process_info(name)
-        except EvidenceError:
+        mem_tracker.sample_from_evidence(name, evidence)
+        rise = mem_tracker.ram_rise_pct(name)
+        if not isinstance(rise, float) or rise < min_ram_rise_pct:
             continue
-        raw_rise = info.get("ram_rise_pct", info.get("ram_pct"))
-        if isinstance(raw_rise, bool) or not isinstance(raw_rise, (int, float)):
-            continue
-        rise = float(raw_rise)
-        if rise < min_ram_rise_pct:
-            continue
-
-        raw_slope = info.get("ram_slope_mb_per_min")
-        slope = (
-            float(raw_slope)
-            if isinstance(raw_slope, (int, float)) and not isinstance(raw_slope, bool)
-            else 0.0
-        )
-        if (
-            best_name is None
-            or (best_slope is not None and slope > best_slope)
-            or (slope == best_slope and rise > best_rise)
-        ):
+        if best_name is None or rise > best_rise:
             best_name = name
-            best_slope = slope
             best_rise = rise
 
     return best_name
@@ -104,16 +89,27 @@ def identify_stopped_service(
     return None
 
 
+def _is_within_scope(path: str, scope_roots: list[str]) -> bool:
+    resolved_target = Path(path).resolve(strict=False)
+    for root in scope_roots:
+        resolved_root = Path(root).resolve(strict=False)
+        if resolved_target.is_relative_to(resolved_root):
+            return True
+    return False
+
+
 def identify_config_target(
     evidence: EvidenceSource,
     candidate_paths: list[str],
+    *,
+    scope_roots: list[str],
 ) -> str | None:
-    """Return the first config path that has an existing backup with a matching checksum."""
+    """Validate candidate_paths sit inside scope_roots and return the first target.
+
+    Does not check backup existence or checksum; verifier check 6 owns that (Decision 0024).
+    """
+    del evidence  # Backup checks are owned by verifier check 6 (Decision 0024).
     for path in candidate_paths:
-        try:
-            b_info = evidence.backup_info(path)
-        except EvidenceError:
-            continue
-        if b_info.get("exists") is True and b_info.get("checksum_matches") is True:
-            return path
-    return None
+        if not _is_within_scope(path, scope_roots):
+            raise ValueError(f"Config path {path!r} is outside policy scope roots {scope_roots!r}")
+    return candidate_paths[0] if candidate_paths else None

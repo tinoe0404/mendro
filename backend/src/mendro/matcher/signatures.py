@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from mendro.config.settings import MatcherSettings
 from mendro.matcher.folder_history import FolderGrowthTracker
+from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.matcher.targets import (
     identify_config_target,
     identify_disk_target,
@@ -45,11 +46,13 @@ def match_fault(
     evidence: EvidenceSource,
     policy: Policy,
     tracker: FolderGrowthTracker,
+    mem_tracker: ProcessMemoryTracker | None = None,
     config_paths: list[str] | None = None,
     settings: MatcherSettings | None = None,
 ) -> FaultMatch:
     """Match *fault_type* (or infer from evidence if UNKNOWN) to a FaultMatch with target."""
     cfg = settings if settings is not None else MatcherSettings()
+    proc_tracker = mem_tracker if mem_tracker is not None else ProcessMemoryTracker()
 
     if fault_type == FaultType.DISK_TEMP_FILES:
         roots = _scope_roots(policy, Operation.CLEAR_TEMP)
@@ -87,6 +90,7 @@ def match_fault(
         target = identify_memory_target(
             evidence,
             _scope_roots(policy, Operation.RESTART_APPLICATION),
+            proc_tracker,
             min_ram_rise_pct=cfg.memory_leak_ram_rise_pct,
         )
         return FaultMatch(
@@ -106,12 +110,17 @@ def match_fault(
         )
 
     if fault_type == FaultType.CONFIG_ERROR:
-        target = identify_config_target(evidence, _default_config_paths(policy, config_paths))
+        scope_roots = _scope_roots(policy, Operation.ROLLBACK_CONFIG)
+        target = identify_config_target(
+            evidence,
+            _default_config_paths(policy, config_paths),
+            scope_roots=scope_roots,
+        )
         return FaultMatch(
             fault_type=FaultType.CONFIG_ERROR,
             target=target,
             reason=f"config rollback target={target}",
-            evidence_used=["backup_info"],
+            evidence_used=[],
         )
 
     # UNKNOWN fault_type: infer deterministically from evidence
@@ -148,6 +157,7 @@ def match_fault(
     mem_target = identify_memory_target(
         evidence,
         _scope_roots(policy, Operation.RESTART_APPLICATION),
+        proc_tracker,
         min_ram_rise_pct=cfg.memory_leak_ram_rise_pct,
     )
     if mem_target is not None:

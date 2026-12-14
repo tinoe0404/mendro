@@ -168,7 +168,7 @@ class DetectorSettings(BaseModel):
 
 
 class MatcherSettings(BaseModel):
-    """Configuration settings for the deterministic fault matcher (Decision 0023).
+    """Configuration settings for the deterministic fault matcher (Decisions 0023, 0024).
 
     Defaults are taken from the V1 testbed minimum fault signatures, not from
     policy.yaml's 2 pct/min fixed safety limit.
@@ -180,8 +180,8 @@ class MatcherSettings(BaseModel):
     disk_temp_growth_pct_per_min: float = Field(default=0.5)
     # Minimum filesystem disk growth (pct/min) to match disk_logs (V1 min signature).
     disk_logs_growth_pct_per_min: float = Field(default=0.2)
-    # Minimum RAM rise (percentage points) to match memory_leak (V1 min signature).
-    memory_leak_ram_rise_pct: float = Field(default=15.0)
+    # Minimum RAM rise (percentage points) to match memory_leak (V1-7 / Decision 0024).
+    memory_leak_ram_rise_pct: float = Field(default=10.0)
     # Minimum per-folder growth (bytes/min) when FolderGrowthTracker has history.
     folder_growth_min_bytes_per_min: float = Field(default=1.0)
 

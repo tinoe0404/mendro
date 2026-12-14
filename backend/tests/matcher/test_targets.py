@@ -3,6 +3,7 @@ import pytest
 from mendro.config.settings import MatcherSettings
 from mendro.evidence.fake import FakeEvidence
 from mendro.matcher.folder_history import FolderGrowthTracker
+from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.matcher.targets import (
     identify_config_target,
     identify_disk_target,
@@ -37,46 +38,12 @@ def test_identify_disk_target_picks_fastest_growing_folder() -> None:
     clock = FakeClock(1000.0)
     tracker = FolderGrowthTracker(clock=clock)
 
-    ev1 = FakeEvidence(
-        {
-            "metrics": {
-                "timestamp": 1000.0,
-                "cpu_pct": 20.0,
-                "ram_pct": 30.0,
-                "disk_pct": 70.0,
-                "disk_growth_pct_per_min": 1.5,
-                "net_kbps": 1.0,
-                "during_incident": True,
-                "llm_running": False,
-            },
-            "paths": {
-                "/sandbox/app/tmp": {"size_bytes": 10_000_000, "exists": True},
-                "/sandbox/app/logs": {"size_bytes": 50_000_000, "exists": True},
-            },
-        }
-    )
+    ev1 = _disk_evidence(1.5, tmp_size=10_000_000, logs_size=50_000_000)
     tracker.sample_from_evidence("/sandbox/app/tmp", ev1)
     tracker.sample_from_evidence("/sandbox/app/logs", ev1)
 
     clock.advance(60.0)
-    ev2 = FakeEvidence(
-        {
-            "metrics": {
-                "timestamp": 1060.0,
-                "cpu_pct": 20.0,
-                "ram_pct": 30.0,
-                "disk_pct": 72.0,
-                "disk_growth_pct_per_min": 1.5,
-                "net_kbps": 1.0,
-                "during_incident": True,
-                "llm_running": False,
-            },
-            "paths": {
-                "/sandbox/app/tmp": {"size_bytes": 40_000_000, "exists": True},
-                "/sandbox/app/logs": {"size_bytes": 51_000_000, "exists": True},
-            },
-        }
-    )
+    ev2 = _disk_evidence(1.5, tmp_size=40_000_000, logs_size=51_000_000)
     target, rate = identify_disk_target(
         ev2,
         ["/sandbox/app/tmp", "/sandbox/app/logs"],
@@ -88,27 +55,8 @@ def test_identify_disk_target_picks_fastest_growing_folder() -> None:
 
 
 def test_identify_disk_target_falls_back_to_size_plus_disk_growth_when_unknown() -> None:
-    clock = FakeClock(1000.0)
-    tracker = FolderGrowthTracker(clock=clock)
-
-    evidence = FakeEvidence(
-        {
-            "metrics": {
-                "timestamp": 1000.0,
-                "cpu_pct": 20.0,
-                "ram_pct": 30.0,
-                "disk_pct": 85.0,
-                "disk_growth_pct_per_min": 1.2,
-                "net_kbps": 1.0,
-                "during_incident": True,
-                "llm_running": False,
-            },
-            "paths": {
-                "/sandbox/app/tmp": {"size_bytes": 5_000_000, "exists": True},
-                "/sandbox/app/logs": {"size_bytes": 120_000_000, "exists": True},
-            },
-        }
-    )
+    tracker = FolderGrowthTracker(clock=FakeClock(1000.0))
+    evidence = _disk_evidence(1.2, tmp_size=5_000_000, logs_size=120_000_000)
     target, rate = identify_disk_target(
         evidence,
         ["/sandbox/app/tmp", "/sandbox/app/logs"],
@@ -117,36 +65,6 @@ def test_identify_disk_target_falls_back_to_size_plus_disk_growth_when_unknown()
     )
     assert rate == "unknown"
     assert target == "/sandbox/app/logs"
-
-
-def test_identify_memory_target_picks_steepest_ram_slope() -> None:
-    settings = MatcherSettings()
-    evidence = FakeEvidence(
-        {
-            "processes": {
-                "shopapp.service": {
-                    "pid": 101,
-                    "ram_mb": 600.0,
-                    "ram_rise_pct": 18.0,
-                    "ram_slope_mb_per_min": 40.0,
-                },
-                "worker.service": {
-                    "pid": 102,
-                    "ram_mb": 800.0,
-                    "ram_rise_pct": 20.0,
-                    "ram_slope_mb_per_min": 0.0,
-                },
-            }
-        }
-    )
-    assert (
-        identify_memory_target(
-            evidence,
-            ["worker.service", "shopapp.service"],
-            min_ram_rise_pct=settings.memory_leak_ram_rise_pct,
-        )
-        == "shopapp.service"
-    )
 
 
 @pytest.mark.parametrize(
@@ -174,34 +92,93 @@ def test_identify_disk_target_threshold_boundaries(
     assert target == expected
 
 
-@pytest.mark.parametrize(
-    ("ram_rise_pct", "expected"),
-    [
-        (14.9, None),
-        (15.0, "shopapp.service"),
-        (15.1, "shopapp.service"),
-    ],
-)
-def test_identify_memory_target_threshold_boundaries(
-    ram_rise_pct: float, expected: str | None
-) -> None:
+def test_identify_memory_target_unknown_with_no_history() -> None:
     settings = MatcherSettings()
+    mem_tracker = ProcessMemoryTracker(clock=FakeClock(1000.0))
     ev = FakeEvidence(
         {
             "processes": {
-                "shopapp.service": {
-                    "pid": 101,
-                    "ram_mb": 600.0,
-                    "ram_rise_pct": ram_rise_pct,
-                    "ram_slope_mb_per_min": 20.0,
-                }
+                "shopapp.service": {"pid": 101, "ram_mb": 600.0, "ram_pct": 25.0, "cpu_pct": 10.0}
+            }
+        }
+    )
+    # Only 1 sample -> rise is "unknown" -> must return None (never a guessed rate)
+    assert (
+        identify_memory_target(
+            ev,
+            ["shopapp.service"],
+            mem_tracker,
+            min_ram_rise_pct=settings.memory_leak_ram_rise_pct,
+        )
+        is None
+    )
+
+
+def test_identify_memory_target_picks_steepest_ram_rise() -> None:
+    settings = MatcherSettings()
+    clock = FakeClock(1000.0)
+    mem_tracker = ProcessMemoryTracker(clock=clock)
+
+    ev1 = FakeEvidence(
+        {
+            "processes": {
+                "shopapp.service": {"pid": 101, "ram_mb": 200.0, "ram_pct": 4.0, "cpu_pct": 10.0},
+                "worker.service": {"pid": 102, "ram_mb": 400.0, "ram_pct": 10.0, "cpu_pct": 5.0},
+            }
+        }
+    )
+    mem_tracker.sample_from_evidence("shopapp.service", ev1)
+    mem_tracker.sample_from_evidence("worker.service", ev1)
+
+    clock.advance(60.0)
+    ev2 = FakeEvidence(
+        {
+            "processes": {
+                "shopapp.service": {"pid": 101, "ram_mb": 700.0, "ram_pct": 16.0, "cpu_pct": 12.0},
+                "worker.service": {"pid": 102, "ram_mb": 405.0, "ram_pct": 10.1, "cpu_pct": 5.0},
             }
         }
     )
     assert (
         identify_memory_target(
-            ev,
+            ev2,
+            ["worker.service", "shopapp.service"],
+            mem_tracker,
+            min_ram_rise_pct=settings.memory_leak_ram_rise_pct,
+        )
+        == "shopapp.service"
+    )
+
+
+@pytest.mark.parametrize(
+    ("second_ram_pct", "expected"),
+    [
+        (13.9, None),  # rise = 9.9 < 10.0
+        (14.0, "shopapp.service"),  # rise = 10.0 == 10.0
+        (14.1, "shopapp.service"),  # rise = 10.1 > 10.0
+    ],
+)
+def test_identify_memory_target_threshold_boundaries(
+    second_ram_pct: float, expected: str | None
+) -> None:
+    settings = MatcherSettings()
+    clock = FakeClock(1000.0)
+    mem_tracker = ProcessMemoryTracker(clock=clock)
+
+    ev1 = FakeEvidence(
+        {"processes": {"shopapp.service": {"pid": 101, "ram_mb": 200.0, "ram_pct": 4.0}}}
+    )
+    mem_tracker.sample_from_evidence("shopapp.service", ev1)
+
+    clock.advance(60.0)
+    ev2 = FakeEvidence(
+        {"processes": {"shopapp.service": {"pid": 101, "ram_mb": 600.0, "ram_pct": second_ram_pct}}}
+    )
+    assert (
+        identify_memory_target(
+            ev2,
             ["shopapp.service"],
+            mem_tracker,
             min_ram_rise_pct=settings.memory_leak_ram_rise_pct,
         )
         == expected
@@ -223,27 +200,43 @@ def test_identify_stopped_service() -> None:
     )
 
 
-def test_identify_config_target() -> None:
-    evidence = FakeEvidence(
+def test_identify_config_target_returns_target_without_checking_backup_and_validates_scope() -> (
+    None
+):
+    # Even when backup is missing or checksum_matches=False, matcher returns the target;
+    # verifier check 6 owns backup existence and checksum checks.
+    bad_backup_ev = FakeEvidence(
         {
             "backups": {
                 "/sandbox/app/config/settings.yaml": {
-                    "exists": True,
-                    "checksum_matches": True,
+                    "exists": False,
+                    "checksum_matches": False,
                 }
             }
         }
     )
     assert (
-        identify_config_target(evidence, ["/sandbox/app/config/settings.yaml"])
+        identify_config_target(
+            bad_backup_ev,
+            ["/sandbox/app/config/settings.yaml"],
+            scope_roots=["/sandbox/app/config"],
+        )
         == "/sandbox/app/config/settings.yaml"
     )
+
+    # Out-of-scope config_paths are rejected with ValueError
+    with pytest.raises(ValueError, match="outside policy scope roots"):
+        identify_config_target(
+            bad_backup_ev,
+            ["/etc/passwd"],
+            scope_roots=["/sandbox/app/config"],
+        )
 
 
 def test_identify_targets_error_and_missing_paths() -> None:
     tracker = FolderGrowthTracker(clock=FakeClock(1000.0))
+    mem_tracker = ProcessMemoryTracker(clock=FakeClock(1000.0))
 
-    # Disk: metrics ok with growth >= 0.5, but path_info missing -> (None, "unknown")
     no_paths_ev = FakeEvidence(
         {
             "metrics": {
@@ -265,28 +258,17 @@ def test_identify_targets_error_and_missing_paths() -> None:
         min_disk_growth_pct_per_min=0.5,
     ) == (None, "unknown")
 
-    # Memory: non-numeric / bool ram_rise_pct is ignored safely
-    bad_mem_ev = FakeEvidence(
-        {
-            "processes": {
-                "shopapp.service": {"pid": 101, "ram_rise_pct": True},
-            }
-        }
+    bad_mem_ev = FakeEvidence({"processes": {"shopapp.service": {"pid": 101, "ram_pct": True}}})
+    assert (
+        identify_memory_target(bad_mem_ev, ["shopapp.service"], mem_tracker, min_ram_rise_pct=10.0)
+        is None
     )
-    assert identify_memory_target(bad_mem_ev, ["shopapp.service"], min_ram_rise_pct=15.0) is None
 
-    # Config: EvidenceError and checksum_matches=False both return None
-    err_cfg_ev = FakeEvidence({"errors": {"backup_info": "disk read failed"}})
-    assert identify_config_target(err_cfg_ev, ["/sandbox/app/config/settings.yaml"]) is None
-
-    bad_sum_ev = FakeEvidence(
-        {
-            "backups": {
-                "/sandbox/app/config/settings.yaml": {
-                    "exists": True,
-                    "checksum_matches": False,
-                }
-            }
-        }
+    assert (
+        identify_config_target(
+            FakeEvidence({}),
+            [],
+            scope_roots=["/sandbox/app/config"],
+        )
+        is None
     )
-    assert identify_config_target(bad_sum_ev, ["/sandbox/app/config/settings.yaml"]) is None
