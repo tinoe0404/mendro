@@ -54,10 +54,9 @@ From `backend/src/mendro/models/interfaces.py`, `enums.py`, and `core.py`:
 ### 2.2 Pending contract additions
 
 1. **`ReasonCode.RESOURCES_INSUFFICIENT` (added in `T4`)**: already documented as pending in `ENGINEERING.md` §5 and `VM_FREE_TRACK.md` §5. Returned/logged by the resource gate when free RAM or disk is below threshold to load the local model.
-2. **`EvidenceSource.process_info(name: str) -> dict[str, Any]` (contract-approval question)**:
-   - Documented in `ENGINEERING.md` §5 and `VM_FREE_TRACK.md` §5 as pending for `T6` (needed by verifier check 2 for `memory_leak` faults).
-   - **Needed earlier in `T3`?** Yes, if the `T3` matcher inspects per-process memory/slope for `memory_leak` through `EvidenceSource` (so `matcher` stays behind the `EvidenceSource` port and works identically on `FakeEvidence` and the later real `EvidenceSource`).
-   - **Action**: Flagged as a **contract-approval question** in §8. Do not modify `models/interfaces.py` or `models/enums.py` until the developer approves.
+2. **`EvidenceSource.process_info(name: str) -> dict[str, Any]` (approved for `T3`, Decision `0021`)**:
+   - Moved forward from `T6` to `T3` so the `T3` matcher can inspect per-process memory/slope for `memory_leak` through `EvidenceSource` (and `T6` verifier check 2 can reuse the same contract).
+   - Added to `backend/src/mendro/models/interfaces.py` and implemented in `FakeEvidence` (`backend/src/mendro/evidence/fake.py`) in `T3`.
 
 ### 2.3 Planner order
 
@@ -93,12 +92,22 @@ From `testbed/settings.py` (`TestbedSettings`) and `docs/V1_TESTBED_DESIGN.md`:
 |---|---|---|---|---|
 | `disk_temp_files` | Folder growth / size in `/sandbox/app/tmp` | `FakeEvidence.path_info` only; collector is filesystem-wide | Files accumulate in `/sandbox/app/tmp` | `T3` on `FakeEvidence`; `V3`/`V4` real `EvidenceSource` |
 | `disk_logs` | Folder growth / size in `/sandbox/app/logs` | `FakeEvidence.path_info` only; collector is filesystem-wide | Logs accumulate in `/sandbox/app/logs` | `T3` on `FakeEvidence`; `V3`/`V4` real `EvidenceSource` |
-| `memory_leak` | Process memory / slope for `shopapp.service` | `ram_pct` system-wide only; `process_info` pending | `shopapp.service` RSS grows | `T3` on `FakeEvidence` (pending `process_info` approval); `V3`/`V4` real `EvidenceSource` |
+| `memory_leak` | Process memory / slope for `shopapp.service` | `ram_pct` system-wide only; `process_info` approved for `T3` (`0021`) | `shopapp.service` RSS grows | `T3` on `FakeEvidence`; `V3`/`V4` real `EvidenceSource` |
 | `service_down` | Service state for `postgresql.service` | `FakeEvidence.service_state` only | `postgresql.service` stopped | `T3` on `FakeEvidence`; `V3`/`V4` real `EvidenceSource` |
 | `config_error` | Config path + backup/checksum state | `FakeEvidence.backup_info` only | `settings.yaml` + `.bak` + `.bak.sha256` | `T3` on `FakeEvidence`; `V3`/`V4` real `EvidenceSource` |
 | LLM inference flag | `llm_running` boolean on `Sample` | `DetectorFlags.llm_running()` returns `False` | n/a | `T4` real `llm_running` provider / combiner |
 
-*Note on `V3` vs `V4`:* `V4` is "Verifier on real evidence". `V3` needs enough of a real `EvidenceSource` (folder sizes/growth, process memory, service state) to run the matcher and rule table on live VM faults, or `V3` builds those read-only adapters in `evidence/` and `V4` completes `backup_info` / `resolve_path` checks for the verifier.
+*Note on `V3` vs `V4` (Decision `0021`):* `V3` builds the minimal read-only real `EvidenceSource` needed for live planning (folder size/growth, process info, service state); `V4` completes the verifier reads (`resolve_path`, `backup_info`, and remaining verifier checks); and the **verifier uses its own `EvidenceSource` instance** (never shared with the planner/matcher).
+
+### 3.4 Design choice: where folder-growth history lives (for developer approval)
+
+`EvidenceSource.path_info(path)` returns a single point-in-time reading (`dict[str, Any]`), whereas matching `disk_temp_files` vs `disk_logs` requires **folder growth** (delta or rate over time) to distinguish an actively growing folder from a static large folder.
+
+| Option | Where history lives | Pros | Cons |
+|---|---|---|---|
+| **A (Recommended)** | In-memory ring buffer in `matcher/` (records `(ts, size_bytes)` per candidate folder across `path_info` calls) | No SQLite schema migration; no `EvidenceSource` contract change; works identically on `FakeEvidence` and real `EvidenceSource` | History is in-memory only (resets on process restart) |
+| **B** | New SQLite table in `storage/` (e.g. `folder_samples`) | Persists across restarts | Requires schema migration (`user_version = 3`) and couples matcher/collector to storage |
+| **C** | Inside `EvidenceSource.path_info(path)` (returns a computed `growth_bytes_per_min` key from internal state or two spaced reads) | Keeps `matcher/` stateless | Puts sampling/timing state inside `EvidenceSource` and adds latency if spaced |
 
 ---
 
@@ -184,9 +193,8 @@ Today is **`2026-12-14`** (**`18` days** remaining to **`2027-01-01`**, with Chr
 | Decision | Owner | Gate / target date | Status |
 |---|---|---|---|
 | Approve `docs/OBJECTIVE2_DESIGN.md` | Developer | `T3` plan gate (before `T3` starts) | Open |
-| Approve `EvidenceSource.process_info(name)` for `T3` (earlier than `T6`) vs deferring to `T6` | Developer | `T3` plan gate | Open |
+| Choose where folder-growth history lives (§3.4: Option A, B, or C) | Developer | `T3` plan gate | Open |
 | Approve `ReasonCode.RESOURCES_INSUFFICIENT` addition in `T4` | Developer | `T4` plan gate | Open |
 | Approve Ollama install on Mac (`T4`) | Developer | `T4` plan gate | Open |
-| Confirm `V3` vs `V4` boundary for real `EvidenceSource` adapters | Developer | `V3` plan gate (after `T7`) | Open |
 | Local model size (`7`–`8B` vs `3`–`4B`) | Developer | `V3` model-size gate | Open |
 | Final episode trigger choice (`READY_FOR_PLANNING` vs manual vs detector change) | Developer | `V7` plan gate (`0020` §7) | Open |
