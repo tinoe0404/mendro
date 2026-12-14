@@ -26,6 +26,10 @@ class EvidenceSource(ABC):
     def backup_info(self, path: str) -> dict[str, Any]:
         """Fetch backup metadata and checksum status for a config path."""
 
+    @abstractmethod
+    def process_info(self, name: str) -> dict[str, Any]:
+        """Fetch memory and CPU metadata for a named application process."""
+
 
 class Planner(ABC):
     @abstractmethod

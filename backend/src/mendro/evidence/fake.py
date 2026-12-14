@@ -51,3 +51,10 @@ class FakeEvidence(EvidenceSource):
         if path not in backups:
             raise EvidenceError(f"Backup info not found for {path}")
         return dict(backups[path])
+
+    def process_info(self, name: str) -> dict[str, Any]:
+        self._check_timeout_or_error("process_info")
+        processes = self._scenario.get("processes", {})
+        if name not in processes:
+            raise EvidenceError(f"Process info not found for {name}")
+        return dict(processes[name])
