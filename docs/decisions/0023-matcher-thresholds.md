@@ -10,7 +10,7 @@ Add `MatcherSettings` (frozen Pydantic model in `backend/src/mendro/config/setti
 - `disk_temp_growth_pct_per_min: float = 0.5` — Minimum filesystem disk growth (pct/min) to match `disk_temp_files` (V1 testbed minimum signature).
 - `disk_logs_growth_pct_per_min: float = 0.2` — Minimum filesystem disk growth (pct/min) to match `disk_logs` (V1 testbed minimum signature).
 - `memory_leak_ram_rise_pct: float = 15.0` — Minimum RAM rise (percentage points) to match `memory_leak` (V1 testbed minimum signature).
-- `folder_growth_min_bytes_per_min: float = 1.0` — Minimum positive per-folder growth (bytes/min) when `FolderGrowthTracker` has history, replacing bare `> 0`.
+- `folder_growth_min_bytes_per_min: float = 1.0` — Minimum positive per-folder growth (bytes/min) when `FolderGrowthTracker` has history, replacing bare `> 0`. Chosen as the smallest 1-byte/min positive floor so zero/negative deltas or sub-byte rounding noise never trigger a match.
 
 ## Why
 - Grounded in the V1 testbed minimum signatures (`VM_TRACK_DESIGN.md` §6.3), not invented.
