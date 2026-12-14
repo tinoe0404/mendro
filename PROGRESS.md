@@ -27,51 +27,9 @@
 
 ---
 
-## Phase T3: Matcher, Rule Table, and Replay Planner (At `"Review the Rules"` Gate)
-
-Following `docs/OBJECTIVE2_DESIGN.md` and Decision `0021`, `T3` runs on the Mac against `FakeEvidence` on branch `phase-T3-matcher` (no `llm_running` provider in `T3`; built in `T4` so `V3` can test isolation).
-
-### 1. Files to Create / Update
-- **Contracts (`models/` & `evidence/` — per Decision `0021`)**:
-  - `backend/src/mendro/models/interfaces.py`: add abstract method `process_info(self, name: str) -> dict[str, Any]` to `EvidenceSource`.
-  - `backend/src/mendro/evidence/fake.py`: implement `FakeEvidence.process_info(name)` reading from `scenario.get("processes", {})` (raising `EvidenceError` on missing/error/timeout).
-- **Matcher (`backend/src/mendro/matcher/`)**:
-  - `backend/src/mendro/matcher/__init__.py`: public exports (`FaultMatch`, `match_fault`, etc.).
-  - `backend/src/mendro/matcher/targets.py`: target identification over `EvidenceSource` (fastest-growing folder among scope roots via `path_info` + folder-growth history per §3.4 choice, process memory/slope via `process_info`, stopped service via `service_state`, config backup check via `backup_info`).
-  - `backend/src/mendro/matcher/signatures.py`: deterministic fault-signature rules mapping evidence (+ optional `FaultType` hint) to a matched `(FaultType, target)` or `unknown`.
-- **Planners (`backend/src/mendro/planners/`)**:
-  - `backend/src/mendro/planners/__init__.py`: public exports.
-  - `backend/src/mendro/planners/rule_table.py`: `RuleTablePlanner(Planner)` mapping each of the five `FaultType` values to its `Operation` (`clear_temp`, `rotate_logs`, `restart_application`, `restart_service`, `rollback_config`) with the matched target and `PlanSource.RULE`; returns `None` for `FaultType.UNKNOWN` or missing target.
-  - `backend/src/mendro/planners/replay.py`: `ReplayPlanner(Planner)` serving recorded/mutation plans from `evaluation/recorded_plans/*.jsonl` (or injected plan records) labelled `PlanSource.REPLAY`.
-  - `backend/src/mendro/planners/chain.py`: `PlannerChain(Planner)` implementing the planner order (`rule_table` first -> fallback slots for `T4` resource gate / local LLM / optional cloud -> `None`), plus a small manual-trigger CLI helper (`python -m mendro.planners` or `mendro/matcher` smoke) taking `fault_type` + scenario/evidence and printing `FixPlan | None`.
-- **Config / Architecture**:
-  - `backend/pyproject.toml`: confirm `import-linter` rules pass (`verifier` never imports `planners` or `matcher`; `planners` never imports `verifier`).
-
-### 2. Tests to Write
-- `backend/tests/evidence/test_fake_evidence.py` (or existing fake evidence tests): `process_info` success, missing process `EvidenceError`, timeout/error injection.
-- `backend/tests/matcher/test_targets.py`: folder growth ranking (`/sandbox/app/tmp` vs `/sandbox/app/logs`), process memory slope (`shopapp.service`), stopped service (`postgresql.service`), config backup detection, missing/errored evidence handling.
-- `backend/tests/matcher/test_signatures.py`: deterministic matching for all 5 faults and `unknown` fallback.
-- `backend/tests/planners/test_rule_table.py`: `RuleTablePlanner` implements `Planner`, produces valid frozen `FixPlan` (`PlanSource.RULE`) for all 5 faults, returns `None` on `unknown` or unmatched target.
-- `backend/tests/planners/test_replay.py`: `ReplayPlanner` loads JSONL records, matches by `fault_type`, labels `PlanSource.REPLAY`, returns `None` when no matching recorded plan exists.
-- `backend/tests/planners/test_chain.py`: `PlannerChain` tries rule table first, falls back only when `None` is returned, returns `None` when all planners return `None`.
-
-### 3. Commands to Run (Mac)
-- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make check` (runs `ruff check`, `ruff format --check`, `mypy`, `lint-imports`, `pytest`).
-- `DEVELOPER_DIR=/Library/Developer/CommandLineTools make test` (verify coverage on `matcher/` and `planners/`).
-
-### 4. Installs
-- **None.** All required libraries (`pydantic`, `pyyaml`, `pytest`, `ruff`, `mypy`, `import-linter`) are already installed in `.venv`.
-
-### 5. Developer Gate
-- Approve this `T3` plan and the folder-growth history design choice (`docs/OBJECTIVE2_DESIGN.md` §3.4) before coding starts.
-- After `T3` implementation and `make check`, review the matcher rules and rule table (`"Review the rules"` gate).
-
-### 6. What Passed (`phase-T3-matcher`)
-- **Contract update (`04f8d7a`)**: Added `EvidenceSource.process_info(name: str) -> dict[str, Any]` (`backend/src/mendro/models/interfaces.py`) and `FakeEvidence.process_info` (`backend/src/mendro/evidence/fake.py`), with unit tests in `backend/tests/test_evidence.py`.
-- **Matcher (`fd2bce3`)**: Implemented `FolderGrowthTracker` (in-memory ring buffer, injectable `Clock`, returns `"unknown"` with `< 2` samples and falls back to `size_bytes` + `disk_growth_pct_per_min` per Decision `0022`), target identification (`targets.py`), and deterministic fault matching (`signatures.py`) with unit tests (`backend/tests/matcher/`).
-- **Planners (`7b6263a`, `668d63a`)**: Implemented `RuleTablePlanner` (`FAULT_TO_OPERATION`), `ReplayPlanner` (`PlanSource.REPLAY`), `PlannerChain`, and manual CLI (`backend/src/mendro/planners/__main__.py`) with unit tests (`backend/tests/planners/`).
-- **Verification (`make check`)**: `ruff check` clean, `ruff format --check` (`216` files formatted), `mypy --strict` (`131` files clean), `mypy` full (`215` files clean), `lint-imports` (`13` contracts kept, `0` broken), `pytest` (**`819 passed, 8 deselected`**, `96%` coverage).
-- **Gate**: Stopped at `"review the rules"` (not merged, not pushed, not tagged).
+## Phase T3: Matcher, Rule Table, and Replay Planner
+- **Design**: [docs/T3_MATCHER_DESIGN.md](docs/T3_MATCHER_DESIGN.md) (sequencing in [docs/OBJECTIVE2_DESIGN.md](docs/OBJECTIVE2_DESIGN.md)).
+- **Status**: Implemented on branch `phase-T3-matcher` (`04f8d7a`, `fd2bce3`, `7b6263a`, `668d63a`); `make check` passed (`819 passed, 8 deselected`, `96%` coverage, `13` arch contracts kept). Stopped at `"review the rules"` gate (not merged, not pushed, not tagged).
 
 ---
 
