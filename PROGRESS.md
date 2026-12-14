@@ -6,8 +6,9 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — live run complete (`0012` criteria **NOT met**); Objective 1 close-out and post-hoc diagnostic in progress on branch `phase-V2-live`.
-- **Next Step**: Complete Step 4 (post-hoc frozen-model diagnostic), draft Objective 1 decision record (`0019`), complete housekeeping, merge and tag `V2-run-complete` (not `V2-done`), and update Objective 3 start date to `1 January 2027`.
+- **Current Phase**: **V2 Live Collection & Detection** — live run complete (`0012` criteria **NOT met**); Objective 1 closed under **Option A** ([0019-v2-results-and-objective1-status.md](docs/decisions/0019-v2-results-and-objective1-status.md)) and tagged `V2-run-complete` (not `V2-done`).
+- **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
+- **Next Step**: Step 8 (update Objective 3 start date to `1 January 2027` via Decision `0020`), then await developer confirmation before starting Objective 2 (`T3` Matcher and Rule Table).
 
 ## Build Order (Objectives)
 

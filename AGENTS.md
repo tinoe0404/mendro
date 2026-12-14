@@ -20,5 +20,9 @@ Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session
 - Track F (the dashboard, old T6) is finished and tagged `frontend-v1`. Do not reopen it.
 - Work on short-lived branches named `phase-X-topic`. Merge to main only when the phase's done-when criterion passes. Tag each finished phase.
 
+## Objective 1 Status (Decision 0019, Option A)
+- V2 live run complete (`V2-run-complete`, not `V2-done`): Decision `0012` criteria were **not** met (`17.18 h` soak had `3` `READY`; detection failed for `disk_temp_files` `1/4`, `disk_logs` `1/2`, `memory_leak` `0/3`, `service_down` `0/4`; `config_error` `0/1` `FINDING`).
+- Parked items carried forward: retrain contamination decision (`0008` D18), `memory_leak` and `config_error` features, V2 disk fault rates below `0017`, and the `17.18 h` soak.
+
 ## Schedule guard
 Objective 3 (Verify) must start by 11 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation.
