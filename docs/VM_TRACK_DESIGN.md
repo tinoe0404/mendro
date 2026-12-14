@@ -286,7 +286,7 @@ Same working model as V1: the Mac agent writes the code, the developer runs the 
 
 ## 10. Risks and honest limits
 
-- **R1: time.** About 7 weeks remain before Objective 3 must start on 11 January 2027. Rough budget: V0 to V2 (including the 2-day run) by about 7 December, Objective 2 (T3, T4, V3) by about 4 January. If V2 slips, shorten the soak to 12 h and use 3 episodes per fault. Cut polish, never the verifier or the evaluation.
+- **R1: time.** Objective 3 must start on 1 January 2027 (updated from 11 January 2027 via Decision 0020; the earlier "about 7 weeks" and "by about 4 January" budget figures are superseded—18 days remain from 2026-12-14, and V3 moved after T7). Rough historical budget: V0 to V2 (including the 2-day run) by about 7 December. If V2 slips, shorten the soak to 12 h and use 3 episodes per fault. Cut polish, never the verifier or the evaluation.
 - **R2: weak signatures.** If `memory_leak` or `service_down` stays weak with a strong signature, it is a detector design finding for the developer. The cheap options are a RAM trend feature or a longer persistence only for that signal, as a recorded decision.
 - **R3: network noise.** SSH sessions and package downloads inside the VM are non-loopback and appear in `net_kbps`. Keep both off during the soak, and report the network feature honestly.
 - **R4: the VM is not a shop till.** Results describe a Linux VM running a test app built to fail, not every SME computer. State this in the report.

@@ -405,7 +405,7 @@ A phase is done only when its acceptance command passes, `make check` passes, `P
 | WhatsApp test-number restrictions | Register the demo phone early, email is the guaranteed channel |
 | Demo failure on the day | Reset command, fixed seeds, backup video |
 | Agent damages the machine | The Mac agent is confined to the repo. Destructive code runs only in the VM sandbox, started by the developer, with snapshots |
-| Schedule slip | Objective 3 (Verify) must start by 11 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation. |
+| Schedule slip | Objective 3 (Verify) must start by 1 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation. |
 
 If time runs short, cut in this order: cloud LLM comparison, relay and remote dashboard, WhatsApp, settings page and polish. Never cut the verifier, the evaluation or the offline demo. Windows and macOS targets are out of scope.
 

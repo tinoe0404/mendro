@@ -254,7 +254,7 @@ Rules for the sequence:
 
 | Risk | Handling |
 |---|---|
-| **R1: time.** Objective 3 must start by 11 January 2027. V2 plus its 2-day run should finish by about 7 December if started this week | If V2 slips, shorten to 6 h learning, 12 h soak and 3 episodes per fault, and say so in the results. Cut polish, never the verifier or the evaluation |
+| **R1: time.** Objective 3 must start by 1 January 2027. V2 plus its 2-day run should finish by about 7 December if started this week | If V2 slips, shorten to 6 h learning, 12 h soak and 3 episodes per fault, and say so in the results. Cut polish, never the verifier or the evaluation |
 | **R2: weak signatures on `memory_leak` or `service_down`** | Section 4. Finding for the developer, not a tuning job |
 | **R3: network noise** | Nobody on SSH during the run. Report `net_kbps` honestly (near zero, loopback excluded) |
 | **R4: the VM is not a shop till** | State in the report that results describe a Linux VM running a test app built to fail |

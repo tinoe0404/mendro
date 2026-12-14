@@ -25,4 +25,4 @@ Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session
 - Parked items carried forward: retrain contamination decision (`0008` D18), `memory_leak` and `config_error` features, V2 disk fault rates below `0017`, and the `17.18 h` soak.
 
 ## Schedule guard
-Objective 3 (Verify) must start by 11 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation.
+Objective 3 (Verify) must start by 1 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation.

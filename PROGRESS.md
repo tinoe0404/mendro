@@ -22,7 +22,7 @@
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
-**Schedule guard:** Objective 3 must start by 11 January 2027.
+**Schedule guard:** Objective 3 must start by 1 January 2027.
 
 ---
 
