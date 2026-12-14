@@ -171,7 +171,7 @@ Fixed in phase T0. Changing one needs the developer's written approval. Full fie
 
 **Pending contract additions** (documented now, implemented in their respective phases):
 
-- `EvidenceSource.process_info(name: str) -> dict[str, Any]`: returns memory and CPU of the named application process. Needed by check 2 for `memory_leak` faults. Added in T6.
+- `EvidenceSource.process_info(name: str) -> dict[str, Any]`: returns memory and CPU of the named application process. Needed by `T3` matcher and `T6` check 2 for `memory_leak` faults. Added in `T3` (Decision `0021`).
 - `ReasonCode.RESOURCES_INSUFFICIENT`: returned by the resource gate when RAM or disk is too low to load the local model. Added in T4.
 
 ---
@@ -221,8 +221,8 @@ The mutation list table in `docs/mutations.md` has a column "Failing checks" (no
 
 **Evidence rules:**
 - Check 2 ("Problem is real") uses only samples where `llm_running` is `false`. This prevents false confirmation when the language model's own resource use raises the readings.
-- For `memory_leak` faults, check 2 reads the application's own memory from `EvidenceSource.process_info(name)` (pending contract addition, implemented in T6), not the system-wide RAM.
-- Pending contract: `EvidenceSource.process_info(name: str) -> dict[str, Any]` for T6.
+- For `memory_leak` faults, check 2 reads the application's own memory from `EvidenceSource.process_info(name)` (added in `T3` per Decision `0021`), not the system-wide RAM.
+- Contract addition: `EvidenceSource.process_info(name: str) -> dict[str, Any]` added in `T3` (Decision `0021`).
 
 ### Objective 4: Execute, explain, alert
 

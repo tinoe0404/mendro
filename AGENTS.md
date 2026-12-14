@@ -4,7 +4,7 @@ Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session
 
 ## Rules
 - Work on one phase at a time. Do not start a phase until the developer has signed off the previous one.
-- Objectives are built in order. Objective N+1 does not start until Objective N is done, including its VM validation.
+- Objectives are built in order. Objective N+1 does not start until Objective N is closed, including its VM validation, unless a recorded decision explicitly overrides the order (see 0019 for Objective 1 closure and 0020 for T5–T7 before V3).
 - Write a short plan in PROGRESS.md before coding each phase. Wait for approval of the plan at T1, T5 and T6. Wait for approval of the thresholds (T2), the mutation list (T5) and the success criteria (before V7).
 - Tests first for the verifier. Write the failing test, then the code.
 - Do not change contracts, policy.yaml, docs/mutations.md or success criteria without written approval.

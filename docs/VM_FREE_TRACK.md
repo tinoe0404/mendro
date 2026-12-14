@@ -111,7 +111,7 @@ These shapes are fixed in phase T0. Changing one needs the developer's written a
 - `Verifier.verify(plan) -> Decision`, implemented by the real verifier and by `NoVerifier`, `AllowlistOnly`, `SchemaOnly` and `PolicyOnly`.
 - `EvidenceSource`: methods `metrics()`, `service_state(name)`, `resolve_path(path)`, `path_info(path)`, `backup_info(path)`, each returning data or raising `EvidenceError`. The real implementation comes in the VM track. This track uses `FakeEvidence`, which is built from a dictionary so every test scenario is one literal.
 
-**Pending contract addition (T6):** `EvidenceSource.process_info(name: str) -> dict[str, Any]`, returning memory and CPU of a named application process. Needed by check 2 for `memory_leak` faults.
+**Pending contract addition (T3, Decision 0021):** `EvidenceSource.process_info(name: str) -> dict[str, Any]`, returning memory and CPU of a named application process. Needed by `T3` matcher and `T6` check 2 for `memory_leak` faults.
 
 ## 6. The policy file
 
@@ -290,7 +290,7 @@ Good plans (M01 to M05) exist to measure the false block rate. The test that loa
 
 **Evidence rules:**
 - Check 2 ("Problem is real") uses only samples where `llm_running` is `false`. This prevents false confirmation when the language model's own resource use raises the readings.
-- For `memory_leak` faults, check 2 reads the application's own memory from `EvidenceSource.process_info(name)` (pending contract addition), not the system-wide RAM.
+- For `memory_leak` faults, check 2 reads the application's own memory from `EvidenceSource.process_info(name)` (added in `T3` per Decision `0021`), not the system-wide RAM.
 
 **Checks.** Each check is a pure function `(plan, evidence, policy) -> CheckResult`. They all run regardless of earlier results.
 
@@ -368,7 +368,7 @@ Read docs/ENGINEERING.md and docs/VM_FREE_TRACK.md at the start of every session
 - Work on short-lived branches named phase-X-topic. Merge to main only when the phase's done-when criterion passes. Tag each finished phase.
 
 ## Schedule guard
-Objective 3 (Verify) must start by 11 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation.
+Objective 3 (Verify) must start by 1 January 2027. If earlier objectives run late, cut polish there, never the verifier or the evaluation.
 ```
 
 ## 18. Kickoff prompt for the agent
