@@ -53,6 +53,8 @@ module = [
     "mendro.collector.*",
     "mendro.storage.*",
     "mendro.detector.*",
+    "mendro.matcher.*",
+    "mendro.planners.*",
 ]
 strict = true
 
