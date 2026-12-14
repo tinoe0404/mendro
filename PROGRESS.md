@@ -6,8 +6,8 @@
 - **T1 Collector**: **DONE** — signed off, merged to `main`, tagged `T1-done`.
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
-- **Current Phase**: **V2 Live Collection & Detection** — V2-1 through V2-8 complete on branch `phase-V2-live` (pending developer sign-off, merge to `main`, and tag `V2-done`).
-- **Next Step**: Developer reviews V2 findings and signs off on close-out; merge `phase-V2-live` into `main` (`--no-ff`), run `make check` on `main`, tag `V2-done`, and begin **Objective 2 (T3 Matcher and Rule Table)**.
+- **Current Phase**: **V2 Live Collection & Detection** — live run complete (`0012` criteria **NOT met**); Objective 1 close-out and post-hoc diagnostic in progress on branch `phase-V2-live`.
+- **Next Step**: Complete Step 4 (post-hoc frozen-model diagnostic), draft Objective 1 decision record (`0019`), complete housekeeping, merge and tag `V2-run-complete` (not `V2-done`), and update Objective 3 start date to `1 January 2027`.
 
 ## Build Order (Objectives)
 
@@ -5047,30 +5047,32 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
   - **Run start**: `2026-12-07 07:14:12.7 UTC` (`ts=1796627652.7`; `make reset`: `cpu_pct=28.90%`, `ram_pct=4.17%`, `disk_pct=53.30%`).
   - **Cold start -> `mode=model`**: `2026-12-07 08:40:12.7 UTC` (`ts=1796632812.7`, `86.0 min`).
   - **`SOAK_START` (+6 h)**: `2026-12-07 13:14:40 UTC` (`1796649280`).
-  - **Pre-episode soak check-in (`06:01 UTC` Dec 8, `16.77 h`)**: `hours=16.77`, `ready_per_h=0.0596 (1)` (**PASS `<= 2`**), `opens_per_h=14.3111 (240)`, `gaps=1` (~56-min Mac sleep `04:31`–`05:27 UTC`), `retrain_ok=20`, `retrain_starved_after_first=0`, `max_collect_failures=0` (**Stability: PASS**). Agent memory: `137.1M` (`151.3M` peak; earlier 20.75 h run peaked at `272.1M`).
-  - **Full pre-episode soak window (`13:14:40` Dec 7 -> `06:25:40` Dec 8, `17.18 h`, scored on Mac copy)**: `hours=17.18`, `ready=3 (0.1746/h)`, `opens=251 (14.6077/h)`, `gaps=1` (2 `READY` events occurred during the post-sleep `06:03`–`06:25 UTC` recovery).
+  - **Pre-episode soak check-in (`06:01 UTC` Dec 8, `16.77 h`)**: `hours=16.77`, `ready_per_h=0.0596 (1)`, `opens_per_h=14.3111 (240)`, `gaps=1` (actual DB gap: `53.86 min` / `3231.61 s` from `04:33:22.6` to `05:27:14.2 UTC` during Mac sleep), `retrain_ok=20`, `retrain_starved_after_first=0`, `max_collect_failures=0` (**Stability: PASS**). Agent memory: `137.1M` (`151.3M` peak; earlier 20.75 h run peaked at `272.1M`). Note: this `16.77 h` check-in is **not** the soak verdict.
+  - **Full pre-episode soak window (`13:14:40` Dec 7 -> `06:25:40` Dec 8, `17.18 h`, scored on Mac copy)**: `hours=17.18` (`0.82 h` short of the `18 h` `0012` window), `ready=3` (`0.1746/h`, **FAIL** `> 2`), `opens=251` (`14.6077/h`), `gaps=1` (`53.86 min` Mac sleep). All `3` `READY_FOR_PLANNING` events (`06:00:37.7`, `06:03:17.7`, `06:12:22.7 UTC`, all `source=model`) occurred `33–45 min` after sleep recovery; developer VM activity in `06:01–06:25 UTC` is **missing** (not recorded).
 
 ### V2-7: Episodes and Analysis (from VM run, pasted by developer; zero tuning)
-- **Run**: `2026-12-08 06:25:40 UTC` (`service_down-1796711140`) to `2026-12-09 00:55:42 UTC` (`disk_logs-1796775337`), `25` episodes (`5` blocks x `5` faults), `0` `skipped_dirty`, `stop_reason: null`.
-- **Copies preserved on Mac**: `evaluation/v2_run/` (`mendro.db`, `25` labels, `manifest.json`, `driver.log`, `mendro_full_hb.log`, `livecheck.csv`).
-- **Livecheck per-fault results**:
-  - `disk_temp_files`: `valid=4/5`, `detected=1` (`1686.9s`, `MODEL`), `rejected=1` (`dirty_baseline`), `aborted=0` -> **FAIL**
-  - `disk_logs`: `valid=2/5`, `detected=1` (`2317.7s`, `MODEL`), `rejected=3` (`dirty_baseline`; 1 rejected detected at `2692.3s` `MODEL`), `aborted=0` -> **FAIL**
-  - `memory_leak`: `valid=3/5`, `detected=0`, `rejected=2` (`dirty_baseline`), `aborted=0` -> **FAIL**
-  - `service_down`: `valid=4/5`, `detected=0`, `rejected=1` (`dirty_baseline`; rejected detected at `12.6s` `MODEL`), `aborted=0` -> **FAIL**
-  - `config_error`: `valid=1/5`, `detected=0`, `rejected=4` (`dirty_baseline`), `aborted=0` -> **FINDING** (`0012` option-b carve-out)
+- **Run**: `2026-12-08 06:25:40.1 UTC` (`service_down-1796711140`) to `2026-12-09 01:00:41.9 UTC` (`disk_logs-1796775337` `end_ts`), `25` episodes (`5` blocks x `5` faults), `0` `skipped_dirty`, `stop_reason: null`.
+- **Copies preserved on Mac**: `evaluation/v2_run/` (`mendro.db` spanning `46.91 h`, `25` labels, `manifest.json`, `driver.log`, `mendro_full_hb.log`, `livecheck.csv`). VM git commit hashes at learning start and episode start are **missing** from `evaluation/v2_run/` (`0cba952` was committed at `06:11:43 UTC` Dec 8, `14 min` before episodes began).
+- **Livecheck per-fault results (and `0cba952` rule audit)**:
+  - `disk_temp_files`: `valid=4/5`, `detected=1` (`1686.9s`, `MODEL`), `rejected=1` (`dirty_baseline`), `aborted=0` -> **FAIL** (under pre-`0cba952` rule: `valid=2/5`, `detected=0`)
+  - `disk_logs`: `valid=2/5`, `detected=1` (`2317.7s`, `MODEL`), `rejected=3` (`dirty_baseline`; 1 rejected detected at `2692.3s` `MODEL`), `aborted=0` -> **FAIL** (under pre-`0cba952` rule: `valid=0/5`, `detected=0`)
+  - `memory_leak`: `valid=3/5`, `detected=0`, `rejected=2` (`dirty_baseline`), `aborted=0` -> **FAIL** (under pre-`0cba952` rule: `valid=3/5`, `detected=0`)
+  - `service_down`: `valid=4/5`, `detected=0`, `rejected=1` (`dirty_baseline`; rejected detected at `12.6s` `MODEL`), `aborted=0` -> **FAIL** (under pre-`0cba952` rule: `valid=2/5`, `detected=0`)
+  - `config_error`: `valid=1/5`, `detected=0`, `rejected=4` (`dirty_baseline`), `aborted=0` -> **FINDING** (`0012` option-b carve-out; under pre-`0cba952` rule: `valid=1/5`, `detected=0`)
+  - Note: Under both rules, the `0012` requirement of `5` valid episodes per fault was not completed (`14/25` valid under `0cba952`, `8/25` under pre-`0cba952`; rejected episodes were not rerun).
 - **Root-cause findings (no tuning performed in V2)**:
-  1. **Retrain contamination during back-to-back unconfirmed faults**: Under Decision `0008` D18, `during_incident` is set only from `READY_FOR_PLANNING` to `CLEARED`. Hourly retraining (`retrain_ok=43`) absorbed unconfirmed fault samples (`memory_leak` RAM up to `20.3%`, `service_down` CPU `2.2%`, `disk_*` ramps) into the 24 h rolling "normal" window, progressively raising normal tolerance from Block 0 to Block 4 (`disk_temp_files` max score `0.263` -> `0.134`; `service_down` level-2 samples `127` -> `0`).
-  2. **`memory_leak` feature visibility**: Reached `19.9%`–`20.3%` RAM (`+15` points over baseline), `0/3` valid detected — confirms T2/0017 finding that 1 feature out of 5 needs a RAM-trend feature or process-level check.
-  3. **`config_error` feature visibility**: CPU `22.8%`–`31.3%` against `26.7%`–`29.6%` baseline, `0/1` valid detected — confirms `0017` finding (`cs` not in the 5 features).
+  1. **Retrain contamination hypothesis (under Decision `0008` D18)**: `during_incident` is set only from `READY_FOR_PLANNING` to `CLEARED`. Hourly retraining (`retrain_ok=43`) kept unconfirmed fault samples in the 24 h rolling window, coinciding with falling anomaly scores from Block 0 to Block 4 (`disk_temp_files` max score `0.263` -> `0.134`; `service_down` level-2 samples `127` -> `0`). (Tested offline in Step 4 post-hoc diagnostic.)
+  2. **V2 disk fault rates below V1 `0017` signatures**: `disk_temp_files` (`params={'export_leak': 1, 'export_rows': 300}`) averaged `0.37–0.39 pts/min` net (`max_growth` `0.47–0.54`, max disk `67.9%–69.1%`, never reached `90%`) vs `1.63 pts/min` in `0017`. `disk_logs` (`params={'verbose_logging': 1}`) averaged `0.45–0.50 pts/min` net (`max_growth` `0.72–0.82`, max disk `74.1%–76.2%`) vs `2.06 pts/min` in `0017`.
+  3. **`memory_leak` feature visibility**: Reached `19.9%`–`20.3%` RAM (`+15` points over baseline), `0/3` valid detected — confirms T2/`0017` finding that 1 feature out of 5 needs a RAM-trend feature or process-level check.
+  4. **`config_error` feature visibility**: CPU `22.8%`–`31.3%` against `26.7%`–`29.6%` baseline, `0/1` valid detected — confirms `0017` finding (`cs` not in the 5 features).
 
 ### V2-8: Close-Out (Offline Check, Manual Checklist, Standards Audit)
-- **Offline check (`30+ min`, from VM run, pasted by developer)**: `enp0s1` disabled `07:23 UTC` -> re-enabled `07:54 UTC` on Dec 9 (`33` consecutive 60 s heartbeats from `07:22:54` to `07:54:54 UTC`; `samples` grew `587` -> `971`; `retrain_ok` `1` -> `2`; `collect_failures=0`; `retrain_starved=0`) -> **PASS**.
+- **Offline check (`30+ min`, from VM run, pasted by developer)**: `enp0s1` disabled `07:23 UTC` -> re-enabled `07:54 UTC` on Dec 9 (`33` consecutive 60 s heartbeats from `07:22:54` to `07:54:54 UTC`; `samples` grew `587` -> `971`; `retrain_ok` `1` -> `2`; `collect_failures=0`; `retrain_starved=0`) -> **PASS**. (Note: this segment is from `PROGRESS.md` VM output and is not in `evaluation/v2_run/mendro_full_hb.log`, which ends at `06:09:01.2 UTC` Dec 9.)
 - **Manual test checklist**: `docs/objective1-manual-test.md` created.
 - **Decision 0012 Criteria Summary**:
   - Linux metrics (`V2-2`): **PASS** (within tolerances, own-process exclusion proven)
   - Stability: **PASS** (`0` unhandled exceptions, `collect_failures=0`, `retrain_starved_after_first=0`, `retrain_ok=43`)
-  - Soak false alarms: **PASS** at `16.77 h` check-in (`1 <= 2`, `0.0596/h`); **FAIL** over `17.18 h` full pre-episode window (`3 > 2`, `0.1746/h`, 2 `READY` after 56-min Mac sleep) / `40.91 h` combined DB (`7 > 2`, includes episode window)
+  - Soak false alarms: **FAIL** over `17.18 h` full pre-episode window (`3 > 2`, `0.1746/h`, short of `18 h`, `53.86 min` Mac sleep gap, `3` `READY` after recovery; `16.77 h` check-in had `1 READY`). Combined `SOAK_START`-to-DB-end window (`40.91 h`, including episodes) had `7 READY`, `477 opens`.
   - Detection (`disk_temp_files`, `disk_logs`, `memory_leak`, `service_down`): **FAIL** (`1/4`, `1/2`, `0/3`, `0/4`)
   - Detection (`config_error`): **FINDING** (`0/1`, `0012` carve-out)
   - Clearing: **PASS** (`24/25` cleared; `config_error-1796749794` never opened)
@@ -5087,3 +5089,16 @@ Branch: `phase-V2-live`. Governing spec: `docs/V2_LIVE_DESIGN.md` (process) and 
   - `Unit & integration testing`: **LEAVE** — `30` V2 tests, `394` testbed tests, `790`+ backend tests, zero weakened tests.
   - `Small behaviour-preserving steps`: **LEAVE** — each fix committed separately with TDD tests first (`52595d9`, `edd90b5`, `0cba952`).
 
+
+### Step 4 Plan: Post-Hoc Frozen-Model Diagnostic (Mac, Offline)
+- **Purpose**: Separate "detector features cannot see this fault" from "hourly retraining under `0008` D18 absorbed unconfirmed faults".
+- **Files**:
+  - `backend/tests/test_v2_posthoc_diagnostic.py` (tests written first using synthetic SQLite DB and temp labels).
+  - `evaluation/v2_posthoc_diagnostic.py` (read-only on a copy of `evaluation/v2_run/mendro.db` and `evaluation/v2_run/labels/`; zero changes to `backend/src/mendro/detector/`).
+- **Method**: Train one frozen `ModelBundle` via `fit_bundle` (`200` trees, fixed seed, `99.0`/`99.9` percentiles, `3`-of-`5` persistence) on learning-period samples (`ts < 1796649280.0`) after `select_training_samples` exclusion. Score `SOAK_START` onward without retraining through `replay_stream`, `score_soak`, `validate_episode`, and `score_episode`.
+- **Label**: Every output is labelled **`POST-HOC DIAGNOSTIC, not the live result`**.
+- **Step 4 Result (`POST-HOC DIAGNOSTIC, not the live result`)**:
+  - Learning window: `total=4324`, `clean=4324`, `frozen_lower=0.113418`, `frozen_upper=0.219934`.
+  - Pre-episode soak (`17.18 h`): Live `ready=3 (0.1746/h)`, `opens=251 (14.6077/h)` vs Frozen `ready=2 (0.1164/h)`, `opens=491 (28.5753/h)`.
+  - Episodes (Live vs Frozen): `disk_temp_files` `4/5 valid, 1 det (1 any)` vs `1/5 valid, 0 det (1 any)`; `disk_logs` `2/5 valid, 1 det (2 any)` vs `1/5 valid, 0 det (0 any)`; `memory_leak` `3/5 valid, 0 det (0 any)` vs `0/5 valid, 0 det (0 any)`; `service_down` `4/5 valid, 0 det (1 any)` vs `1/5 valid, 0 det (1 any)`; `config_error` `1/5 valid, 0 det (0 any)` vs `1/5 valid, 0 det (0 any)`.
+  - Interpretation: Even with a single frozen model (no hourly retraining), the detector's current features and `99.9th` percentile did **not** detect the missed faults in blocks 1–4 (`0` additional detections, `disk_logs` dropped from `2` to `0` any-det) and doubled noise opens (`28.58/h` vs `14.61/h`), dirtying `21/25` baselines. This indicates feature/threshold visibility limits rather than retrain contamination alone.

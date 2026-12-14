@@ -1,6 +1,10 @@
 # Objective 1 Manual Test Checklist (Collect & Detect)
 
-Short manual checklist for verifying Objective 1 (`mendro` collector, detector, runner, and `testbed` fault scripts) on `mendro-vm` starting from a clean snapshot (`testbed-ready` or `v2-5-vm-tests-done`).
+Short manual checklist for verifying Objective 1 (`mendro` collector, detector, runner, and `testbed` fault scripts) on `mendro-vm` starting from a clean snapshot (`testbed-ready`, `v2-5-vm-tests-done`, or `v2-run-done`).
+
+> **Execution status (2026-12-14)**:
+> - Section 3 (**Offline Check >= 30 min**): **DONE** in V2-8 on 2026-12-09 (`07:22:54`–`07:54:54 UTC`, `33` heartbeats, `samples 587->971`, `collect_failures=0`, `PASS` — `PROGRESS.md` VM output).
+> - Sections 1, 2, and 4 (**Interactive manual fault-injection walkthrough**): **NOT YET RUN** (parked; automated 25-episode run completed in V2-7 instead).
 
 ---
 
