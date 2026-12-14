@@ -133,8 +133,8 @@ Same split working model as V1 and V2 (Decision `0010`): **no coding agent is in
 
 | Phase | Mac agent builds | Developer VM steps | Done when |
 |---|---|---|---|
-| `T3` Matcher & rule table | `matcher/` (fault signatures, target identification), `planners/` (rule table, replay planner, planner chain/order), manual trigger path, unit tests with `FakeEvidence` (`llm_running` provider is **not** in `T3`; built in `T4` so `V3` can test isolation) | None (Mac-only phase) | `make check` passes; deterministic rules match all 5 faults on `FakeEvidence`; replay planner serves recorded/mutation plans; developer approves rules. |
-| `T4` LLM recorder | `planners/llm_recorder.py` (or `llm.py`), Ollama client, JSON-schema constrained output, runbook RAG (`20`–`30` entries, SQLite vectors + numpy cosine), resource gate (`ReasonCode.RESOURCES_INSUFFICIENT`), on-demand load/unload, `llm_running` flag provider & combiner with `DetectorFlags` (so `V3` can test isolation), optional cloud adapter (off by default, redacted), saves to `evaluation/recorded_plans/` | None (Mac-only phase; developer approves Ollama install on Mac) | `make check` passes; plans saved to `evaluation/recorded_plans/` with prompt, model name, local/cloud, and timestamp; never executes; developer reviews a sample. |
+| `T3` Matcher & rule table | `matcher/` (fault signatures, target identification), `planners/` (rule table, replay planner, planner chain/order), manual trigger path, unit tests with `FakeEvidence` (no `llm_running` provider in `T3`; built in `T4` so `V3` can test isolation) | None (Mac-only phase) | `make check` passes; deterministic rules match all 5 faults on `FakeEvidence`; replay planner serves recorded/mutation plans; developer approves rules. |
+| `T4` LLM recorder | `planners/llm_recorder.py` (or `llm.py`), Ollama client, JSON-schema constrained output, runbook RAG (`20`–`30` entries, SQLite vectors + numpy cosine), resource gate (`ReasonCode.RESOURCES_INSUFFICIENT`), on-demand load/unload, `llm_running` flag provider, optional cloud adapter (off by default, redacted), saves to `evaluation/recorded_plans/` | None (Mac-only phase; developer approves Ollama install on Mac) | `make check` passes; plans saved to `evaluation/recorded_plans/` with prompt, model name, local/cloud, and timestamp; never executes; developer reviews a sample. |
 | `V3` Live planning | Minimal real `EvidenceSource` adapters (folder growth, process memory, service state) if not deferred to `V4`, VM smoke/bench script for Ollama latency | `git pull`, snapshot, run matcher + rule table against each triggered fault (`make fault-*` + `make reset`), install/run Ollama in VM, measure plan latency and `llm_running` isolation | Correct rule-table plans on all 5 real faults; LLM speed measured and model size confirmed (`<= ~30 s` target); no false detection while model runs; numbers pasted and labelled. |
 
 ### 6.2 Acceptance criteria
@@ -173,7 +173,7 @@ Today is **`2026-12-14`** (**`18` days** remaining to **`2027-01-01`**, with Chr
 | Phase | Scope | Estimated duration | Basis (real tag durations) |
 |---|---|---|---|
 | `T3` | Matcher & rule table (Mac) | `3` days *(estimate)* | `T1` (`3` d), `T2` (`3` d) |
-| `T4` | LLM recorder (Mac) | `3–4` days *(estimate)* | `T1` (`3` d), `T2` (`3` d), plus Ollama/RAG integration |
+| `T4` | LLM recorder (Mac) | `3–4` days *(estimate)* | `T1` (`3` d), `T2` (`3` d), plus Ollama/RAG setup |
 | `T5`–`T7` | Objective 3 Mac phases (start by `2027-01-01`) | `7–9` days *(estimate)* | `T5` `1–3` d, `T6` `3` d, `T7` `3` d |
 | `V3` | Live planning (VM, runs after `T7`) | `8–13` days *(estimate)* | `V1` (`8` d), `V2-run-complete` (`13` d) |
 
@@ -181,12 +181,12 @@ Today is **`2026-12-14`** (**`18` days** remaining to **`2027-01-01`**, with Chr
 
 ## 8. Open decisions
 
-| Decision | Owner | Target date / gate | Status |
+| Decision | Owner | Gate / target date | Status |
 |---|---|---|---|
-| Approve `docs/OBJECTIVE2_DESIGN.md` | Developer | `2026-12-14` (`T3` plan gate) | Open |
+| Approve `docs/OBJECTIVE2_DESIGN.md` | Developer | `T3` plan gate (before `T3` starts) | Open |
 | Approve `EvidenceSource.process_info(name)` for `T3` (earlier than `T6`) vs deferring to `T6` | Developer | `T3` plan gate | Open |
 | Approve `ReasonCode.RESOURCES_INSUFFICIENT` addition in `T4` | Developer | `T4` plan gate | Open |
 | Approve Ollama install on Mac (`T4`) | Developer | `T4` plan gate | Open |
 | Confirm `V3` vs `V4` boundary for real `EvidenceSource` adapters | Developer | `V3` plan gate (after `T7`) | Open |
-| Local model size (`7`–`8B` vs `3`–`4B`) | Developer | `V3` `"Confirm model size"` gate | Open |
+| Local model size (`7`–`8B` vs `3`–`4B`) | Developer | `V3` model-size gate | Open |
 | Final episode trigger choice (`READY_FOR_PLANNING` vs manual vs detector change) | Developer | `V7` plan gate (`0020` §7) | Open |
