@@ -116,3 +116,11 @@ def test_replay_planner_rejects_oversized_line_and_file(tmp_path: Path) -> None:
     big_file.write_bytes(b"a" * (MAX_REPLAY_FILE_BYTES + 1))
     with pytest.raises(ReplayLoadError, match="exceeds max file size"):
         ReplayPlanner.from_jsonl(big_file)
+
+
+def test_replay_planner_rejects_missing_or_directory_path(tmp_path: Path) -> None:
+    with pytest.raises(ReplayLoadError, match="not found or not a regular file"):
+        ReplayPlanner.from_jsonl(tmp_path / "missing.jsonl")
+
+    with pytest.raises(ReplayLoadError, match="not found or not a regular file"):
+        ReplayPlanner.from_jsonl(tmp_path)
