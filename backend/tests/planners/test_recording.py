@@ -200,3 +200,43 @@ def test_local_llm_recorder_writes_jsonl_when_writer_configured(tmp_path: Path) 
     assert raw["backend"] == "local"
     assert raw["platform"] == "macos"
     assert raw["timestamp"] == 1700000400.0
+
+
+def test_writer_and_sidecar_additional_error_paths(tmp_path: Path) -> None:
+    writer = PlanRecorderWriter(clock=FakeClock(1700000600.0))
+
+    # Prompt is None so no spill possible; oversized evidence triggers _append_bounded_line error.
+    no_prompt_huge = RecordedPlanEntry(
+        plan=_sample_plan(),
+        model_name="qwen2.5:7b",
+        backend="local",
+        prompt=None,
+        evidence={"huge": "x" * MAX_REPLAY_LINE_BYTES},
+        timestamp=writer.now(),
+    )
+    with pytest.raises(RecordingError, match="MAX_REPLAY_LINE_BYTES"):
+        writer.write_record(no_prompt_huge, tmp_path / "no_prompt.jsonl")
+
+    # Existing file near MAX_REPLAY_FILE_BYTES causes write_record to fail cleanly.
+    near_full = tmp_path / "near_full.jsonl"
+    near_full.write_bytes(b"a" * (MAX_REPLAY_FILE_BYTES - 10))
+    small_entry = RecordedPlanEntry(
+        plan=_sample_plan(),
+        model_name="qwen2.5:7b",
+        backend="local",
+        prompt="ok",
+        evidence={},
+        timestamp=writer.now(),
+    )
+    with pytest.raises(RecordingError, match="MAX_REPLAY_FILE_BYTES"):
+        writer.write_record(small_entry, near_full)
+
+    with pytest.raises(RecordingError, match="not found"):
+        read_sidecar_prompts(tmp_path / "missing.prompts.jsonl")
+
+    blank_sidecar = tmp_path / "blank.prompts.jsonl"
+    blank_sidecar.write_text(
+        "\n" + json.dumps({"prompt_ref": "r1", "prompt": "hello"}) + "\n\n",
+        encoding="utf-8",
+    )
+    assert read_sidecar_prompts(blank_sidecar) == {"r1": "hello"}

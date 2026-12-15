@@ -158,3 +158,80 @@ def test_ollama_embedding_transport_rejects_http_error_or_bad_count() -> None:
         OllamaEmbeddingTransport(settings=LLMSettings(), client=mismatch_client).embed(
             ["a", "b"], model_tag="nomic-embed-text"
         )
+
+
+def test_load_runbooks_error_paths(tmp_path: Path) -> None:
+    with pytest.raises(RAGError, match="not found"):
+        load_runbooks(tmp_path / "missing.json")
+
+    bad_file = tmp_path / "not_list.json"
+    bad_file.write_text('{"not": "a list"}', encoding="utf-8")
+    with pytest.raises(RAGError, match="Expected JSON list"):
+        load_runbooks(bad_file)
+
+
+def test_ollama_embedding_transport_error_paths_and_close() -> None:
+    def raise_http(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    err_client = httpx.Client(transport=httpx.MockTransport(raise_http))
+    with pytest.raises(RAGError, match="request failed"):
+        OllamaEmbeddingTransport(settings=LLMSettings(), client=err_client).embed(
+            ["a"], model_tag="nomic-embed-text"
+        )
+
+    bad_json_client = httpx.Client(
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200, text="{bad"))
+    )
+    with pytest.raises(RAGError, match="Malformed JSON"):
+        OllamaEmbeddingTransport(settings=LLMSettings(), client=bad_json_client).embed(
+            ["a"], model_tag="nomic-embed-text"
+        )
+
+    owned = OllamaEmbeddingTransport(settings=LLMSettings())
+    assert owned.embed([], model_tag="nomic-embed-text") == []
+    owned.close()
+
+
+def test_runbook_rag_error_paths_and_empty_edges(tmp_path: Path) -> None:
+    class _BadCountTransport:
+        def __init__(self, count: int) -> None:
+            self.count = count
+
+        def embed(self, texts: Sequence[str], *, model_tag: str) -> list[list[float]]:
+            return [[1.0, 0.0] for _ in range(self.count)]
+
+    with pytest.raises(RAGError, match="Expected 3 vectors"):
+        RunbookRAG(
+            entries=_sample_entries(),
+            db_path=tmp_path / "bad_count.db",
+            transport=_BadCountTransport(1),
+        ).ensure_indexed()
+
+    rag_empty = RunbookRAG(
+        entries=[],
+        db_path=tmp_path / "empty.db",
+        transport=FakeEmbeddingTransport(),
+    )
+    assert rag_empty.retrieve("anything") == []
+
+    rag = RunbookRAG(
+        entries=_sample_entries(),
+        db_path=tmp_path / "ok.db",
+        transport=FakeEmbeddingTransport(),
+    )
+    assert rag.retrieve("temp", top_k=0) == []
+
+    class _QueryMismatchTransport:
+        def embed(self, texts: Sequence[str], *, model_tag: str) -> list[list[float]]:
+            if len(texts) > 1:
+                return [[1.0, 0.0] for _ in texts]
+            return []
+
+    rag_bad_query = RunbookRAG(
+        entries=_sample_entries(),
+        db_path=tmp_path / "bad_q.db",
+        transport=_QueryMismatchTransport(),
+    )
+    with pytest.raises(RAGError, match="single query vector"):
+        rag_bad_query.retrieve("temp", top_k=1)

@@ -254,3 +254,107 @@ def test_http_ollama_transport_calls_loopback_and_enforces_size_cap() -> None:
             max_tokens=100,
             keep_alive=0,
         )
+
+
+def test_http_ollama_transport_error_paths_digest_cache_and_close() -> None:
+    show_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal show_calls
+        if request.url.path == "/api/generate":
+            return httpx.Response(200, json={"response": '{"operation":"clear_temp"}'})
+        if request.url.path == "/api/show":
+            show_calls += 1
+            raise httpx.ConnectError("show failed")
+        return httpx.Response(404)
+
+    transport = HttpOllamaTransport(
+        settings=LLMSettings(),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    res1 = transport.generate(
+        prompt="p",
+        json_schema={"type": "object"},
+        model_tag="qwen2.5:7b",
+        max_tokens=100,
+        keep_alive=0,
+    )
+    res2 = transport.generate(
+        prompt="p",
+        json_schema={"type": "object"},
+        model_tag="qwen2.5:7b",
+        max_tokens=100,
+        keep_alive=0,
+    )
+    assert res1.model_digest is None
+    assert res2.model_digest is None
+    assert show_calls == 1
+
+    def raise_gen(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    with pytest.raises(LLMRecorderError, match="request failed"):
+        HttpOllamaTransport(
+            settings=LLMSettings(),
+            client=httpx.Client(transport=httpx.MockTransport(raise_gen)),
+        ).generate(
+            prompt="p",
+            json_schema={"type": "object"},
+            model_tag="qwen2.5:7b",
+            max_tokens=100,
+            keep_alive=0,
+        )
+
+    for resp, match in [
+        (httpx.Response(503, text="err"), "status 503"),
+        (httpx.Response(200, text="{bad"), "Malformed JSON"),
+        (httpx.Response(200, json={"response": "   "}), "empty 'response'"),
+    ]:
+        client = httpx.Client(transport=httpx.MockTransport(lambda _r, r=resp: r))
+        with pytest.raises(LLMRecorderError, match=match):
+            HttpOllamaTransport(settings=LLMSettings(), client=client).generate(
+                prompt="p",
+                json_schema={"type": "object"},
+                model_tag="qwen2.5:7b",
+                max_tokens=100,
+                keep_alive=0,
+            )
+
+    owned = HttpOllamaTransport(settings=LLMSettings())
+    owned.close()
+
+
+def test_validate_untrusted_plan_additional_error_paths() -> None:
+    with pytest.raises(LLMRecorderError, match="must be an object"):
+        validate_untrusted_plan(
+            '["not-object"]', fault_type=FaultType.UNKNOWN, policy=_test_policy()
+        )
+
+    # Policy without CLEAR_TEMP configured
+    empty_policy = Policy(version=1, protected_targets=[], actions={}, thresholds={})
+    with pytest.raises(LLMRecorderError, match="not configured in policy"):
+        validate_untrusted_plan(
+            json.dumps({"operation": "clear_temp", "target": "/sandbox/app/tmp"}),
+            fault_type=FaultType.DISK_TEMP_FILES,
+            policy=empty_policy,
+        )
+
+    with pytest.raises(LLMRecorderError, match="outside scope_roots"):
+        validate_untrusted_plan(
+            json.dumps({"operation": "clear_temp", "target": ""}),
+            fault_type=FaultType.DISK_TEMP_FILES,
+            policy=_test_policy(),
+        )
+
+    with pytest.raises(LLMRecorderError, match="FixPlan validation failed"):
+        validate_untrusted_plan(
+            json.dumps(
+                {
+                    "operation": "clear_temp",
+                    "target": "/sandbox/app/tmp",
+                    "parameters": {"bad": 123},
+                }
+            ),
+            fault_type=FaultType.DISK_TEMP_FILES,
+            policy=_test_policy(),
+        )
