@@ -13,7 +13,7 @@ Commit as `docs/OBJECTIVE3_DESIGN.md`. It covers Objective 3 (`T5`, `T6`, `T7`, 
 | `T3` Matcher & Rule Table | Done and tagged (`T3-done`, `2026-12-15`). |
 | `T4` LLM Recorder | Done and tagged (`T4-done`, `2026-12-15`); live Mac smoke recorded `6` seed plans to `evaluation/recorded_plans/mac_smoke.jsonl`. |
 | Objective 3 (`T5`, `T6`, `T7`, `V4`) | **Starting now** (this file). `V3` (Objective 2 VM validation) runs between `T7` and `V4` per Decision `0020`. |
-| Objective 3 start deadline | **started 2026-12-15; the real gate is T5 mutation list approved before 1 January 2027**. |
+| Objective 3 start & gate | **"Objective 3 started"** means the first `T5` plan commit in `PROGRESS.md` plus the `docs/mutations.md` draft (per Decision `0020`); **`T5` mutation list approved** (before `2027-01-01`) is the stricter internal gate before any verifier code. |
 
 ---
 
@@ -34,31 +34,23 @@ Out of scope for Objective 3: executor actions and rollback (`V5`), notification
 |---|---|---|
 | `T5` | `docs/T5_MUTATION_LIST_DESIGN.md` | Before `T5` coding (`T5` plan gate, before `docs/mutations.md` approval). |
 | `T6` | `docs/T6_VERIFIER_DESIGN.md` | After `T5` is signed off, before `T6` coding (`T6` plan gate). |
-| `T7` | `docs/T7_BASELINES_EVAL_DESIGN.md` | After `T6` is signed off, before `T7` coding (with `docs/decisions/success-criteria.md`). |
+| `T7` | `docs/T7_BASELINES_DESIGN.md` | After `T6` is signed off, before `T7` coding (with `docs/decisions/success-criteria.md`). |
 | `V4` | `docs/V4_REAL_EVIDENCE_DESIGN.md` | After `V3` closes Objective 2, before `V4` VM work begins. |
 
 ---
 
-## 2. Schedule (from `2026-12-15`)
+## 2. Schedule
 
-- Today is **2026-12-15**: **17 days** left to **1 January 2027** (with Christmas week `2026-12-21` to `2026-12-27` inside).
-- Real durations of completed phases from git tags (`git for-each-ref refs/tags/`):
-  - `T0-done`: `2026-11-13` (start tag missing)
-  - `frontend-v1` (Track F): `2026-11-17` (`4` days after `T0-done`)
-  - `T1-done`: `2026-11-20` (`3` days after `frontend-v1`)
-  - `T2-done`: `2026-11-23` (`3` days after `T1-done`)
-  - `V1-done`: `2026-12-01` (`8` days after `T2-done`)
-  - `V2-run-complete`: `2026-12-14` (`13` days after `V1-done`; `V2-done` tag does not exist)
-  - `T3-done`: `2026-12-15` (`1` day after `V2-run-complete`)
-  - `T4-done`: `2026-12-15` (same day as `T3-done`)
-
-| Phase | Scope | Estimated Duration | Basis (Real Tag Durations) |
-|---|---|---|---|
-| `T5` | Mutation list & loader test (Mac) | `1–3` days *(estimate)* | Docs/test gate, `<= T1`/`T2` (`3` d) |
-| `T6` | Verifier & approval guard (Mac) | `3` days *(estimate)* | `T1` (`3` d), `T2` (`3` d) |
-| `T7` | Baselines & static evaluation (Mac) | `3` days *(estimate)* | `T1` (`3` d), `T2` (`3` d) |
-| `V3` | Live planning (VM, between `T7` and `V4`) | `8–13` days *(estimate)* | `V1` (`8` d), `V2-run-complete` (`13` d) |
-| `V4` | Verifier on real evidence (VM) | `8–13` days *(estimate)* | `V1` (`8` d), `V2-run-complete` (`13` d) |
+- Completed phase tag history (`git for-each-ref refs/tags/`):
+  - `T0-done`: `2026-11-13`
+  - `frontend-v1` (Track F): `2026-11-17`
+  - `T1-done`: `2026-11-20`
+  - `T2-done`: `2026-11-23`
+  - `V1-done`: `2026-12-01`
+  - `V2-run-complete`: `2026-12-14`
+  - `T3-done`: `2026-12-15`
+  - `T4-done`: `2026-12-15`
+- Guard: T5 mutation list approved before 1 January 2027. Quality and gates set the pace; never weaken a test or skip a gate for a date. If scope must be cut, follow the cut order.
 
 ---
 
