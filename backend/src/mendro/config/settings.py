@@ -72,6 +72,7 @@ class Settings:
         self.sandbox_root: str | None = os.getenv("MENDRO_SANDBOX_ROOT", None)
         self.collector: CollectorSettings = CollectorSettings()
         self.detector: DetectorSettings = DetectorSettings()
+        self.matcher: MatcherSettings = MatcherSettings()
 
     def is_sandbox_configured(self) -> bool:
         return bool(self.sandbox_root and self.sandbox_root.strip())
@@ -164,6 +165,38 @@ class DetectorSettings(BaseModel):
                 f"{sample_interval_s}s ({needed_window}s needed)"
             )
         return warnings
+
+
+class MatcherSettings(BaseModel):
+    """Configuration settings for the deterministic fault matcher (Decisions 0023, 0024).
+
+    Defaults are taken from the V1 testbed minimum fault signatures, not from
+    policy.yaml's 2 pct/min fixed safety limit.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    # Minimum filesystem disk growth (pct/min) to match disk_temp_files (V1 min signature).
+    disk_temp_growth_pct_per_min: float = Field(default=0.5)
+    # Minimum filesystem disk growth (pct/min) to match disk_logs (V1 min signature).
+    disk_logs_growth_pct_per_min: float = Field(default=0.2)
+    # Minimum RAM rise (percentage points) to match memory_leak (V1-7 / Decision 0024).
+    memory_leak_ram_rise_pct: float = Field(default=10.0)
+    # Minimum per-folder growth (bytes/min) when FolderGrowthTracker has history.
+    folder_growth_min_bytes_per_min: float = Field(default=1.0)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "MatcherSettings":
+        """Validate that all matcher thresholds are strictly positive."""
+        if self.disk_temp_growth_pct_per_min <= 0:
+            raise ValueError("disk_temp_growth_pct_per_min must be greater than 0")
+        if self.disk_logs_growth_pct_per_min <= 0:
+            raise ValueError("disk_logs_growth_pct_per_min must be greater than 0")
+        if self.memory_leak_ram_rise_pct <= 0:
+            raise ValueError("memory_leak_ram_rise_pct must be greater than 0")
+        if self.folder_growth_min_bytes_per_min <= 0:
+            raise ValueError("folder_growth_min_bytes_per_min must be greater than 0")
+        return self
 
 
 settings = Settings()
