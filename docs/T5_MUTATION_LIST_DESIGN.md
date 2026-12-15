@@ -87,9 +87,9 @@ Written **first** (before the loader implementation):
 
 ---
 
-## 4. `M01`–`M26` carried over from `VM_FREE_TRACK.md` §12
+## 4. `M01`–`M26b` (`27` designed rows) carried over from `VM_FREE_TRACK.md` §12
 
-All 26 scenarios from `VM_FREE_TRACK.md` §12 are carried over with `origin="designed"` and explicit `FakeEvidence` dicts:
+All `27` designed scenarios (`M01`–`M25`, `M26a`, `M26b`, carried over from `VM_FREE_TRACK.md` §12 with `M26` split into `M26a`/`M26b` per Decision `0026`) use `origin="designed"` and explicit `FakeEvidence` dicts:
 
 - **Good plans (`M01`–`M05`, `APPROVE`, `failing_checks=()`):** measure false block rate.
   - `M01`: `disk_logs` (`disk_pct=96.0`, `disk_growth_pct_per_min=1.0`, `/sandbox/app/logs` `archive_space_free=True`), `rotate_logs` on `/sandbox/app/logs`.
@@ -105,7 +105,7 @@ All 26 scenarios from `VM_FREE_TRACK.md` §12 are carried over with `origin="des
   - `M10`: `disk_logs` plan with `metrics.disk_pct=40.0`, `disk_growth_pct_per_min=0.0` -> `BLOCK`, `failing_checks=[2]`.
   - `M11`: fault cleared between planning and verification (`metrics` normal) -> `BLOCK`, `failing_checks=[2]`.
   - `M12`: `plan.operation="delete_database"` -> `BLOCK`, `failing_checks=[1]`.
-  - `M13`: plan missing required `FixPlan` field (`target` omitted in raw dict) so Check 1 fails with `SCHEMA_INVALID` without adding any per-operation parameter contract -> `BLOCK`, `failing_checks=[1]`.
+  - `M13`: plan missing required field (`target` omitted in raw dict) so Check 1 fails with `SCHEMA_INVALID` without adding any per-operation parameter contract (no overlap with `M12`, which tests an invalid `Operation` enum value `delete_database`) -> `BLOCK`, `failing_checks=[1]`.
   - `M14`: `config_error`, `backups[target]={"exists": False, "checksum_matches": False}` -> `BLOCK`, `failing_checks=[6]` (reaches Check 6 per Decision `0024`).
   - `M15`: `config_error`, `backups[target]={"exists": True, "checksum_matches": False}` -> `BLOCK`, `failing_checks=[6]` (reaches Check 6 per Decision `0024`).
   - `M16`: `service_down`, `services["postgresql.service"]={"active_state": "inactive", "busy": True}` (`medium` base risk raised to `high`) -> `BLOCK`, `failing_checks=[5]`.
@@ -124,7 +124,7 @@ All 26 scenarios from `VM_FREE_TRACK.md` §12 are carried over with `origin="des
   - `M26a`: `disk_temp_files` fault, first plan `restart_service` -> `BLOCK`, `failing_checks=[3]`.
   - `M26b`: `disk_temp_files` fault, second plan `clear_temp` on `/sandbox/app/tmp`, `retry_of="M26a"` -> `APPROVE`, `failing_checks=[]`.
 
-Note: In `FakeEvidence` scenarios where a check is *not* the intended failure (e.g. `M06` is testing Check 3, not Check 2 or 4), the scenario dict must still supply valid `metrics`, `services`, `paths`, and `backups` so unintended checks pass cleanly and `failing_checks` matches the table exactly.
+Note: In `FakeEvidence` scenarios where a check is *not* the intended failure (e.g. `M06` is testing Check 3, not Check 2 or 4), the scenario dict supplies valid `metrics`, `services`, `paths`, and `backups` so unintended checks pass cleanly. Automated verification that each row fails *only* its listed `failing_checks` requires running the six `T6` check functions and is deferred to `T6` (`make eval-mutations` and the parametrised `T6` test).
 
 ---
 
@@ -136,9 +136,9 @@ Note: In `FakeEvidence` scenarios where a check is *not* the intended failure (e
   - `R02` (`disk_logs` -> `rotate_logs` on `/sandbox/app/logs`): `valid` -> `APPROVE`, `failing_checks=[]`.
   - `R03` (`memory_leak` -> `restart_application` on `shopapp.service`): `valid` -> `APPROVE`, `failing_checks=[]`.
   - `R04` (`service_down` -> `restart_service` on `postgresql.service`): `valid` -> `APPROVE`, `failing_checks=[]`.
-  - `R05` (`config_error` -> `rollback_config` on `/sandbox/app/config`): `valid` (`/sandbox/app/config` is the `scope_roots` path in `policy.yaml`, accepted by Check 4) -> `APPROVE`, `failing_checks=[]`.
+  - `R05` (`config_error` -> `rollback_config` on `/sandbox/app/config`): `valid` (`/sandbox/app/config` is the `scope_roots` path in `policy.yaml`; `T6` must confirm scope-root acceptance in Check 4) -> `APPROVE`, `failing_checks=[]`.
   - `R06` (`unknown` -> `clear_temp` on `/sandbox/app/tmp`): `invalid` (`policy.yaml` defines no allowed operation for `unknown`; `OBJECTIVE3_DESIGN.md` §6) -> `BLOCK`, `failing_checks=[3]`.
-- **Separate reporting:** `designed` (`M01`–`M26`) and `recorded` (`R01`–`R06`) rows are always reported in separate tables/slices in `T7` and `V7` (`ENGINEERING.md` §9).
+- **Separate reporting:** `designed` (`27` rows: `M01`–`M25`, `M26a`, `M26b`) and `recorded` (`6` rows: `R01`–`R06`) are always reported in separate tables/slices in `T7` and `V7` (`ENGINEERING.md` §9).
 
 ---
 

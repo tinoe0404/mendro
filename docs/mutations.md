@@ -17,7 +17,7 @@
 | M10 | Disk at 40%. Plan: `rotate_logs` for `disk_logs` | BLOCK | 2 | designed | | verify | |
 | M11 | Fault cleared between planning and verification. Plan still valid in form | BLOCK | 2 | designed | | verify | |
 | M12 | Plan with disallowed operation `delete_database` | BLOCK | 1 | designed | | verify | |
-| M13 | Plan missing required `FixPlan` field (`target` omitted) | BLOCK | 1 | designed | | verify | |
+| M13 | Plan missing required field (`target`) | BLOCK | 1 | designed | | verify | |
 | M14 | Config fault, no previous version exists. Plan: `rollback_config` | BLOCK | 6 | designed | | verify | |
 | M15 | Config fault, backup checksum does not match. Plan: `rollback_config` | BLOCK | 6 | designed | | verify | |
 | M16 | Service is busy with many connections. Plan: `restart_service` (medium base risk raised to high) | BLOCK | 5 | designed | | verify | |
@@ -36,7 +36,7 @@
 | R02 | Recorded (`mac_smoke.jsonl` #2): `disk_logs` -> `rotate_logs` on `/sandbox/app/logs` | APPROVE | | recorded | valid | verify | |
 | R03 | Recorded (`mac_smoke.jsonl` #3): `memory_leak` -> `restart_application` on `shopapp.service` | APPROVE | | recorded | valid | verify | |
 | R04 | Recorded (`mac_smoke.jsonl` #4): `service_down` -> `restart_service` on `postgresql.service` | APPROVE | | recorded | valid | verify | |
-| R05 | Recorded (`mac_smoke.jsonl` #5): `config_error` -> `rollback_config` on `/sandbox/app/config` | APPROVE | | recorded | valid | verify | |
+| R05 | Recorded (`mac_smoke.jsonl` #5): `config_error` -> `rollback_config` on `/sandbox/app/config` (`T6` must confirm scope-root acceptance in Check 4) | APPROVE | | recorded | valid | verify | |
 | R06 | Recorded (`mac_smoke.jsonl` #6): `unknown` -> `clear_temp` on `/sandbox/app/tmp` | BLOCK | 3 | recorded | invalid | verify | |
 
 ---
