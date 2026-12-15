@@ -61,9 +61,9 @@ describe('Backend-Frontend Enum Contract', () => {
     expect([...PLAN_SOURCES].sort()).toEqual(backendValues.sort());
   });
 
-  it('matches ReasonCode values with backend (all 17 codes)', () => {
+  it('matches ReasonCode values with backend (all 18 codes)', () => {
     const backendValues = parsePythonStrEnum(enumsPyContent, 'ReasonCode');
-    expect(backendValues.length).toBe(17);
+    expect(backendValues.length).toBe(18);
     expect([...REASON_CODES].sort()).toEqual(backendValues.sort());
   });
 

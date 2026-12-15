@@ -74,6 +74,10 @@ export const REASON_CODE_DESCRIPTIONS: Record<ReasonCode, ReasonCodeDescription>
     owner: 'Mendro stopped this fix because the target files changed since the check.',
     technical: 'Target path modified or deleted between verification and execution.',
   },
+  RESOURCES_INSUFFICIENT: {
+    owner: 'Mendro skipped the local helper because the computer does not have enough free memory or disk space right now.',
+    technical: 'Available RAM or free disk space is below the minimum threshold required to load the local LLM.',
+  },
 };
 
 export function getReasonCodeDescription(code: ReasonCode): ReasonCodeDescription {
