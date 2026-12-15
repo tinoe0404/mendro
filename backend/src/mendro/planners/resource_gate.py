@@ -55,12 +55,7 @@ class ResourceGate:
                 detail=f"Resource probe failed: {exc}",
             )
 
-        if (
-            not math.isfinite(ram_mb)
-            or not math.isfinite(disk_mb)
-            or ram_mb < 0.0
-            or disk_mb < 0.0
-        ):
+        if not math.isfinite(ram_mb) or not math.isfinite(disk_mb) or ram_mb < 0.0 or disk_mb < 0.0:
             return ResourceCheckResult(
                 allowed=False,
                 reason_code=ReasonCode.RESOURCES_INSUFFICIENT,
@@ -69,10 +64,7 @@ class ResourceGate:
                 detail="Resource probe returned non-finite or negative reading",
             )
 
-        if (
-            ram_mb < self._settings.min_free_ram_mb
-            or disk_mb < self._settings.min_free_disk_mb
-        ):
+        if ram_mb < self._settings.min_free_ram_mb or disk_mb < self._settings.min_free_disk_mb:
             return ResourceCheckResult(
                 allowed=False,
                 reason_code=ReasonCode.RESOURCES_INSUFFICIENT,
