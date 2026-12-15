@@ -8,9 +8,10 @@
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
 - **Objective 1**: **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** ([0019-v2-results-and-objective1-status.md](docs/decisions/0019-v2-results-and-objective1-status.md)).
 - **T3 Matcher & Rule Table**: **DONE** — signed off at `"review the rules"` gate, merged to `main`, tagged `T3-done`.
-- **Objective 2**: **in progress** (`T3` DONE; next `T4` -> `T5` -> `T6` -> `T7` -> `V3` -> `V4` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md)).
+- **T4 LLM Recorder**: **DONE** — signed off at `"review a sample"` gate, merged to `main` (`--no-ff`), `make check` passed (`918 passed, 8 deselected`, `97%` coverage), tagged `T4-done`.
+- **Objective 2**: **in progress (Mac phases DONE)** (`T3` DONE `T3-done`, `T4` DONE `T4-done`; `V3` moves after `T7` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md): next `T5` -> `T6` -> `T7` -> `V3` -> `V4`).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
-- **Next Step**: Await developer approval of Decision `0025`, the revised `T4` task list below, and the minimal frontend mirror update (`frontend/src/lib/types.ts`, `reasonCodes.ts`, `contract.test.ts`).
+- **Next Step**: Author [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md) on branch `phase-O3-design` before starting `T5` (Mutation list).
 
 ## Build Order (Objectives)
 
@@ -19,7 +20,7 @@
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
 | 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** |
-| 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **In progress** (`T3` DONE `T3-done`; `V3` moves after `T7` per Decision `0020`) |
+| 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **In progress (Mac phases DONE)** (`T3` DONE `T3-done`, `T4` DONE `T4-done`; `V3` moves after `T7` per Decision `0020`) |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
@@ -30,7 +31,7 @@
 
 ## Phase T4: LLM Recorder
 - **Design**: [docs/T4_LLM_RECORDER_DESIGN.md](docs/T4_LLM_RECORDER_DESIGN.md) and [docs/decisions/0025-t4-llm-recorder-contracts-and-rules.md](docs/decisions/0025-t4-llm-recorder-contracts-and-rules.md) (sequencing in [docs/OBJECTIVE2_DESIGN.md](docs/OBJECTIVE2_DESIGN.md)).
-- **Status**: **READY FOR REVIEW** — all tasks `A`–`F` complete on `phase-T4-llm-recorder`; awaiting developer `"review a sample"` sign-off.
+- **Status**: **DONE** — signed off at `"review a sample"` gate, merged to `main` (`--no-ff`), `make check` passed on `main` (`918 passed, 8 deselected`, `97%` coverage, `13` arch contracts kept), tagged `T4-done`.
 - **T4 Task List** (tests first, one concern per commit):
   - [x] **Task A (Contracts, Settings & Frontend Mirror)**: Add `ReasonCode.RESOURCES_INSUFFICIENT` (`models/enums.py`), `LLMSettings` (`config/settings.py` with loopback Ollama URL validation, timeouts, response size cap, pinned model tags, and named Mac-placeholder resource-gate thresholds until `V3`), `LLMFlagProvider` (`planners/llm_flags.py`, `threading.Event`), `CompositeFlagProvider` (wired in `main.py` only; `planners` never import `collector` or `detector`), and the approved minimal frontend mirror update (`types.ts`, `reasonCodes.ts`, `contract.test.ts`). Tests first for enum, settings validation, flag composition, and frontend contract. (`de8d5e5`, `659b1ff`, `9af1d7b`, `2c120da`, `40cfab8`).
     - **DONE WHEN**: Backend unit tests, `mypy --strict`, `make arch`, and `npm --prefix frontend test -- tests/contract.test.ts` all pass.
