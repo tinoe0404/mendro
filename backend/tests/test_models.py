@@ -46,7 +46,7 @@ def test_enums_values() -> None:
     assert PlanSource.REPLAY.value == "replay"
     assert PlanSource.MUTATION.value == "mutation"
 
-    assert len(ReasonCode) == 17
+    assert len(ReasonCode) == 18
     assert ReasonCode.OK.value == "OK"
     assert ReasonCode.SCHEMA_INVALID.value == "SCHEMA_INVALID"
     assert ReasonCode.PROBLEM_NOT_PRESENT.value == "PROBLEM_NOT_PRESENT"
@@ -64,6 +64,7 @@ def test_enums_values() -> None:
     assert ReasonCode.APPROVAL_EXPIRED.value == "APPROVAL_EXPIRED"
     assert ReasonCode.APPROVAL_TAMPERED.value == "APPROVAL_TAMPERED"
     assert ReasonCode.TARGET_CHANGED.value == "TARGET_CHANGED"
+    assert ReasonCode.RESOURCES_INSUFFICIENT.value == "RESOURCES_INSUFFICIENT"
 
 
 def test_sample_model_frozen() -> None:

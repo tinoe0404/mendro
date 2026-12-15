@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -73,6 +74,7 @@ class Settings:
         self.collector: CollectorSettings = CollectorSettings()
         self.detector: DetectorSettings = DetectorSettings()
         self.matcher: MatcherSettings = MatcherSettings()
+        self.llm: LLMSettings = LLMSettings()
 
     def is_sandbox_configured(self) -> bool:
         return bool(self.sandbox_root and self.sandbox_root.strip())
@@ -196,6 +198,62 @@ class MatcherSettings(BaseModel):
             raise ValueError("memory_leak_ram_rise_pct must be greater than 0")
         if self.folder_growth_min_bytes_per_min <= 0:
             raise ValueError("folder_growth_min_bytes_per_min must be greater than 0")
+        return self
+
+
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+class LLMSettings(BaseModel):
+    """Configuration settings for the T4 LLM recorder and resource gate.
+
+    Resource-gate thresholds (min_free_ram_mb, min_free_disk_mb) are Mac
+    placeholders until V3 measures VM sizing.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    ollama_base_url: str = Field(default="http://127.0.0.1:11434")
+    model_tag: str = Field(default="qwen2.5:7b")
+    embed_model_tag: str = Field(default="nomic-embed-text")
+    connect_timeout_s: float = Field(default=5.0)
+    read_timeout_s: float = Field(default=30.0)
+    max_response_bytes: int = Field(default=65_536)
+    max_tokens: int = Field(default=100)
+    # Mac placeholder until V3: headroom for 7B Q4 weights + KV cache without swapping.
+    min_free_ram_mb: int = Field(default=6144)
+    # Mac placeholder until V3: headroom for Ollama model blobs + OS/log space.
+    min_free_disk_mb: int = Field(default=8192)
+    rag_top_k: int = Field(default=3)
+    cloud_enabled: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "LLMSettings":
+        """Validate loopback Ollama URL, pinned tags, timeouts, and thresholds."""
+        parsed = urlparse(self.ollama_base_url)
+        if parsed.scheme not in {"http", "https"} or parsed.hostname not in _LOOPBACK_HOSTS:
+            raise ValueError(
+                "ollama_base_url must use http(s) and a loopback host "
+                "(127.0.0.1, localhost, or ::1)"
+            )
+        if not self.model_tag.strip():
+            raise ValueError("model_tag must be non-empty")
+        if not self.embed_model_tag.strip():
+            raise ValueError("embed_model_tag must be non-empty")
+        if self.connect_timeout_s <= 0:
+            raise ValueError("connect_timeout_s must be greater than 0")
+        if self.read_timeout_s <= 0:
+            raise ValueError("read_timeout_s must be greater than 0")
+        if self.max_response_bytes <= 0:
+            raise ValueError("max_response_bytes must be greater than 0")
+        if self.max_tokens <= 0:
+            raise ValueError("max_tokens must be greater than 0")
+        if self.min_free_ram_mb < 0:
+            raise ValueError("min_free_ram_mb must be non-negative")
+        if self.min_free_disk_mb < 0:
+            raise ValueError("min_free_disk_mb must be non-negative")
+        if self.rag_top_k < 1:
+            raise ValueError("rag_top_k must be at least 1")
         return self
 
 

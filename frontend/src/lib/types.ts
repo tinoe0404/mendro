@@ -53,6 +53,7 @@ export const REASON_CODES = [
   'APPROVAL_EXPIRED',
   'APPROVAL_TAMPERED',
   'TARGET_CHANGED',
+  'RESOURCES_INSUFFICIENT',
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];
 

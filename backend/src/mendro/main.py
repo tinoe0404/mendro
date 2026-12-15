@@ -31,6 +31,7 @@ from mendro.models.core import Policy
 from mendro.storage.sample_repository import SqliteSampleRepository
 
 __all__ = [
+    "CompositeFlagProvider",
     "Pipeline",
     "build_collector_service",
     "build_pipeline",
@@ -43,6 +44,22 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Data Models
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CompositeFlagProvider:
+    """Combines an incident FlagProvider and an LLM FlagProvider."""
+
+    incident_flags: FlagProvider
+    llm_flags: FlagProvider
+
+    def during_incident(self) -> bool:
+        """Return True if an incident is currently confirmed."""
+        return self.incident_flags.during_incident()
+
+    def llm_running(self) -> bool:
+        """Return True if local LLM inference is currently active."""
+        return self.llm_flags.llm_running()
 
 
 @dataclass(frozen=True)

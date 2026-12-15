@@ -3,8 +3,8 @@ import { REASON_CODES, type ReasonCode } from '@/lib/types';
 import { REASON_CODE_DESCRIPTIONS, getReasonCodeDescription } from '@/lib/reasonCodes';
 
 describe('reasonCodes library', () => {
-  it('covers all 17 reason codes', () => {
-    expect(REASON_CODES.length).toBe(17);
+  it('covers all 18 reason codes', () => {
+    expect(REASON_CODES.length).toBe(18);
     for (const code of REASON_CODES) {
       expect(REASON_CODE_DESCRIPTIONS[code]).toBeDefined();
     }

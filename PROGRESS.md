@@ -10,7 +10,7 @@
 - **T3 Matcher & Rule Table**: **DONE** — signed off at `"review the rules"` gate, merged to `main`, tagged `T3-done`.
 - **Objective 2**: **in progress** (`T3` DONE; next `T4` -> `T5` -> `T6` -> `T7` -> `V3` -> `V4` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md)).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
-- **Next Step**: Review [docs/T4_LLM_RECORDER_DESIGN.md](docs/T4_LLM_RECORDER_DESIGN.md), approve Ollama install and `ReasonCode.RESOURCES_INSUFFICIENT`, then write the `T4` plan in `PROGRESS.md`.
+- **Next Step**: Await developer approval of Decision `0025`, the revised `T4` task list below, and the minimal frontend mirror update (`frontend/src/lib/types.ts`, `reasonCodes.ts`, `contract.test.ts`).
 
 ## Build Order (Objectives)
 
@@ -25,6 +25,31 @@
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** Objective 3 must start by 1 January 2027.
+
+---
+
+## Phase T4: LLM Recorder
+- **Design**: [docs/T4_LLM_RECORDER_DESIGN.md](docs/T4_LLM_RECORDER_DESIGN.md) and [docs/decisions/0025-t4-llm-recorder-contracts-and-rules.md](docs/decisions/0025-t4-llm-recorder-contracts-and-rules.md) (sequencing in [docs/OBJECTIVE2_DESIGN.md](docs/OBJECTIVE2_DESIGN.md)).
+- **Status**: **READY FOR REVIEW** — all tasks `A`–`F` complete on `phase-T4-llm-recorder`; awaiting developer `"review a sample"` sign-off.
+- **T4 Task List** (tests first, one concern per commit):
+  - [x] **Task A (Contracts, Settings & Frontend Mirror)**: Add `ReasonCode.RESOURCES_INSUFFICIENT` (`models/enums.py`), `LLMSettings` (`config/settings.py` with loopback Ollama URL validation, timeouts, response size cap, pinned model tags, and named Mac-placeholder resource-gate thresholds until `V3`), `LLMFlagProvider` (`planners/llm_flags.py`, `threading.Event`), `CompositeFlagProvider` (wired in `main.py` only; `planners` never import `collector` or `detector`), and the approved minimal frontend mirror update (`types.ts`, `reasonCodes.ts`, `contract.test.ts`). Tests first for enum, settings validation, flag composition, and frontend contract. (`de8d5e5`, `659b1ff`, `9af1d7b`, `2c120da`, `40cfab8`).
+    - **DONE WHEN**: Backend unit tests, `mypy --strict`, `make arch`, and `npm --prefix frontend test -- tests/contract.test.ts` all pass.
+  - [x] **Task B (Resource Gate)**: Implement `ResourceGate` (`planners/resource_gate.py`) with injectable RAM/disk probe protocol checking free RAM and disk against `LLMSettings` Mac-placeholder thresholds and returning `ReasonCode.RESOURCES_INSUFFICIENT` when insufficient or unreadable. Tests first with fake probes (pass, low RAM, low disk, probe error). (`d09e02d`).
+    - **DONE WHEN**: `ResourceGate` unit tests pass and local model is skipped on insufficient resources.
+  - [x] **Task C1 (Runbook Authoring — Review Gate)**: Author `20`–`30` structured runbook entries covering the five faults and safe recovery boundaries. **Rule:** no entry may recommend an action outside the five `Operation` enum values. Add a schema/allowlist validation test first asserting count (`20`–`30`) and operation-only recommendations. (`47031a6`, approved).
+    - **DONE WHEN**: Runbook validation test passes and developer reviews/approves the runbook entries.
+  - [x] **Task C2 (Runbook RAG Code)**: Implement `RunbookRAG` (`planners/rag.py`) using pinned `nomic-embed-text` behind an embedding transport protocol (loopback-validated, timeouts, response cap), SQLite vector storage, and `numpy` cosine similarity top-$k$ retrieval. Tests first with fake transport and `tmp_path` SQLite (zero real network calls). (`f9323a3`).
+    - **DONE WHEN**: RAG unit tests and `make check` pass.
+  - [x] **Task D1 (Ollama Client, Structured Prompt & Untrusted Output Validation)**: Implement Ollama `localhost` client (`planners/llm_recorder.py`) with loopback URL check, timeouts, response size cap, `format` JSON schema (~`100` tokens), structured-only prompt builder (`fault_type`, numeric metrics, `scope_roots` names; no raw logs/file contents), and untrusted-output validator (stamps `source=PlanSource.LLM` and `fault_type`, rejects operations outside `Operation`, checks target against `scope_roots`). Include **direct recorder mode** (`fault_type` + `evidence` in -> `FixPlan` out, bypassing `PlannerChain`). Tests first with fake HTTP transport (zero real network calls). (`ebe635c`).
+    - **DONE WHEN**: Client, prompt-allowlist, untrusted-output, and direct-mode unit tests pass.
+  - [x] **Task D2 (`llm_running` Guard & On-Demand Load/Unload)**: Wrap inference in `LLMFlagProvider` (`threading.Event`) `try...finally` guard with `keep_alive=0` unload and wire `PlannerChain` order (`RuleTablePlanner` -> `ResourceGate` -> `LocalLLMRecorder` -> `None`). Tests first proving `llm_running` is `True` during inference and always `False` after return or exception. (`3302c09`).
+    - **DONE WHEN**: Flag-guard and chain-order unit tests pass, and `make check` passes.
+  - [x] **Task D3 (JSONL Recording & Replay Compatibility)**: Implement JSONL recorder writing to `evaluation/recorded_plans/*.jsonl` with `plan`, `origin="recorded"`, pinned `model_name`, `model_digest`, `backend`, `prompt` (or `prompt_ref` sidecar if serialized line would exceed `MAX_REPLAY_LINE_BYTES = 16_384`), `evidence`, `timestamp`, and `platform="macos"`. Tests first with `FakeClock`, `tmp_path`, `ReplayEntry` extra-field ignore test in `test_replay_planner.py`, and `ReplayPlanner.from_jsonl` round-trip. (`cbb733f`).
+    - **DONE WHEN**: JSONL recording and `ReplayPlanner.from_jsonl` round-trip tests pass under `MAX_REPLAY_LINE_BYTES`.
+  - [x] **Task E (Optional Cloud Adapter — Deferred Last)**: Implement `CloudLLMRecorder` (`planners/cloud_adapter.py`, `cloud_enabled=False` by default, online-only, sending only the structured allowlist of `fault_type`, numeric metrics, and `scope_roots` names — never pattern-redacted free text) and wire as final fallback in `PlannerChain`. Tests first for default-off no-op, allowlist-only payload, and fallback-only order. (`1bb6697`).
+    - **DONE WHEN**: Cloud adapter unit tests and `make check` pass.
+  - [x] **Task F (Live Mac Smoke Recording & Review Gate)**: After developer installs Ollama (`brew install ollama`, `ollama pull qwen2.5:7b`, `ollama pull nomic-embed-text`), run live Mac direct-mode smoke recording across all five faults + `unknown` to `evaluation/recorded_plans/`, verify sample JSONL entries, update `PROGRESS.md`, and stop at `"review a sample"` gate. (`evaluation/recorded_plans/mac_smoke.jsonl`, `6` plans recorded, awaiting `"review a sample"` sign-off).
+    - **DONE WHEN**: `make check` passes, sample `evaluation/recorded_plans/*.jsonl` entries are saved with `model_digest`, prompt, evidence, and timestamp, and developer reviews the sample.
 
 ---
 
