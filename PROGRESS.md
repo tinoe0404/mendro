@@ -11,8 +11,8 @@
 - **T4 LLM Recorder**: **DONE** — signed off at `"review a sample"` gate, merged to `main` (`--no-ff`), `make check` passed (`918 passed, 8 deselected`, `97%` coverage), tagged `T4-done`.
 - **Objective 2**: **in progress (Mac phases DONE)** (`T3` DONE `T3-done`, `T4` DONE `T4-done`; `V3` moves after `T7` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md): next `T5` -> `T6` -> `T7` -> `V3` -> `V4`).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
-- **Objective 3 (Verify)**: `docs/OBJECTIVE3_DESIGN.md` approved and merged to `main`; `T5` plan drafted on branch `phase-T5-mutation-list` (awaiting plan & ambiguity approval before `docs/mutations.md` / code).
-- **Next Step**: Review `docs/T5_MUTATION_LIST_DESIGN.md`, `PROGRESS.md` `T5` task list, and `M01`–`M26` ambiguities (`T5` plan gate) before starting `T5` Task A.
+- **Objective 3 (Verify)**: `docs/OBJECTIVE3_DESIGN.md` approved and merged to `main`; `T5` design approved with Decision `0026` on branch `phase-T5-mutation-list`.
+- **Next Step**: Complete `T5` Tasks A–C and stop at Task D (`docs/mutations.md` approval gate) before `T6`.
 
 ## Build Order (Objectives)
 
@@ -31,16 +31,16 @@
 ---
 
 ## Phase T5: Mutation List
-- **Design**: [docs/T5_MUTATION_LIST_DESIGN.md](docs/T5_MUTATION_LIST_DESIGN.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md)).
-- **Status**: **PLAN GATE** — awaiting developer approval of `T5` design, task list, and `M01`–`M26` ambiguity resolutions before writing tests or code.
+- **Design**: [docs/T5_MUTATION_LIST_DESIGN.md](docs/T5_MUTATION_LIST_DESIGN.md) and [docs/decisions/0026-t5-mutation-row-extensions.md](docs/decisions/0026-t5-mutation-row-extensions.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md)).
+- **Status**: **IN PROGRESS** — design approved with Decision `0026`; executing Tasks A–C, stopping at Task D (`docs/mutations.md` approval gate).
 - **T5 Task List** (tests first, one concern per commit):
-  - [ ] **Task A (Failing Loader Tests First)**: Write `backend/tests/verifier/test_mutations_loader.py` covering `MutationRow` validation, `docs/mutations.md` table + `### <ID>` JSON block parsing, `M01`–`M26` (`origin="designed"`) + `R01`–`R06` (`origin="recorded"`) completeness, `FakeEvidence(row.scenario)` construction, `validity_label` requirement on `recorded` rows, and rejection of malformed/missing-verdict/duplicate/orphan entries.
+  - [ ] **Task A (Failing Loader Tests First)**: Write `backend/tests/verifier/test_mutations_loader.py` covering `MutationRow` validation (`mode`, `guard`, `after_reverify`, `retry_of`), `docs/mutations.md` table + `### <ID>` JSON block parsing, `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`) + `R01`–`R06` (`origin="recorded"`) completeness, `FakeEvidence(row.scenario)` construction, `validity_label` requirement on `recorded` rows, and rejection of malformed/missing-verdict/`"depends"`/duplicate/orphan entries.
     - **DONE WHEN**: `pytest tests/verifier/test_mutations_loader.py` runs and fails only because `mendro.verifier.mutations` and `docs/mutations.md` do not exist yet.
-  - [ ] **Task B (MutationRow & Markdown Loader)**: Implement `MutationRow`, `MutationLoadError`, `load_mutations`, and `split_by_origin` in `backend/src/mendro/verifier/mutations.py` (`mypy --strict`, importing only `models` and `evidence` so `make arch` holds).
+  - [ ] **Task B (MutationRow & Markdown Loader)**: Implement `GuardExpectation`, `MutationRow`, `MutationLoadError`, `load_mutations`, and `split_by_origin` in `backend/src/mendro/verifier/mutations.py` (`mypy --strict`, importing only `models` and `evidence` so `make arch` holds).
     - **DONE WHEN**: Loader unit tests on synthetic markdown fixtures pass, `mypy --strict` passes on `mendro.verifier.mutations`, and `make arch` passes.
-  - [ ] **Task C (Draft `docs/mutations.md`)**: Draft `docs/mutations.md` with `M01`–`M26` (`origin="designed"`, `FakeEvidence` dicts + raw plan dicts) and `R01`–`R06` from `evaluation/recorded_plans/mac_smoke.jsonl` (`origin="recorded"`, `validity_label` from manual review, `R06` `unknown -> clear_temp` marked `invalid`).
+  - [ ] **Task C (Draft `docs/mutations.md`)**: Draft `docs/mutations.md` with `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`, `FakeEvidence` dicts + raw plan dicts, `M24` targeting `/sandbox/app/tmp`) and `R01`–`R06` from `evaluation/recorded_plans/mac_smoke.jsonl` (`origin="recorded"`, `validity_label` from manual review, `R06` `unknown -> clear_temp` marked `invalid`).
     - **DONE WHEN**: `pytest tests/verifier/test_mutations_loader.py` and `make check` pass on `docs/mutations.md`, with `designed` and `recorded` counts reported separately.
-  - [ ] **Task D (Developer Approval Gate — Stop Before `T6`)**: Present `docs/mutations.md` (and `make check` output) for developer review and written sign-off. **Stop here — do not write any `T6` verifier check until `docs/mutations.md` is approved.**
+  - [ ] **Task D (Developer Approval Gate — Stop Before `T6`)**: Present `docs/mutations.md` (and `make check` output), plus `M13` Check 1 proposal and `R05`/`R06` `policy.yaml` findings for developer review and written sign-off. **Stop here — do not write any `T6` verifier check until `docs/mutations.md` is approved.**
     - **DONE WHEN**: Developer explicitly approves `docs/mutations.md` and signs off `T5`.
 
 ---

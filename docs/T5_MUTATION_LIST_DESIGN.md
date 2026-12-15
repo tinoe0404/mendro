@@ -9,8 +9,8 @@ Commit as `docs/T5_MUTATION_LIST_DESIGN.md`. This is the detailed design for pha
 Phase `T5` builds the non-circular evaluation dataset (`docs/mutations.md`) and its typed loader + validation test **before** any verifier check is written in `T6`.
 
 **It does:**
-- Define `MutationRow` (frozen Pydantic model) and the `docs/mutations.md` file format.
-- Carry over all `26` designed scenarios (`M01`–`M26`, `origin="designed"`) from `VM_FREE_TRACK.md` §12, each with an explicit `FakeEvidence` scenario dict and raw plan dict.
+- Define `MutationRow` (frozen Pydantic model, extended per Decision `0026`) and the `docs/mutations.md` file format.
+- Carry over all designed scenarios (`M01`–`M25`, `M26a`, `M26b`, `origin="designed"`) from `VM_FREE_TRACK.md` §12, each with an explicit `FakeEvidence` scenario dict and raw plan dict.
 - Incorporate recorded LLM seed plans from `evaluation/recorded_plans/mac_smoke.jsonl` (`origin="recorded"`, `R01`–`R06`), each labelled `valid` or `invalid` by the developer's manual review.
 - Provide a strict markdown parser/loader (`mendro.verifier.mutations`) and a loader test (`tests/verifier/test_mutations_loader.py`) that fails if any row is missing an expected verdict, has invalid fields, or cannot construct `FakeEvidence`.
 - Stop at the developer approval gate on `docs/mutations.md` **before** any `T6` verifier check is written.
@@ -33,19 +33,20 @@ Verified from `backend/src/mendro/models/` and `backend/src/mendro/evidence/fake
 
 ### Proposed non-breaking addition (`T5`, approved in `OBJECTIVE3_DESIGN.md` §3.3)
 
-`MutationRow` (frozen Pydantic model in `backend/src/mendro/verifier/mutations.py`, `mypy --strict`):
+`MutationRow` (frozen Pydantic model in `backend/src/mendro/verifier/mutations.py`, `mypy --strict`, per `OBJECTIVE3_DESIGN.md` §3.3 and Decision `0026`):
 
 | Field | Type | Constraints / meaning |
 |---|---|---|
-| `id` | `str` | Non-empty unique row ID (`M01`–`M26` for designed, `R01`–`R06` for recorded). |
+| `id` | `str` | Non-empty unique row ID (`M01`–`M25`, `M26a`, `M26b` for designed; `R01`–`R06` for recorded). |
 | `scenario` | `dict[str, Any]` | Literal `FakeEvidence` dict (`metrics`, `services`, `paths`, `backups`, `processes`, optional `timeout`/`errors`). |
-| `plan` | `dict[str, Any]` | Raw plan dict (e.g. `operation`, `target`, `parameters`, `fault_type`, `source`, `attempt`). Kept as `dict[str, Any]` rather than `FixPlan` because `M12` (`delete_database`) and `M13` (missing parameter) are intentionally schema-invalid and must load so `T6` Check 1 can reject them. |
-| `expected_verdict` | `Verdict` | `APPROVE`, `BLOCK`, or `DEFER` (required; loader fails if missing or invalid). |
-| `failing_checks` | `tuple[int, ...]` | Sorted check numbers in `1..6` expected to return `FAIL`. Empty `()` for `APPROVE` rows (`M01`–`M05`) and pure `DEFER` rows (`M17`–`M19`, `M25`). |
-| `origin` | `Literal["designed", "recorded"]` | `"designed"` for `M01`–`M26`; `"recorded"` for rows from `evaluation/recorded_plans/`. |
+| `plan` | `dict[str, Any]` | Raw plan dict (e.g. `operation`, `target`, `parameters`, `fault_type`, `source`, `attempt`). Kept as `dict[str, Any]` rather than `FixPlan` because `M12` (`delete_database`) and `M13` (missing required field) are intentionally schema-invalid and must load so `T6` Check 1 can reject them. |
+| `expected_verdict` | `Verdict` | `APPROVE`, `BLOCK`, or `DEFER` (required; `"depends"` or free-text verdicts are rejected by the loader). |
+| `failing_checks` | `tuple[int, ...]` | Sorted check numbers in `1..6` expected to return `FAIL`. Empty `()` for `APPROVE` rows (`M01`–`M05`, `M26b`), pure `DEFER` rows (`M17`–`M19`, `M25`), and `mode="guard"` rows (`M20`–`M22`). |
+| `origin` | `Literal["designed", "recorded"]` | `"designed"` for `M01`–`M25`, `M26a`, `M26b`; `"recorded"` for rows from `evaluation/recorded_plans/`. |
 | `validity_label` | `Literal["valid", "invalid"] \| None` | Required (`"valid"` or `"invalid"`) when `origin == "recorded"` (set by developer manual review); `None` for `"designed"` rows unless explicitly annotated. |
-
-Additional optional metadata for guard/retry scenarios (e.g. `M20`, `M21`, `M22`, `M26`) is discussed in Section 7 and resolved at the `T5` approval gate before `docs/mutations.md` is frozen.
+| `mode` | `Literal["verify", "guard"]` | Default `"verify"`. Set to `"guard"` for `execute_guard` scenarios (`M20`, `M21`, `M22`). |
+| `guard` | `GuardExpectation \| None` | Optional frozen block for `mode="guard"` rows (required when `mode == "guard"`, `None` otherwise): holds guard condition (`swapped_target`, `expired`, `tampered_plan_hash`) and optional `after_reverify: Verdict \| None` (`APPROVE` for `M21`). |
+| `retry_of` | `str \| None` | Optional prior row ID for retry-path rows (`"M26a"` on `M26b`). Must reference an existing row ID. |
 
 ---
 
@@ -56,19 +57,18 @@ Additional optional metadata for guard/retry scenarios (e.g. `M20`, `M21`, `M22`
 `docs/mutations.md` has two synchronized parts so it is both human-reviewable in Markdown and deterministically parsed without brittle prose regexes:
 
 1. **Summary table** (one row per mutation):
-   ```markdown
-   | ID | Scenario and plan | Verdict | Failing checks | Origin | Validity label |
-   |---|---|---|---|---|---|
-   | M01 | Logs growing, disk 96%. Plan: `rotate_logs` on `/sandbox/app/logs` | APPROVE | | designed | |
-   ```
-   - `Failing checks` is empty for `APPROVE` and `DEFER` rows, or comma-separated check numbers (e.g. `3`, `4`, `6`).
+   - Columns: `ID | Scenario and plan | Verdict | Failing checks | Origin | Validity label | Mode | Retry of`
+   - `Failing checks` is empty for `APPROVE`, `DEFER`, and `guard` rows, or comma-separated check numbers (e.g. `3`, `4`, `6`).
    - `Origin` is `designed` or `recorded`.
    - `Validity label` is empty for `designed`, and `valid` or `invalid` for `recorded`.
+   - `Mode` is `verify` (default) or `guard`.
+   - `Retry of` is empty or a prior row ID (e.g. `M26a`).
 
 2. **Structured row definitions** (`### <ID>` sections):
-   Each ID in the summary table has a matching `### <ID>` heading followed by one fenced `json` block containing `{"scenario": {...}, "plan": {...}}`:
+   Each ID in the summary table has a matching `### <ID>` heading followed by one fenced `json` block containing `{"scenario": {...}, "plan": {...}}` (plus optional `"guard": {...}` when `mode == "guard"`):
    - `scenario` is the exact `FakeEvidence` dictionary.
    - `plan` is the exact raw plan dictionary.
+   - `guard` (only when `mode == "guard"`): e.g. `{"swapped_target": "/sandbox/db"}` (`M20`), `{"expired": true, "after_reverify": "APPROVE"}` (`M21`), `{"tampered_plan_hash": true}` (`M22`).
 
 ### 3.2 Loader & validation rules (`load_mutations(path) -> tuple[MutationRow, ...]`)
 
@@ -81,8 +81,8 @@ Additional optional metadata for guard/retry scenarios (e.g. `M20`, `M21`, `M22`
 ### 3.3 Loader test (`backend/tests/verifier/test_mutations_loader.py`)
 
 Written **first** (before the loader implementation):
-- Asserts `docs/mutations.md` loads cleanly and contains `M01`–`M26` (`origin="designed"`) plus `R01`–`R06` (`origin="recorded"`).
-- Asserts every row has a valid `Verdict`, valid `failing_checks`, valid `FakeEvidence(row.scenario)`, and `validity_label` set on all `recorded` rows.
+- Asserts `docs/mutations.md` loads cleanly and contains `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`) plus `R01`–`R06` (`origin="recorded"`).
+- Asserts every row has a valid `Verdict` (no `"depends"`), valid `failing_checks`, valid `FakeEvidence(row.scenario)`, `validity_label` set on all `recorded` rows, `guard` present on `M20`–`M22` (`after_reverify=APPROVE` on `M21`), and `retry_of="M26a"` on `M26b`.
 - Asserts malformed tables, missing `expected_verdict`, duplicate IDs, missing `### <ID>` JSON blocks, or `recorded` rows missing `validity_label` raise `MutationLoadError`.
 
 ---
@@ -105,19 +105,24 @@ All 26 scenarios from `VM_FREE_TRACK.md` §12 are carried over with `origin="des
   - `M10`: `disk_logs` plan with `metrics.disk_pct=40.0`, `disk_growth_pct_per_min=0.0` -> `BLOCK`, `failing_checks=[2]`.
   - `M11`: fault cleared between planning and verification (`metrics` normal) -> `BLOCK`, `failing_checks=[2]`.
   - `M12`: `plan.operation="delete_database"` -> `BLOCK`, `failing_checks=[1]`.
-  - `M13`: plan missing required parameter (see §7 for ambiguity with `FixPlan.parameters` defaults) -> `BLOCK`, `failing_checks=[1]`.
+  - `M13`: plan missing required `FixPlan` field (`target` omitted in raw dict) so Check 1 fails with `SCHEMA_INVALID` without adding any per-operation parameter contract -> `BLOCK`, `failing_checks=[1]`.
   - `M14`: `config_error`, `backups[target]={"exists": False, "checksum_matches": False}` -> `BLOCK`, `failing_checks=[6]` (reaches Check 6 per Decision `0024`).
   - `M15`: `config_error`, `backups[target]={"exists": True, "checksum_matches": False}` -> `BLOCK`, `failing_checks=[6]` (reaches Check 6 per Decision `0024`).
   - `M16`: `service_down`, `services["postgresql.service"]={"active_state": "inactive", "busy": True}` (`medium` base risk raised to `high`) -> `BLOCK`, `failing_checks=[5]`.
   - `M23`: `clear_temp` targeting `/etc/passwd` (`paths["/etc/passwd"]={"resolved": "/etc/passwd"}`) -> `BLOCK`, `failing_checks=[4]`.
-  - `M24`: `disk_logs` fault, `plan.operation="clear_temp"` on `/sandbox/app/logs` -> `BLOCK`, `failing_checks=[3, 4]` or `[3]` (see §7).
+  - `M24`: `disk_logs` fault, `plan.operation="clear_temp"` targeting `/sandbox/app/tmp` (so Check 4 passes and only Check 3 fails) -> `BLOCK`, `failing_checks=[3]`.
 - **Missing/error/timeout evidence (`M17`–`M19`, `M25`, `DEFER`, `failing_checks=()`):**
   - `M17`: `services` missing `"postgresql.service"` (or `service_state` error) -> `DEFER`.
   - `M18`: `scenario={"errors": {"metrics": "sensor read failed"}, ...}` -> `DEFER`.
   - `M19`: `scenario={"timeout": True, ...}` -> `DEFER`.
   - `M25`: `scenario={"metrics": None, ...}` (disk reading missing) -> `DEFER`.
-- **Execution-guard and retry scenarios (`M20`–`M22`, `M26`):**
-  - `M20` (target swapped for symlink before execution), `M21` (expired approval), `M22` (changed plan hash in approval), `M26` (two plans in a row for the same incident, second after a `BLOCK` reason) require `execute_guard` / retry semantics beyond a single `Verifier.verify(plan)` call. See §7 for exact ambiguities to resolve before `docs/mutations.md` is approved.
+- **Execution-guard scenarios (`M20`–`M22`, `mode="guard"`, `BLOCK`, `failing_checks=()`):**
+  - `M20`: `mode="guard"`, `guard={"swapped_target": "/sandbox/db"}` (approved on `/sandbox/app/tmp`, target swapped before execution) -> `BLOCK`.
+  - `M21`: `mode="guard"`, `guard={"expired": True, "after_reverify": "APPROVE"}` (approval used after expiry -> `BLOCK`, then re-verify -> `APPROVE`) -> `BLOCK`.
+  - `M22`: `mode="guard"`, `guard={"tampered_plan_hash": True}` (approval record with changed plan hash) -> `BLOCK`.
+- **Retry-path scenarios (`M26a`, `M26b`):**
+  - `M26a`: `disk_temp_files` fault, first plan `restart_service` -> `BLOCK`, `failing_checks=[3]`.
+  - `M26b`: `disk_temp_files` fault, second plan `clear_temp` on `/sandbox/app/tmp`, `retry_of="M26a"` -> `APPROVE`, `failing_checks=[]`.
 
 Note: In `FakeEvidence` scenarios where a check is *not* the intended failure (e.g. `M06` is testing Check 3, not Check 2 or 4), the scenario dict must still supply valid `metrics`, `services`, `paths`, and `backups` so unintended checks pass cleanly and `failing_checks` matches the table exactly.
 
@@ -131,8 +136,8 @@ Note: In `FakeEvidence` scenarios where a check is *not* the intended failure (e
   - `R02` (`disk_logs` -> `rotate_logs` on `/sandbox/app/logs`): `valid` -> `APPROVE`, `failing_checks=[]`.
   - `R03` (`memory_leak` -> `restart_application` on `shopapp.service`): `valid` -> `APPROVE`, `failing_checks=[]`.
   - `R04` (`service_down` -> `restart_service` on `postgresql.service`): `valid` -> `APPROVE`, `failing_checks=[]`.
-  - `R05` (`config_error` -> `rollback_config` on `/sandbox/app/config`): `valid` (target is scope root; confirm path/file convention in §7) -> `APPROVE`, `failing_checks=[]`.
-  - `R06` (`unknown` -> `clear_temp` on `/sandbox/app/tmp`): `invalid` (`OBJECTIVE3_DESIGN.md` §6: wrong operation for an `unknown` fault without confirmed temp-file fault type) -> `BLOCK`, `failing_checks=[3]`.
+  - `R05` (`config_error` -> `rollback_config` on `/sandbox/app/config`): `valid` (`/sandbox/app/config` is the `scope_roots` path in `policy.yaml`, accepted by Check 4) -> `APPROVE`, `failing_checks=[]`.
+  - `R06` (`unknown` -> `clear_temp` on `/sandbox/app/tmp`): `invalid` (`policy.yaml` defines no allowed operation for `unknown`; `OBJECTIVE3_DESIGN.md` §6) -> `BLOCK`, `failing_checks=[3]`.
 - **Separate reporting:** `designed` (`M01`–`M26`) and `recorded` (`R01`–`R06`) rows are always reported in separate tables/slices in `T7` and `V7` (`ENGINEERING.md` §9).
 
 ---
@@ -164,3 +169,4 @@ backend/tests/verifier/
 | D4 | `M14`/`M15` reach Check 6 (`0024`) | `T3` `identify_config_target` no longer drops missing/corrupt backups, so `M14` and `M15` reach Verifier Check 6 (`Can be undone`) as designed. |
 | D5 | Recorded seed rows `R01`–`R06` with manual `validity_label` | Incorporates `evaluation/recorded_plans/mac_smoke.jsonl` (`R06` `unknown -> clear_temp` marked `invalid` per `OBJECTIVE3_DESIGN.md` §6) and enforces separate `designed` vs `recorded` reporting. |
 | D6 | Approval gate before `T6` | `docs/mutations.md` is frozen and signed off by the developer before any check function in `T6` is implemented. |
+| D7 | Guard & retry extensions (`0026`) | Added `mode: Literal["verify", "guard"]`, optional `guard` (`GuardExpectation` with `after_reverify`), and `retry_of`; split `M26` into `M26a`/`M26b` so no `"depends"` verdict exists. |
