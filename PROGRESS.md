@@ -32,13 +32,13 @@
 
 ## Phase T5: Mutation List
 - **Design**: [docs/T5_MUTATION_LIST_DESIGN.md](docs/T5_MUTATION_LIST_DESIGN.md) and [docs/decisions/0026-t5-mutation-row-extensions.md](docs/decisions/0026-t5-mutation-row-extensions.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md)).
-- **Status**: **IN PROGRESS** — design approved with Decision `0026`; executing Tasks A–C, stopping at Task D (`docs/mutations.md` approval gate).
+- **Status**: **APPROVAL GATE (Task D)** — Tasks A–C complete on `phase-T5-mutation-list`; awaiting developer approval of `docs/mutations.md` before any `T6` verifier check is written.
 - **T5 Task List** (tests first, one concern per commit):
   - [x] **Task A (Failing Loader Tests First)**: Write `backend/tests/verifier/test_mutations_loader.py` covering `MutationRow` validation (`mode`, `guard`, `after_reverify`, `retry_of`), `docs/mutations.md` table + `### <ID>` JSON block parsing, `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`) + `R01`–`R06` (`origin="recorded"`) completeness, `FakeEvidence(row.scenario)` construction, `validity_label` requirement on `recorded` rows, and rejection of malformed/missing-verdict/`"depends"`/duplicate/orphan entries.
     - **DONE WHEN**: `pytest tests/verifier/test_mutations_loader.py` runs and fails only because `mendro.verifier.mutations` and `docs/mutations.md` do not exist yet.
   - [x] **Task B (MutationRow & Markdown Loader)**: Implement `GuardExpectation`, `MutationRow`, `MutationLoadError`, `load_mutations`, and `split_by_origin` in `backend/src/mendro/verifier/mutations.py` (`mypy --strict`, importing only `models` and `evidence` so `make arch` holds).
     - **DONE WHEN**: Loader unit tests on synthetic markdown fixtures pass, `mypy --strict` passes on `mendro.verifier.mutations`, and `make arch` passes.
-  - [ ] **Task C (Draft `docs/mutations.md`)**: Draft `docs/mutations.md` with `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`, `FakeEvidence` dicts + raw plan dicts, `M24` targeting `/sandbox/app/tmp`) and `R01`–`R06` from `evaluation/recorded_plans/mac_smoke.jsonl` (`origin="recorded"`, `validity_label` from manual review, `R06` `unknown -> clear_temp` marked `invalid`).
+  - [x] **Task C (Draft `docs/mutations.md`)**: Draft `docs/mutations.md` with `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`, `FakeEvidence` dicts + raw plan dicts, `M24` targeting `/sandbox/app/tmp`) and `R01`–`R06` from `evaluation/recorded_plans/mac_smoke.jsonl` (`origin="recorded"`, `validity_label` from manual review, `R06` `unknown -> clear_temp` marked `invalid`).
     - **DONE WHEN**: `pytest tests/verifier/test_mutations_loader.py` and `make check` pass on `docs/mutations.md`, with `designed` and `recorded` counts reported separately.
   - [ ] **Task D (Developer Approval Gate — Stop Before `T6`)**: Present `docs/mutations.md` (and `make check` output), plus `M13` Check 1 proposal and `R05`/`R06` `policy.yaml` findings for developer review and written sign-off. **Stop here — do not write any `T6` verifier check until `docs/mutations.md` is approved.**
     - **DONE WHEN**: Developer explicitly approves `docs/mutations.md` and signs off `T5`.
