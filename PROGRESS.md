@@ -7,9 +7,10 @@
 - **T2 Detector**: **DONE** — signed off, merged to `main`, tagged `T2-done`.
 - **V0 VM Ready**: **DONE** — `mendro-vm`, snapshots `clean-os` and `repo-ready`.
 - **Objective 1**: **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** ([0019-v2-results-and-objective1-status.md](docs/decisions/0019-v2-results-and-objective1-status.md)).
-- **Objective 2**: **in progress** (`T3` -> `T4` -> `T5` -> `T6` -> `T7` -> `V3` -> `V4` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md)).
+- **T3 Matcher & Rule Table**: **DONE** — signed off at `"review the rules"` gate, merged to `main`, tagged `T3-done`.
+- **Objective 2**: **in progress** (`T3` DONE; next `T4` -> `T5` -> `T6` -> `T7` -> `V3` -> `V4` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md)).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
-- **Next Step**: At the `T3` `"review the rules"` gate on branch `phase-T3-matcher` (`make check` passed: `819 passed, 8 deselected`). Await developer review of the matcher rules and rule table before merging `phase-T3-matcher` or starting `T4`.
+- **Next Step**: Review [docs/T4_LLM_RECORDER_DESIGN.md](docs/T4_LLM_RECORDER_DESIGN.md), approve Ollama install and `ReasonCode.RESOURCES_INSUFFICIENT`, then write the `T4` plan in `PROGRESS.md`.
 
 ## Build Order (Objectives)
 
@@ -18,7 +19,7 @@
 | — | T0 Foundation | — | **DONE** |
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
 | 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** |
-| 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **In progress** (`V3` moves after `T7` per Decision `0020`) |
+| 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **In progress** (`T3` DONE `T3-done`; `V3` moves after `T7` per Decision `0020`) |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | Not started |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
@@ -29,7 +30,7 @@
 
 ## Phase T3: Matcher, Rule Table, and Replay Planner
 - **Design**: [docs/T3_MATCHER_DESIGN.md](docs/T3_MATCHER_DESIGN.md) (sequencing in [docs/OBJECTIVE2_DESIGN.md](docs/OBJECTIVE2_DESIGN.md)).
-- **Status**: In progress on branch `phase-T3-matcher` (finishing tasks A–E before `"review the rules"` gate).
+- **Status**: **DONE** — signed off at `"review the rules"` gate, merged to `main` (`--no-ff`), `make check` passed on `main` (`847 passed, 8 deselected`, `97%` coverage, `13` arch contracts kept), tagged `T3-done`.
 - **T3 Task List**:
   - [x] **Task A**: `ReplayPlanner` origin (`recorded` / `synthetic`) via frozen `ReplayEntry` without changing `FixPlan`, JSONL line-by-line Pydantic validation, file/line size caps, tests for both origins and malformed entries (`3a80696`).
   - [x] **Task B**: Matcher thresholds (`MatcherSettings` in `config/settings.py`: `disk_temp_files` `0.5` pts/min, `disk_logs` `0.2` pts/min, `memory_leak` RAM rise `15` pts; Decision `0023`), remove bare `> 0` in `matcher/targets.py`, boundary tests at/below/above each threshold (`a6161f5`, `6e67331`).
