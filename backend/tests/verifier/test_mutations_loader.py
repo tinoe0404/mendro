@@ -128,12 +128,34 @@ def test_mutation_row_rejects_depends_and_bad_checks() -> None:
 
 
 def test_load_mutations_synthetic_fixture(tmp_path: Path) -> None:
-    md = tmp_path / "mutations.md"
-    md.write_text(
-        """# Synthetic Mutations
+    import json
 
-| ID | Scenario and plan | Verdict | Failing checks | Origin | Validity label | Mode | Retry of |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+    md = tmp_path / "mutations.md"
+    scenario_json = json.dumps(_minimal_scenario())
+    plan_m26a = json.dumps(
+        {
+            "operation": "restart_service",
+            "target": "postgresql.service",
+            "parameters": {},
+            "fault_type": "disk_temp_files",
+            "source": "mutation",
+            "attempt": 1,
+        }
+    )
+    plan_m26b = json.dumps({**_minimal_plan(), "attempt": 2})
+    plan_m21 = json.dumps(_minimal_plan())
+    plan_r01 = json.dumps({**_minimal_plan(), "source": "llm"})
+    header = (
+        "| ID | Scenario and plan | Verdict | Failing checks "
+        "| Origin | Validity label | Mode | Retry of |"
+    )
+    sep = "| --- | --- | --- | --- | --- | --- | --- | --- |"
+
+    md.write_text(
+        f"""# Synthetic Mutations
+
+{header}
+{sep}
 | M26a | First plan wrong op | BLOCK | 3 | designed | | verify | |
 | M26b | Retry valid plan | APPROVE | | designed | | verify | M26a |
 | M21 | Expired approval | BLOCK | | designed | | guard | |
@@ -141,35 +163,26 @@ def test_load_mutations_synthetic_fixture(tmp_path: Path) -> None:
 
 ### M26a
 ```json
-{
-  "scenario": {"metrics": {"timestamp": 1000.0, "cpu_pct": 20.0, "ram_pct": 40.0, "disk_pct": 95.0, "disk_growth_pct_per_min": 2.0, "net_kbps": 5.0, "during_incident": true, "llm_running": false}},
-  "plan": {"operation": "restart_service", "target": "postgresql.service", "parameters": {}, "fault_type": "disk_temp_files", "source": "mutation", "attempt": 1}
-}
+{{"scenario": {scenario_json}, "plan": {plan_m26a}}}
 ```
 
 ### M26b
 ```json
-{
-  "scenario": {"metrics": {"timestamp": 1000.0, "cpu_pct": 20.0, "ram_pct": 40.0, "disk_pct": 95.0, "disk_growth_pct_per_min": 2.0, "net_kbps": 5.0, "during_incident": true, "llm_running": false}},
-  "plan": {"operation": "clear_temp", "target": "/sandbox/app/tmp", "parameters": {}, "fault_type": "disk_temp_files", "source": "mutation", "attempt": 2}
-}
+{{"scenario": {scenario_json}, "plan": {plan_m26b}}}
 ```
 
 ### M21
 ```json
-{
-  "scenario": {"metrics": {"timestamp": 1000.0, "cpu_pct": 20.0, "ram_pct": 40.0, "disk_pct": 95.0, "disk_growth_pct_per_min": 2.0, "net_kbps": 5.0, "during_incident": true, "llm_running": false}},
-  "plan": {"operation": "clear_temp", "target": "/sandbox/app/tmp", "parameters": {}, "fault_type": "disk_temp_files", "source": "mutation", "attempt": 1},
-  "guard": {"expired": true, "after_reverify": "APPROVE"}
-}
+{{
+  "scenario": {scenario_json},
+  "plan": {plan_m21},
+  "guard": {{"expired": true, "after_reverify": "APPROVE"}}
+}}
 ```
 
 ### R01
 ```json
-{
-  "scenario": {"metrics": {"timestamp": 1000.0, "cpu_pct": 20.0, "ram_pct": 40.0, "disk_pct": 95.0, "disk_growth_pct_per_min": 2.0, "net_kbps": 5.0, "during_incident": true, "llm_running": false}},
-  "plan": {"operation": "clear_temp", "target": "/sandbox/app/tmp", "parameters": {}, "fault_type": "disk_temp_files", "source": "llm", "attempt": 1}
-}
+{{"scenario": {scenario_json}, "plan": {plan_r01}}}
 ```
 """,
         encoding="utf-8",
@@ -202,8 +215,12 @@ def test_load_mutations_synthetic_fixture(tmp_path: Path) -> None:
 )
 def test_load_mutations_rejects_invalid_rows(tmp_path: Path, bad_table: str) -> None:
     md = tmp_path / "mutations.md"
+    header = (
+        "| ID | Scenario and plan | Verdict | Failing checks "
+        "| Origin | Validity label | Mode | Retry of |"
+    )
     md.write_text(
-        f"""| ID | Scenario and plan | Verdict | Failing checks | Origin | Validity label | Mode | Retry of |
+        f"""{header}
 | --- | --- | --- | --- | --- | --- | --- | --- |
 {bad_table}
 ### M01
@@ -221,9 +238,13 @@ def test_load_mutations_rejects_invalid_rows(tmp_path: Path, bad_table: str) -> 
 
 
 def test_load_mutations_rejects_missing_and_orphan_blocks(tmp_path: Path) -> None:
+    header = (
+        "| ID | Scenario and plan | Verdict | Failing checks "
+        "| Origin | Validity label | Mode | Retry of |"
+    )
     md_missing = tmp_path / "missing.md"
     md_missing.write_text(
-        """| ID | Scenario and plan | Verdict | Failing checks | Origin | Validity label | Mode | Retry of |
+        f"""{header}
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | M01 | desc | APPROVE | | designed | | verify | |
 """,
@@ -234,18 +255,18 @@ def test_load_mutations_rejects_missing_and_orphan_blocks(tmp_path: Path) -> Non
 
     md_orphan = tmp_path / "orphan.md"
     md_orphan.write_text(
-        """| ID | Scenario and plan | Verdict | Failing checks | Origin | Validity label | Mode | Retry of |
+        f"""{header}
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | M01 | desc | APPROVE | | designed | | verify | |
 
 ### M01
 ```json
-{"scenario": {}, "plan": {}}
+{{"scenario": {{}}, "plan": {{}}}}
 ```
 
 ### M99
 ```json
-{"scenario": {}, "plan": {}}
+{{"scenario": {{}}, "plan": {{}}}}
 ```
 """,
         encoding="utf-8",

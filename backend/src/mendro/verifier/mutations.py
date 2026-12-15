@@ -71,7 +71,9 @@ class MutationRow(BaseModel):
     @model_validator(mode="after")
     def _validate_cross_fields(self) -> MutationRow:
         if self.origin == "recorded" and self.validity_label is None:
-            raise ValueError("Recorded mutation rows must have validity_label ('valid' or 'invalid')")
+            raise ValueError(
+                "Recorded mutation rows must have validity_label ('valid' or 'invalid')"
+            )
         if self.mode == "guard" and self.guard is None:
             raise ValueError("mode='guard' requires a guard expectation block")
         if self.mode == "verify" and self.guard is not None:
@@ -120,9 +122,20 @@ def _parse_summary_table(lines: list[str]) -> list[dict[str, Any]]:
             continue
 
         if len(cells) < 8:
-            raise MutationLoadError(f"Expected 8 columns in summary table row, got {len(cells)}: {line!r}")
+            raise MutationLoadError(
+                f"Expected 8 columns in summary table row, got {len(cells)}: {line!r}"
+            )
 
-        row_id, _desc, verdict_raw, checks_raw, origin_raw, validity_raw, mode_raw, retry_raw = cells[:8]
+        (
+            row_id,
+            _desc,
+            verdict_raw,
+            checks_raw,
+            origin_raw,
+            validity_raw,
+            mode_raw,
+            retry_raw,
+        ) = cells[:8]
         if row_id in seen_ids:
             raise MutationLoadError(f"Duplicate mutation ID in summary table: {row_id!r}")
         seen_ids.add(row_id)
@@ -210,7 +223,8 @@ def load_mutations(path: Path) -> tuple[MutationRow, ...]:
 
     orphan_blocks = sorted(block_ids - table_ids)
     if orphan_blocks:
-        raise MutationLoadError(f"Orphan ### <ID> JSON block(s) not in table: {', '.join(orphan_blocks)}")
+        joined = ", ".join(orphan_blocks)
+        raise MutationLoadError(f"Orphan ### <ID> JSON block(s) not in table: {joined}")
 
     parsed_rows: list[MutationRow] = []
     for entry in table_rows:
