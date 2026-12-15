@@ -116,7 +116,7 @@ class PlanRecorderWriter:
         return self._clock.now()
 
     def write_record(self, entry: RecordedPlanEntry, path: Path) -> RecordedPlanEntry:
-        """Write *entry* to *path*, spilling prompt to sidecar if needed and failing loudly if still > cap."""
+        """Write *entry* to *path*, spilling oversized prompt to sidecar or failing loudly."""
         final_entry = entry
         line_bytes = _serialize_line(final_entry)
 

@@ -1,4 +1,4 @@
-"""Tests for Ollama client, structured prompt allowlist, untrusted output validation, and direct mode."""
+"""Tests for Ollama client, structured prompt, untrusted output validation, and direct mode."""
 
 import json
 from typing import Any

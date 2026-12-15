@@ -61,7 +61,7 @@ def test_writer_records_inline_jsonl_and_roundtrips_with_replay_planner(tmp_path
 def test_writer_spills_oversized_prompt_to_sidecar_and_validates_readback(tmp_path: Path) -> None:
     out_file = tmp_path / "recorded.jsonl"
     writer = PlanRecorderWriter(clock=FakeClock(1700000200.0))
-    # Prompt fits in sidecar (< MAX_REPLAY_LINE_BYTES) but combined with evidence pushes main line over.
+    # Prompt fits in sidecar (< MAX_REPLAY_LINE_BYTES) but with evidence pushes main line over.
     big_prompt = "p" * (MAX_REPLAY_LINE_BYTES - 1200)
     big_evidence = {"notes": "e" * 1500}
     entry = RecordedPlanEntry(
