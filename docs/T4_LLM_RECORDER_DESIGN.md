@@ -10,11 +10,12 @@ Phase `T4` builds the fallback LLM planner (recorder) for incidents that the `T3
 
 **It does:**
 - Check free RAM and free disk via a **resource gate** (`ReasonCode.RESOURCES_INSUFFICIENT`) before loading the local model.
-- Load an Ollama quantized local model on demand (`7`–`8B` default, `3`–`4B` fallback), enforce JSON-schema constrained output (~`100` tokens), re-validate with Pydantic `FixPlan`, and unload afterwards.
-- Provide a real `llm_running` flag state (`FlagProvider`) so `Collector` samples taken during inference are flagged `llm_running=True` (for `V3` isolation testing).
-- Retrieve context from a **runbook RAG** (`20`–`30` entries, `nomic-embed-text` embeddings via Ollama, vectors stored in SQLite, cosine similarity in `numpy`).
-- Provide an **optional cloud adapter** (off by default, online only, redacted input) tried only if the local model fails or is skipped by the resource gate.
-- Record every generated plan to `evaluation/recorded_plans/*.jsonl` with prompt, evidence summary, model name, local/cloud backend, `origin="recorded"`, and timestamp.
+- Load an Ollama quantized local model on demand (`qwen2.5:7b` pinned tag default, `3`–`4B` fallback in `V3`), enforce JSON-schema constrained output (~`100` tokens), re-validate with Pydantic `FixPlan` under untrusted-output rules, and unload afterwards.
+- Support a **direct recorder mode** (`fault_type` + `evidence` in, `FixPlan` out, bypassing `PlannerChain`) to build the evaluation dataset across all five faults.
+- Provide a real `llm_running` flag state (`LLMFlagProvider` backed by `threading.Event`, combined with `DetectorFlags` via `CompositeFlagProvider` in `main.py` only) so `Collector` samples taken during inference are flagged `llm_running=True`.
+- Retrieve context from a **runbook RAG** (`20`–`30` entries, none recommending an action outside the five operations, `nomic-embed-text` embeddings via Ollama, vectors stored in SQLite, cosine similarity in `numpy`).
+- Record every generated plan to `evaluation/recorded_plans/*.jsonl` with prompt (or `prompt_ref` sidecar if needed to stay under `MAX_REPLAY_LINE_BYTES`), structured evidence summary, pinned `model_name`, `model_digest`, local/cloud backend, `origin="recorded"`, `platform="macos"`, and timestamp.
+- Provide an **optional cloud adapter** (off by default, deferred to the last optional task, online only, sending only the structured allowlist) tried only if the local model fails or is skipped by the resource gate.
 
 **It does not:**
 - Execute any action (`V5`) or verify plans (`T5`–`T7`).
@@ -37,35 +38,48 @@ Phase `T4` builds the fallback LLM planner (recorder) for incidents that the `T3
 Within `PlannerChain`:
 1. `RuleTablePlanner` (`T3`) — deterministic rules first.
 2. `ResourceGate` (`T4`) — checks free RAM and free disk against `LLMSettings`. If insufficient, logs `ReasonCode.RESOURCES_INSUFFICIENT` and skips local model.
-3. `LocalLLMRecorder` (`T4`) — Ollama on `localhost`, constrained JSON, RAG context, on-demand load/unload.
-4. `CloudLLMRecorder` (`T4`, optional) — off by default; tried only if enabled, online, and local model failed or was skipped, using redacted input.
+3. `LocalLLMRecorder` (`T4`) — Ollama on loopback `localhost`, constrained JSON, RAG context, on-demand load/unload.
+4. `CloudLLMRecorder` (`T4`, optional, deferred last) — off by default; tried only if enabled, online, and local model failed or was skipped, sending only the structured allowlist.
 5. `None` — incident logged without a plan.
+
+**Direct recorder mode (evaluation dataset generation):**
+- `LocalLLMRecorder` also exposes a direct recording entrypoint (`fault_type` + `evidence` in -> `FixPlan` out, bypassing `PlannerChain` and `RuleTablePlanner`) so `T4` can record LLM-proposed plans across all five target faults as well as `FaultType.UNKNOWN`.
 
 **Dependency rules (`make arch`):**
 - `verifier` must never import `planners`, `matcher`, or `explain`.
-- `planners` must never import `verifier`.
-- Unit tests use fake HTTP/Ollama/cloud transports and `FakeClock`; no real network calls in unit tests.
+- `planners` must never import `verifier`, `collector`, or `detector`.
+- `LLMFlagProvider` lives in `planners/llm_flags.py`; `CompositeFlagProvider` (combining `DetectorFlags.during_incident()` and `LLMFlagProvider.llm_running()`) is wired in `main.py` only.
+- Unit tests use fake HTTP/Ollama/cloud transports and `FakeClock`; zero real network calls in unit tests.
 
 ---
 
 ## 4. Component design
 
 ### 4.1 Resource gate & `llm_running` flag
-- Checks available RAM and free disk space against named thresholds in `LLMSettings` (`config/settings.py`).
-- Sets `llm_running=True` before model load/inference and resets `llm_running=False` in a `finally` block after unloading (`keep_alive=0`), combined with `DetectorFlags.during_incident()` via a `CompositeFlagProvider`.
+- `LLMSettings` (`config/settings.py`) defines named resource-gate thresholds with stated reasons, explicitly labelled **Mac placeholders until `V3`**:
+  - `min_free_ram_mb: int = 6144` — headroom for `7B` Q4 weights + KV cache without host swapping (**Mac placeholder until `V3`**).
+  - `min_free_disk_mb: int = 8192` — headroom for Ollama model blobs plus OS/log space (**Mac placeholder until `V3`**).
+- `ResourceGate` checks available RAM and free disk space against `LLMSettings` via injectable probes; if insufficient (or unreadable), it skips local inference and logs `ReasonCode.RESOURCES_INSUFFICIENT`.
+- `LLMFlagProvider` uses a `threading.Event` (`set()` before model load/inference, `clear()` in a `finally` block after `keep_alive=0` unload). `CompositeFlagProvider` combines it with `DetectorFlags.during_incident()` in `main.py` only.
 
 ### 4.2 Runbook RAG (`20`–`30` entries)
-- Runbook entries stored as structured markdown/JSON (`20`–`30` entries covering the five faults and safe recovery boundaries).
-- Embedded via `nomic-embed-text` through Ollama, vectors stored in SQLite, top-$k$ retrieved via `numpy` cosine similarity.
+- Runbook entries stored as structured markdown/JSON (`20`–`30` entries covering the five faults and safe recovery boundaries). **Review rule:** no runbook entry may recommend an action outside the five `Operation` enum values (developer review gate at `C1`).
+- Embedded via pinned `nomic-embed-text` through Ollama, vectors stored in SQLite, top-$k$ retrieved via `numpy` cosine similarity.
 
-### 4.3 Constrained JSON & recording (`evaluation/recorded_plans/*.jsonl`)
-- Prompt includes fault type, evidence summary, top-$k$ RAG snippets, and the closed `Operation` enum values.
-- Ollama `format` parameter enforces JSON schema; response is validated with `FixPlan.model_validate` (`source=PlanSource.LLM`).
-- Each recorded line is written to `evaluation/recorded_plans/*.jsonl` with: `plan` (`FixPlan`), `origin="recorded"`, `model_name`, `backend` (`"local"` or `"cloud"`), `prompt`, `evidence`, `timestamp`, and `platform="macos"` (for evaluation honesty per `VM_FREE_TRACK.md` §11).
+### 4.3 Transport safety, untrusted output, & recording (`evaluation/recorded_plans/*.jsonl`)
+- **Ollama transport safety:** Base URL validated as loopback (`localhost`, `127.0.0.1`, or `::1`) at settings/client construction; explicit connect and read timeouts; maximum HTTP response size cap; pinned model tag in `LLMSettings` (`qwen2.5:7b` / `nomic-embed-text`) and resolved `model_digest` recorded on every entry.
+- **Structured-only prompt:** Built exclusively from structured fields (`fault_type`, numeric metric summaries, and `policy.yaml` `scope_roots` names) plus top-$k$ RAG snippets and closed `Operation` enum values. **No raw logs or file contents** are ever included in the prompt.
+- **Untrusted LLM output rules:** Ollama `format` enforces JSON schema, then the recorder:
+  1. Validates with Pydantic and rejects any operation outside the closed `Operation` enum.
+  2. Checks the proposed `target` against `policy.yaml` `scope_roots` for that operation (rejecting out-of-scope targets).
+  3. Stamps `source=PlanSource.LLM` and `fault_type` itself from the caller's input (never trusting LLM-supplied `source` or `fault_type`).
+- **JSONL recording & line size:** Each recorded line is written to `evaluation/recorded_plans/*.jsonl` with: `plan` (`FixPlan`), `origin="recorded"`, `model_name` (pinned tag), `model_digest`, `backend` (`"local"` or `"cloud"`), `prompt`, `evidence`, `timestamp`, and `platform="macos"` (per `VM_FREE_TRACK.md` §11).
+  - `ReplayEntry` (`planners/replay.py`) ignores extra fields by default (verified by test in `test_replay_planner.py`).
+  - Pre-write size check verifies each serialized JSONL line is under `MAX_REPLAY_LINE_BYTES` (`16_384` bytes); if a line would exceed the cap, the full prompt is spilled to a sidecar (`<stem>.prompts.jsonl`) and replaced with `prompt_ref` so `ReplayPlanner.from_jsonl` never fails.
 
-### 4.4 Optional cloud adapter (off by default)
-- Disabled by default in `LLMSettings` (`cloud_enabled: bool = False`).
-- Redacts hostnames, paths outside scope, and secrets/credentials before sending any prompt externally.
+### 4.4 Optional cloud adapter (off by default, deferred last)
+- Disabled by default in `LLMSettings` (`cloud_enabled: bool = False`) and deferred to the last optional implementation task (`Task E`).
+- Sends **only the structured allowlist** (`fault_type`, numeric metrics, `scope_roots` names) — never pattern-redacted free text, raw logs, or file contents.
 
 ---
 
@@ -117,8 +131,9 @@ ollama pull nomic-embed-text
 | D2 | `20`–`30` runbook entries in SQLite + `numpy` | Small corpus needs no vector database (`ENGINEERING.md` §3.1). |
 | D3 | On-demand load/unload + `llm_running` flag | Prevents memory pressure and keeps detector retraining/check 2 isolated from LLM load (`finally` guarantees reset). |
 | D4 | `ReasonCode.RESOURCES_INSUFFICIENT` | Resource gate skips local model when RAM/disk is too low rather than destabilising the host. |
-| D5 | Optional cloud adapter off by default | Preserves offline-first core; only runs when explicitly enabled, online, and local model failed/skipped, with redacted input. |
-| D6 | Record Mac origin honestly | `T4` plans are generated on macOS and replayed in evaluation (`T7`/`V7`), labelled `origin="recorded"`. |
+| D5 | Optional cloud adapter off by default (structured allowlist) | Preserves offline-first core; deferred to last optional task, sends only structured allowlist (`fault_type`, numeric metrics, `scope_roots`), never pattern-redacted free text. |
+| D6 | Record Mac origin, pinned tag & digest, bounded line size | `T4` plans are generated on macOS with pinned tag + `model_digest`, labelled `origin="recorded"`, and kept under `MAX_REPLAY_LINE_BYTES` (sidecar `prompt_ref` fallback). |
+| D7 | Untrusted output & direct recorder mode | Recorder stamps `source=LLM` and `fault_type`, checks `Operation` and `scope_roots`, and supports direct mode (bypassing chain) to record across all five faults. |
 
 ---
 
