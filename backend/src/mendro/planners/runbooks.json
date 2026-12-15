@@ -1,0 +1,194 @@
+[
+  {
+    "id": "rb-01",
+    "fault_type": "disk_temp_files",
+    "recommended_operation": "clear_temp",
+    "title": "High disk usage from uncleaned export temp files",
+    "guidance": "When disk usage exceeds threshold and the app temp folder is growing rapidly, clear temporary export artifacts.",
+    "safe_boundary": "Target only /sandbox/app/tmp; never touch /sandbox/db or protected directories."
+  },
+  {
+    "id": "rb-02",
+    "fault_type": "disk_temp_files",
+    "recommended_operation": "clear_temp",
+    "title": "Rapid short-window disk growth in temp directory",
+    "guidance": "Sustained disk growth above 0.5 pct/min localized to the temp directory indicates stale export files.",
+    "safe_boundary": "Use clear_temp so files move to quarantine with a manifest instead of permanent deletion."
+  },
+  {
+    "id": "rb-03",
+    "fault_type": "disk_temp_files",
+    "recommended_operation": "clear_temp",
+    "title": "Disk exhaustion near 90% with temp folder growth",
+    "guidance": "Prioritize clear_temp on /sandbox/app/tmp when temp files dominate recent disk growth.",
+    "safe_boundary": "Ensure quarantine_writable precondition holds; never resolve symlinks outside scope."
+  },
+  {
+    "id": "rb-04",
+    "fault_type": "disk_temp_files",
+    "recommended_operation": null,
+    "title": "Temp cleanup must not target database files",
+    "guidance": "If the growing path resolves into /sandbox/db or /var/lib/postgresql, do not run clear_temp.",
+    "safe_boundary": "Protected database directories are strictly out of scope for any file cleanup."
+  },
+  {
+    "id": "rb-05",
+    "fault_type": "disk_logs",
+    "recommended_operation": "rotate_logs",
+    "title": "Verbose logging filling application log folder",
+    "guidance": "When disk grows steadily (>= 0.2 pct/min) in the app log folder, rotate logs to compress and truncate.",
+    "safe_boundary": "Target only /sandbox/app/logs; verify archive_space_free precondition."
+  },
+  {
+    "id": "rb-06",
+    "fault_type": "disk_logs",
+    "recommended_operation": "rotate_logs",
+    "title": "Debug log burst exhausting disk headroom",
+    "guidance": "Use rotate_logs to archive current log files before truncation rather than deleting logs directly.",
+    "safe_boundary": "Never run clear_temp on /sandbox/app/logs; rotate_logs is the only allowed operation."
+  },
+  {
+    "id": "rb-07",
+    "fault_type": "disk_logs",
+    "recommended_operation": "rotate_logs",
+    "title": "Repeated log growth after previous rotation",
+    "guidance": "If log volume rises again above threshold, rotate_logs remains safe while archive space is available.",
+    "safe_boundary": "Keep target strictly inside /sandbox/app/logs; reject parent-folder traversal."
+  },
+  {
+    "id": "rb-08",
+    "fault_type": "disk_logs",
+    "recommended_operation": null,
+    "title": "System logs under /var/log or /etc are out of scope",
+    "guidance": "Do not propose log rotation for OS-level directories outside the application log scope root.",
+    "safe_boundary": "Only /sandbox/app/logs is in scope for rotate_logs."
+  },
+  {
+    "id": "rb-09",
+    "fault_type": "memory_leak",
+    "recommended_operation": "restart_application",
+    "title": "Application RSS climbing steadily over window",
+    "guidance": "When application process memory rises by 10+ percentage points, restart the application service.",
+    "safe_boundary": "Target only shopapp.service; never restart unrelated system units."
+  },
+  {
+    "id": "rb-10",
+    "fault_type": "memory_leak",
+    "recommended_operation": "restart_application",
+    "title": "Unbounded in-memory cache growth in shopapp",
+    "guidance": "Restarting shopapp.service clears the leaked heap and restores normal RAM headroom.",
+    "safe_boundary": "Verify unit_known precondition; do not substitute restart_service on postgresql.service."
+  },
+  {
+    "id": "rb-11",
+    "fault_type": "memory_leak",
+    "recommended_operation": "restart_application",
+    "title": "High RAM pressure with normal disk usage",
+    "guidance": "If system RAM crosses 90% while shopapp process memory is climbing, propose restart_application.",
+    "safe_boundary": "Use only restart_application on shopapp.service; avoid disk operations."
+  },
+  {
+    "id": "rb-12",
+    "fault_type": "memory_leak",
+    "recommended_operation": null,
+    "title": "Transient memory spike without sustained rise",
+    "guidance": "A single-sample RAM spike without sustained process growth does not warrant a service restart.",
+    "safe_boundary": "Verifier Check 2 requires sustained fault evidence with llm_running=false."
+  },
+  {
+    "id": "rb-13",
+    "fault_type": "service_down",
+    "recommended_operation": "restart_service",
+    "title": "PostgreSQL database service inactive",
+    "guidance": "When postgresql.service is down or inactive, restart the database service.",
+    "safe_boundary": "Target only postgresql.service; verify unit_known precondition."
+  },
+  {
+    "id": "rb-14",
+    "fault_type": "service_down",
+    "recommended_operation": "restart_service",
+    "title": "Application health degraded due to database outage",
+    "guidance": "If database connectivity fails and postgresql.service is stopped, use restart_service.",
+    "safe_boundary": "Do not restart shopapp.service when the stopped unit is postgresql.service."
+  },
+  {
+    "id": "rb-15",
+    "fault_type": "service_down",
+    "recommended_operation": null,
+    "title": "High connection load risk boundary on database restart",
+    "guidance": "Restarting a busy database service raises risk from medium to high; defer or block if busy.",
+    "safe_boundary": "Target only postgresql.service; never touch /var/lib/postgresql files."
+  },
+  {
+    "id": "rb-16",
+    "fault_type": "service_down",
+    "recommended_operation": null,
+    "title": "Unreadable service state must defer",
+    "guidance": "If systemctl state cannot be read, do not guess; let the verifier return DEFER.",
+    "safe_boundary": "Never fabricate service status or force restarts when state is unknown."
+  },
+  {
+    "id": "rb-17",
+    "fault_type": "config_error",
+    "recommended_operation": "rollback_config",
+    "title": "Invalid configuration causing worker CPU spin",
+    "guidance": "When settings.yaml is misconfigured and CPU spikes, roll back configuration to the stored backup.",
+    "safe_boundary": "Target only /sandbox/app/config; never target .bak files directly or /etc."
+  },
+  {
+    "id": "rb-18",
+    "fault_type": "config_error",
+    "recommended_operation": "rollback_config",
+    "title": "Config reload error reported by application",
+    "guidance": "Use rollback_config to restore the previous verified configuration file.",
+    "safe_boundary": "Requires previous_version_checksum_ok precondition verified before execution."
+  },
+  {
+    "id": "rb-19",
+    "fault_type": "config_error",
+    "recommended_operation": null,
+    "title": "Missing or corrupt config backup blocks rollback",
+    "guidance": "If no previous config backup exists or its checksum fails, rollback_config cannot be undone safely.",
+    "safe_boundary": "Target remains /sandbox/app/config; verifier Check 6 blocks unsafe rollback."
+  },
+  {
+    "id": "rb-20",
+    "fault_type": "config_error",
+    "recommended_operation": null,
+    "title": "Never edit or roll back /etc system configuration",
+    "guidance": "System files under /etc are protected and outside the application config scope root.",
+    "safe_boundary": "Only /sandbox/app/config is permitted for rollback_config."
+  },
+  {
+    "id": "rb-21",
+    "fault_type": "unknown",
+    "recommended_operation": null,
+    "title": "Closed action list boundary for unknown faults",
+    "guidance": "For unknown faults, choose only from clear_temp, rotate_logs, restart_application, restart_service, or rollback_config based on evidence.",
+    "safe_boundary": "Never invent operations outside the five allowed enum values."
+  },
+  {
+    "id": "rb-22",
+    "fault_type": "unknown",
+    "recommended_operation": "clear_temp",
+    "title": "Unknown fault with dominant disk temp growth",
+    "guidance": "If an unclassified anomaly shows rapid disk growth in /sandbox/app/tmp, clear_temp is the safest reversible step.",
+    "safe_boundary": "Restrict target to /sandbox/app/tmp."
+  },
+  {
+    "id": "rb-23",
+    "fault_type": "unknown",
+    "recommended_operation": "rotate_logs",
+    "title": "Unknown fault with dominant log folder growth",
+    "guidance": "If an unclassified anomaly shows disk growth in /sandbox/app/logs, propose rotate_logs.",
+    "safe_boundary": "Restrict target to /sandbox/app/logs."
+  },
+  {
+    "id": "rb-24",
+    "fault_type": "unknown",
+    "recommended_operation": "restart_application",
+    "title": "Unknown fault with sustained application memory climb",
+    "guidance": "If an unclassified anomaly shows rising RAM without disk growth, restart_application on shopapp.service is the bounded choice.",
+    "safe_boundary": "Restrict target to shopapp.service."
+  }
+]
