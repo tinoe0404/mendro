@@ -30,7 +30,7 @@
 
 ## Phase T4: LLM Recorder
 - **Design**: [docs/T4_LLM_RECORDER_DESIGN.md](docs/T4_LLM_RECORDER_DESIGN.md) and [docs/decisions/0025-t4-llm-recorder-contracts-and-rules.md](docs/decisions/0025-t4-llm-recorder-contracts-and-rules.md) (sequencing in [docs/OBJECTIVE2_DESIGN.md](docs/OBJECTIVE2_DESIGN.md)).
-- **Status**: **PLANNED** — awaiting developer approval of this revised task list and the minimal frontend mirror update on branch `phase-T4-llm-recorder`.
+- **Status**: **READY FOR REVIEW** — all tasks `A`–`F` complete on `phase-T4-llm-recorder`; awaiting developer `"review a sample"` sign-off.
 - **T4 Task List** (tests first, one concern per commit):
   - [x] **Task A (Contracts, Settings & Frontend Mirror)**: Add `ReasonCode.RESOURCES_INSUFFICIENT` (`models/enums.py`), `LLMSettings` (`config/settings.py` with loopback Ollama URL validation, timeouts, response size cap, pinned model tags, and named Mac-placeholder resource-gate thresholds until `V3`), `LLMFlagProvider` (`planners/llm_flags.py`, `threading.Event`), `CompositeFlagProvider` (wired in `main.py` only; `planners` never import `collector` or `detector`), and the approved minimal frontend mirror update (`types.ts`, `reasonCodes.ts`, `contract.test.ts`). Tests first for enum, settings validation, flag composition, and frontend contract. (`de8d5e5`, `659b1ff`, `9af1d7b`, `2c120da`, `40cfab8`).
     - **DONE WHEN**: Backend unit tests, `mypy --strict`, `make arch`, and `npm --prefix frontend test -- tests/contract.test.ts` all pass.
@@ -48,7 +48,7 @@
     - **DONE WHEN**: JSONL recording and `ReplayPlanner.from_jsonl` round-trip tests pass under `MAX_REPLAY_LINE_BYTES`.
   - [x] **Task E (Optional Cloud Adapter — Deferred Last)**: Implement `CloudLLMRecorder` (`planners/cloud_adapter.py`, `cloud_enabled=False` by default, online-only, sending only the structured allowlist of `fault_type`, numeric metrics, and `scope_roots` names — never pattern-redacted free text) and wire as final fallback in `PlannerChain`. Tests first for default-off no-op, allowlist-only payload, and fallback-only order. (`1bb6697`).
     - **DONE WHEN**: Cloud adapter unit tests and `make check` pass.
-  - [ ] **Task F (Live Mac Smoke Recording & Review Gate)**: After developer installs Ollama (`brew install ollama`, `ollama pull qwen2.5:7b`, `ollama pull nomic-embed-text`), run live Mac direct-mode smoke recording across all five faults + `unknown` to `evaluation/recorded_plans/`, verify sample JSONL entries, update `PROGRESS.md`, and stop at `"review a sample"` gate.
+  - [x] **Task F (Live Mac Smoke Recording & Review Gate)**: After developer installs Ollama (`brew install ollama`, `ollama pull qwen2.5:7b`, `ollama pull nomic-embed-text`), run live Mac direct-mode smoke recording across all five faults + `unknown` to `evaluation/recorded_plans/`, verify sample JSONL entries, update `PROGRESS.md`, and stop at `"review a sample"` gate. (`evaluation/recorded_plans/mac_smoke.jsonl`, `6` plans recorded, awaiting `"review a sample"` sign-off).
     - **DONE WHEN**: `make check` passes, sample `evaluation/recorded_plans/*.jsonl` entries are saved with `model_digest`, prompt, evidence, and timestamp, and developer reviews the sample.
 
 ---
