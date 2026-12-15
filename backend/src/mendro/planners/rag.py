@@ -173,12 +173,17 @@ class RunbookRAG:
         if not stale:
             return
 
-        vectors = self._transport.embed(
-            [entry.render_text() for entry in stale],
-            model_tag=self._settings.embed_model_tag,
-        )
-        if len(vectors) != len(stale):
-            raise RAGError(f"Expected {len(stale)} vectors, got {len(vectors)}")
+        vectors: list[list[float]] = []
+        batch_size = 4
+        for start in range(0, len(stale), batch_size):
+            chunk = stale[start : start + batch_size]
+            chunk_vectors = self._transport.embed(
+                [entry.render_text() for entry in chunk],
+                model_tag=self._settings.embed_model_tag,
+            )
+            if len(chunk_vectors) != len(chunk):
+                raise RAGError(f"Expected {len(chunk)} vectors, got {len(chunk_vectors)}")
+            vectors.extend(chunk_vectors)
 
         with self._connect() as conn:
             conn.executemany(
