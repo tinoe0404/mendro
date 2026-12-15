@@ -7,7 +7,7 @@ import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Protocol, runtime_checkable
 
 import httpx
@@ -19,6 +19,7 @@ from mendro.models.enums import FaultType, Operation, PlanSource, ReasonCode
 from mendro.models.interfaces import EvidenceSource, Planner
 from mendro.planners.llm_flags import LLMFlagProvider
 from mendro.planners.rag import RunbookEntry, RunbookRAG
+from mendro.planners.recording import PlanRecorderWriter, RecordedPlanEntry
 from mendro.planners.resource_gate import ResourceGate
 
 
@@ -284,12 +285,16 @@ class LocalLLMRecorder(Planner):
         transport: OllamaTransport,
         rag: RunbookRAG | None = None,
         flags: LLMFlagProvider | None = None,
+        writer: PlanRecorderWriter | None = None,
+        output_path: Path | None = None,
     ) -> None:
         self._settings = settings
         self._policy = policy
         self._transport = transport
         self._rag = rag
         self._flags = flags
+        self._writer = writer
+        self._output_path = output_path
 
     def plan(self, fault_type: FaultType, evidence: EvidenceSource) -> FixPlan | None:
         """Generate and validate a FixPlan for *fault_type* (direct or chain mode)."""
@@ -299,7 +304,7 @@ class LocalLLMRecorder(Planner):
                 f"fault_type {fault_type.value}",
                 top_k=self._settings.rag_top_k,
             )
-        prompt, _ = build_structured_prompt(
+        prompt, evidence_summary = build_structured_prompt(
             fault_type,
             evidence,
             self._policy,
@@ -314,11 +319,26 @@ class LocalLLMRecorder(Planner):
                 max_tokens=self._settings.max_tokens,
                 keep_alive=0,
             )
-        return validate_untrusted_plan(
+        plan = validate_untrusted_plan(
             result.raw_text,
             fault_type=fault_type,
             policy=self._policy,
         )
+        if self._writer is not None and self._output_path is not None:
+            self._writer.write_record(
+                RecordedPlanEntry(
+                    plan=plan,
+                    model_name=result.model_name,
+                    model_digest=result.model_digest,
+                    backend="local",
+                    prompt=prompt,
+                    evidence=evidence_summary,
+                    timestamp=self._writer.now(),
+                    platform="macos",
+                ),
+                self._output_path,
+            )
+        return plan
 
 
 class GatedLLMPlanner(Planner):

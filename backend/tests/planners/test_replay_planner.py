@@ -118,6 +118,29 @@ def test_replay_planner_rejects_oversized_line_and_file(tmp_path: Path) -> None:
         ReplayPlanner.from_jsonl(big_file)
 
 
+def test_replay_entry_ignores_t4_extra_metadata_fields(tmp_path: Path) -> None:
+    jsonl_file = tmp_path / "t4_recorded.jsonl"
+    record = {
+        "plan": _sample_plan_dict(),
+        "origin": "recorded",
+        "model_name": "qwen2.5:7b",
+        "model_digest": "sha256:abc123",
+        "backend": "local",
+        "prompt": "fault_type: disk_temp_files",
+        "evidence": {"disk_pct": 94.5},
+        "timestamp": 1700000000.0,
+        "platform": "macos",
+    }
+    jsonl_file.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    planner = ReplayPlanner.from_jsonl(jsonl_file)
+    entry = planner.plan_entry(FaultType.DISK_TEMP_FILES, FakeEvidence({}))
+    assert entry is not None
+    assert entry.origin == PlanOrigin.RECORDED
+    assert entry.plan.operation == Operation.CLEAR_TEMP
+    assert entry.plan.source == PlanSource.REPLAY
+
+
 def test_replay_planner_rejects_missing_or_directory_path(tmp_path: Path) -> None:
     with pytest.raises(ReplayLoadError, match="not found or not a regular file"):
         ReplayPlanner.from_jsonl(tmp_path / "missing.jsonl")
