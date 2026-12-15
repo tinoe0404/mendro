@@ -267,7 +267,10 @@ def fix_plan_json_schema() -> dict[str, Any]:
         "properties": {
             "operation": {"type": "string", "enum": [op.value for op in Operation]},
             "target": {"type": "string"},
-            "parameters": {"type": "object"},
+            "parameters": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+            },
             "attempt": {"type": "integer", "minimum": 1},
         },
         "required": ["operation", "target"],
