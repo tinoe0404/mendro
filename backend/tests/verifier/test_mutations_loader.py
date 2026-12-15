@@ -326,8 +326,8 @@ def test_load_mutations_rejects_missing_and_orphan_blocks(tmp_path: Path) -> Non
             "| Origin | Validity label | Mode | Retry of |\n"
             "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
             "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
-            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n```\n\n"
-            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n```\n"
+            '### M01\n```json\n{"scenario": {}, "plan": {}}\n```\n\n'
+            '### M01\n```json\n{"scenario": {}, "plan": {}}\n```\n'
         ),
         # Missing ```json fence after heading
         (
@@ -343,7 +343,7 @@ def test_load_mutations_rejects_missing_and_orphan_blocks(tmp_path: Path) -> Non
             "| Origin | Validity label | Mode | Retry of |\n"
             "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
             "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
-            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n"
+            '### M01\n```json\n{"scenario": {}, "plan": {}}\n'
         ),
         # Invalid JSON syntax
         (
