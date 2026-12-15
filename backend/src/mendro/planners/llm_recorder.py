@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 from collections.abc import Sequence
@@ -14,9 +15,11 @@ from pydantic import ValidationError
 
 from mendro.config.settings import LLMSettings
 from mendro.models.core import FixPlan, Policy
-from mendro.models.enums import FaultType, Operation, PlanSource
+from mendro.models.enums import FaultType, Operation, PlanSource, ReasonCode
 from mendro.models.interfaces import EvidenceSource, Planner
+from mendro.planners.llm_flags import LLMFlagProvider
 from mendro.planners.rag import RunbookEntry, RunbookRAG
+from mendro.planners.resource_gate import ResourceGate
 
 
 class LLMRecorderError(RuntimeError):
@@ -280,11 +283,13 @@ class LocalLLMRecorder(Planner):
         policy: Policy,
         transport: OllamaTransport,
         rag: RunbookRAG | None = None,
+        flags: LLMFlagProvider | None = None,
     ) -> None:
         self._settings = settings
         self._policy = policy
         self._transport = transport
         self._rag = rag
+        self._flags = flags
 
     def plan(self, fault_type: FaultType, evidence: EvidenceSource) -> FixPlan | None:
         """Generate and validate a FixPlan for *fault_type* (direct or chain mode)."""
@@ -300,15 +305,34 @@ class LocalLLMRecorder(Planner):
             self._policy,
             rag_entries=rag_entries,
         )
-        result = self._transport.generate(
-            prompt=prompt,
-            json_schema=fix_plan_json_schema(),
-            model_tag=self._settings.model_tag,
-            max_tokens=self._settings.max_tokens,
-            keep_alive=0,
-        )
+        guard = self._flags.active() if self._flags is not None else contextlib.nullcontext()
+        with guard:
+            result = self._transport.generate(
+                prompt=prompt,
+                json_schema=fix_plan_json_schema(),
+                model_tag=self._settings.model_tag,
+                max_tokens=self._settings.max_tokens,
+                keep_alive=0,
+            )
         return validate_untrusted_plan(
             result.raw_text,
             fault_type=fault_type,
             policy=self._policy,
         )
+
+
+class GatedLLMPlanner(Planner):
+    """Runs ResourceGate before invoking LocalLLMRecorder."""
+
+    def __init__(self, *, gate: ResourceGate, recorder: Planner) -> None:
+        self._gate = gate
+        self._recorder = recorder
+        self.last_reason_code: ReasonCode | None = None
+
+    def plan(self, fault_type: FaultType, evidence: EvidenceSource) -> FixPlan | None:
+        """Check resources first; skip local model with RESOURCES_INSUFFICIENT if blocked."""
+        check = self._gate.check()
+        self.last_reason_code = check.reason_code
+        if not check.allowed:
+            return None
+        return self._recorder.plan(fault_type, evidence)
