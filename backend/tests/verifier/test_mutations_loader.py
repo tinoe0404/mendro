@@ -96,13 +96,15 @@ def test_mutation_row_defaults_and_guard_validation() -> None:
 
 def test_mutation_row_rejects_depends_and_bad_checks() -> None:
     with pytest.raises(ValidationError):
-        MutationRow(
-            id="M26",
-            scenario=_minimal_scenario(),
-            plan=_minimal_plan(),
-            expected_verdict="depends",  # type: ignore[arg-type]
-            failing_checks=(),
-            origin="designed",
+        MutationRow.model_validate(
+            {
+                "id": "M26",
+                "scenario": _minimal_scenario(),
+                "plan": _minimal_plan(),
+                "expected_verdict": "depends",
+                "failing_checks": (),
+                "origin": "designed",
+            }
         )
 
     with pytest.raises(ValidationError):
