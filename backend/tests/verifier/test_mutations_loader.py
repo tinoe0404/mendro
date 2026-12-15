@@ -128,6 +128,27 @@ def test_mutation_row_rejects_depends_and_bad_checks() -> None:
             validity_label=None,
         )
 
+    with pytest.raises(ValidationError):
+        MutationRow(
+            id="   ",
+            scenario=_minimal_scenario(),
+            plan=_minimal_plan(),
+            expected_verdict=Verdict.APPROVE,
+            failing_checks=(),
+            origin="designed",
+        )
+
+    with pytest.raises(ValidationError):
+        MutationRow(
+            id="M26a",
+            scenario=_minimal_scenario(),
+            plan=_minimal_plan(),
+            expected_verdict=Verdict.APPROVE,
+            failing_checks=(),
+            origin="designed",
+            retry_of="M26a",
+        )
+
 
 def test_load_mutations_synthetic_fixture(tmp_path: Path) -> None:
     import json
@@ -275,6 +296,104 @@ def test_load_mutations_rejects_missing_and_orphan_blocks(tmp_path: Path) -> Non
     )
     with pytest.raises(MutationLoadError):
         load_mutations(md_orphan)
+
+
+@pytest.mark.parametrize(
+    "bad_md",
+    [
+        # No summary table
+        "# Empty\n\nNo table here.\n",
+        # Fewer than 8 columns
+        "| ID | Scenario and plan | Verdict |\n| --- | --- | --- |\n| M01 | desc | APPROVE |\n",
+        # Non-integer failing check
+        (
+            "| ID | Scenario and plan | Verdict | Failing checks "
+            "| Origin | Validity label | Mode | Retry of |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| M01 | desc | BLOCK | abc | designed | | verify | |\n"
+        ),
+        # Duplicate ID in table
+        (
+            "| ID | Scenario and plan | Verdict | Failing checks "
+            "| Origin | Validity label | Mode | Retry of |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| M01 | desc | APPROVE | | designed | | verify | |\n"
+            "| M01 | desc | APPROVE | | designed | | verify | |\n"
+        ),
+        # Duplicate ### heading
+        (
+            "| ID | Scenario and plan | Verdict | Failing checks "
+            "| Origin | Validity label | Mode | Retry of |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
+            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n```\n\n"
+            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n```\n"
+        ),
+        # Missing ```json fence after heading
+        (
+            "| ID | Scenario and plan | Verdict | Failing checks "
+            "| Origin | Validity label | Mode | Retry of |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
+            "### M01\nNo code fence here.\n"
+        ),
+        # Unterminated ```json fence
+        (
+            "| ID | Scenario and plan | Verdict | Failing checks "
+            "| Origin | Validity label | Mode | Retry of |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
+            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n"
+        ),
+        # Invalid JSON syntax
+        (
+            "| ID | Scenario and plan | Verdict | Failing checks "
+            "| Origin | Validity label | Mode | Retry of |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
+            "### M01\n```json\n{bad json}\n```\n"
+        ),
+        # JSON block is a list instead of an object
+        (
+            "| ID | Scenario and plan | Verdict | Failing checks "
+            "| Origin | Validity label | Mode | Retry of |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
+            "### M01\n```json\n[1, 2, 3]\n```\n"
+        ),
+    ],
+)
+def test_load_mutations_rejects_malformed_markdown(tmp_path: Path, bad_md: str) -> None:
+    md = tmp_path / "bad.md"
+    md.write_text(bad_md, encoding="utf-8")
+    with pytest.raises(MutationLoadError):
+        load_mutations(md)
+
+
+def test_load_mutations_missing_file_and_trailing_comma_checks(tmp_path: Path) -> None:
+    with pytest.raises(MutationLoadError):
+        load_mutations(tmp_path / "does_not_exist.md")
+
+    md = tmp_path / "trailing_comma.md"
+    header = (
+        "| ID | Scenario and plan | Verdict | Failing checks "
+        "| Origin | Validity label | Mode | Retry of |"
+    )
+    md.write_text(
+        f"""{header}
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| M06 | Trailing comma | BLOCK | 3, | designed | | verify | |
+
+### M06
+
+```json
+{{"scenario": {{}}, "plan": {{}}}}
+```
+""",
+        encoding="utf-8",
+    )
+    rows = load_mutations(md)
+    assert rows[0].failing_checks == (3,)
 
 
 def test_docs_mutations_md_is_complete_and_valid() -> None:
