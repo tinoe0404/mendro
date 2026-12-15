@@ -78,4 +78,4 @@ def test_llm_settings_rejects_non_loopback_or_invalid_urls(bad_url: str) -> None
 )
 def test_llm_settings_rejects_invalid_bounds(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
-        LLMSettings(**kwargs)
+        LLMSettings.model_validate(kwargs)
