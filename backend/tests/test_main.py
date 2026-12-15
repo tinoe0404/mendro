@@ -280,3 +280,30 @@ def test_thresholds_from_policy() -> None:
         thresholds=_TEST_THRESHOLDS,
     )
     assert thresholds_from_policy(policy) == _TEST_THRESHOLDS
+
+
+def test_composite_flag_provider_combines_incident_and_llm() -> None:
+    """CompositeFlagProvider delegates during_incident and llm_running independently."""
+    from mendro.collector.fakes import FakeFlags
+    from mendro.collector.ports import FlagProvider
+    from mendro.main import CompositeFlagProvider
+    from mendro.planners.llm_flags import LLMFlagProvider
+
+    incident_flags = FakeFlags(incident=False, llm=False)
+    llm_flags = LLMFlagProvider()
+    composite = CompositeFlagProvider(incident_flags=incident_flags, llm_flags=llm_flags)
+    assert isinstance(composite, FlagProvider)
+
+    assert composite.during_incident() is False
+    assert composite.llm_running() is False
+
+    incident_flags.incident = True
+    assert composite.during_incident() is True
+    assert composite.llm_running() is False
+
+    with llm_flags.active():
+        assert composite.during_incident() is True
+        assert composite.llm_running() is True
+
+    assert composite.during_incident() is True
+    assert composite.llm_running() is False
