@@ -439,3 +439,18 @@ def test_approval_and_decision_acceptance_helper_uses_valid_fault() -> None:
     assert plan.fault_type is FaultType.DISK_TEMP_FILES
     assert plan.source is PlanSource.MUTATION
     assert CheckStatus.PASS is CheckStatus.PASS
+
+
+class _RelativeResolveEvidence(FakeEvidence):
+    def resolve_path(self, path: str) -> str:
+        return "relative/path"
+
+
+def test_issue_approval_returns_none_when_resolved_target_is_not_absolute() -> None:
+    clock = FakeClock(100.0)
+    evidence = FakeEvidence(_scenario())
+    plan = _plan()
+    decision = verify_raw(_raw_plan(), evidence, POLICY, clock, SETTINGS)
+    assert decision.verdict is Verdict.APPROVE
+    relative = _RelativeResolveEvidence(_scenario())
+    assert issue_approval(plan, decision, relative, POLICY, clock, SETTINGS) is None

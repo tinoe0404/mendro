@@ -140,6 +140,11 @@ def test_scope_property_only_equal_or_descendant_passes(
     assert is_within_scope(target, root) is expected
 
 
+def test_protected_rejects_relative_resolved_or_pattern() -> None:
+    assert not matches_protected("sandbox/db/data", "/sandbox/db/**")
+    assert not matches_protected("/sandbox/db/data", "sandbox/db/**")
+
+
 @given(
     st.lists(st.sampled_from(["a", "b", "c"]), min_size=0, max_size=4),
     st.text(alphabet="abcdefghijklmnopqrstuvwxyz.", min_size=1, max_size=8),

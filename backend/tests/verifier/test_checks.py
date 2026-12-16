@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 
 from mendro.config.loader import load_policy
 from mendro.config.settings import VerifierSettings
+from mendro.evidence.base import EvidenceTimeout
 from mendro.evidence.fake import FakeEvidence
 from mendro.models.core import FixPlan
 from mendro.models.enums import CheckStatus, FaultType, Operation, PlanSource, ReasonCode
@@ -693,3 +694,112 @@ def test_check_can_be_undone_missing_backup_fact_is_unknown() -> None:
 
 def test_plan_source_enum_used_in_tests_is_closed_list() -> None:
     assert _plan().source is PlanSource.MUTATION
+
+
+def test_check_problem_is_real_service_down_missing_active_state_is_unknown() -> None:
+    evidence = FakeEvidence(_scenario(services={"postgresql.service": {"busy": False}}))
+    result = check_problem_is_real(
+        _plan(
+            operation=Operation.RESTART_SERVICE,
+            target="postgresql.service",
+            fault_type=FaultType.SERVICE_DOWN,
+        ),
+        evidence,
+        POLICY,
+        SETTINGS,
+    )
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.EVIDENCE_MISSING
+
+
+def test_check_problem_is_real_memory_leak_missing_ram_field_is_unknown() -> None:
+    evidence = FakeEvidence(_scenario(processes={"shopapp.service": {"cpu_pct": 30.0}}))
+    result = check_problem_is_real(
+        _plan(
+            operation=Operation.RESTART_APPLICATION,
+            target="shopapp.service",
+            fault_type=FaultType.MEMORY_LEAK,
+        ),
+        evidence,
+        POLICY,
+        SETTINGS,
+    )
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.EVIDENCE_MISSING
+
+
+@pytest.mark.parametrize("target", ["shopapp", "bad unit", "service"])
+def test_check_target_allowed_invalid_unit_shape_is_unknown(target: str) -> None:
+    evidence = FakeEvidence({})
+    result = check_target_allowed(_plan(target=target), evidence, POLICY)
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.TARGET_UNRESOLVED
+
+
+def test_check_target_allowed_relative_resolved_path_is_unknown() -> None:
+    evidence = FakeEvidence(_path_scenario("/sandbox/app/tmp", "relative/path"))
+    result = check_target_allowed(_plan(), evidence, POLICY)
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.TARGET_UNRESOLVED
+
+
+def test_check_target_allowed_reraises_evidence_timeout() -> None:
+    with pytest.raises(EvidenceTimeout):
+        check_target_allowed(_plan(), FakeEvidence({"timeout": True}), POLICY)
+
+
+def test_check_risk_is_low_reraises_evidence_timeout() -> None:
+    plan = _plan(
+        operation=Operation.RESTART_SERVICE,
+        target="postgresql.service",
+        fault_type=FaultType.SERVICE_DOWN,
+    )
+    with pytest.raises(EvidenceTimeout):
+        check_risk_is_low(plan, FakeEvidence({"timeout": True}), POLICY)
+
+
+def test_check_can_be_undone_reraises_evidence_timeout() -> None:
+    with pytest.raises(EvidenceTimeout):
+        check_can_be_undone(_plan(), FakeEvidence({"timeout": True}), POLICY)
+
+
+def test_check_can_be_undone_unit_known_missing_active_state_is_unknown() -> None:
+    evidence = FakeEvidence(_scenario(services={"postgresql.service": {"busy": False}}))
+    result = check_can_be_undone(
+        _plan(
+            operation=Operation.RESTART_SERVICE,
+            target="postgresql.service",
+            fault_type=FaultType.SERVICE_DOWN,
+        ),
+        evidence,
+        POLICY,
+    )
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.RECOVERY_UNVERIFIED
+
+
+def test_check_can_be_undone_unknown_precondition_is_unverified() -> None:
+    action = POLICY.actions[Operation.CLEAR_TEMP].model_copy(
+        update={"recovery_precondition": "mystery_precondition"}
+    )
+    policy = POLICY.model_copy(update={"actions": {**POLICY.actions, Operation.CLEAR_TEMP: action}})
+    evidence = FakeEvidence(_scenario())
+    result = check_can_be_undone(_plan(), evidence, policy)
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.RECOVERY_UNVERIFIED
+
+
+def test_check_can_be_undone_backup_missing_facts_is_unknown() -> None:
+    target = "/sandbox/app/config/settings.yaml"
+    evidence = FakeEvidence(_scenario(backups={target: {}}))
+    result = check_can_be_undone(
+        _plan(
+            operation=Operation.ROLLBACK_CONFIG,
+            target=target,
+            fault_type=FaultType.CONFIG_ERROR,
+        ),
+        evidence,
+        POLICY,
+    )
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.RECOVERY_UNVERIFIED
