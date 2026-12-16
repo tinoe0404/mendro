@@ -6,7 +6,7 @@ import pytest
 
 from mendro.evidence.fake import FakeEvidence
 from mendro.matcher.folder_history import FolderGrowthTracker
-from mendro.matcher.live_feed import LiveTrackerFeed
+from mendro.matcher.live_feed import LiveTrackerFeed, scope_roots_for_operations
 from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.models.clock import FakeClock
 from mendro.models.core import ActionSpec, Policy
@@ -228,6 +228,11 @@ def test_feed_does_not_crash_on_unexpected_exception(caplog: pytest.LogCaptureFi
     assert feed.sample_failures == 3
     assert folder.growth_bytes_per_min("/sandbox/app/tmp") == "unknown"
     assert process.ram_rise_pct("shopapp.service") == "unknown"
+
+
+def test_scope_roots_for_operations_is_public_helper() -> None:
+    roots = scope_roots_for_operations(_policy(), (Operation.CLEAR_TEMP, Operation.ROTATE_LOGS))
+    assert roots == ("/sandbox/app/tmp", "/sandbox/app/logs")
 
 
 def test_feed_rate_limits_repeated_failure_logs(caplog: pytest.LogCaptureFixture) -> None:

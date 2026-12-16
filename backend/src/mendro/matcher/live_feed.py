@@ -46,10 +46,10 @@ class LiveTrackerFeed:
         self._process_tracker = process_tracker
         self._clock = clock
         self._llm_flags = llm_flags
-        self._folder_paths = _scope_roots_for_operations(
+        self._folder_paths = scope_roots_for_operations(
             policy, (Operation.CLEAR_TEMP, Operation.ROTATE_LOGS)
         )
-        self._process_names = _scope_roots_for_operations(policy, (Operation.RESTART_APPLICATION,))
+        self._process_names = scope_roots_for_operations(policy, (Operation.RESTART_APPLICATION,))
         self.sample_failures: int = 0
         self._failure_counts: dict[str, int] = {}
 
@@ -86,9 +86,10 @@ class LiveTrackerFeed:
                 logger.warning("tracker feed %s sample unavailable for %s", kind, target)
 
 
-def _scope_roots_for_operations(
+def scope_roots_for_operations(
     policy: Policy, operations: tuple[Operation, ...]
 ) -> tuple[str, ...]:
+    """Return deduped scope roots for the given policy operations."""
     targets: list[str] = []
     for op in operations:
         spec = policy.actions.get(op)

@@ -330,3 +330,8 @@ V3 is done when:
 - Evidence bundle (commands, outputs, JSONL artifacts, latency summary) is captured and reviewed.
 - VM steps/outputs are reported separately as `VM output`.
 - Developer approves V3 closure; Objective 2 can then be marked done and V4 can begin.
+
+
+## 14. H3 live planning note (RAG)
+
+H3 live planning (`python -m mendro.planners.live`) runs the rule table -> resource gate -> local LLM chain with **RAG off** (`rag_enabled=false` in output). The local LLM recorder is wired without a runbook RAG index. Wiring RAG for live use is deferred to a later H3/V4 step if needed.

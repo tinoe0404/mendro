@@ -21,7 +21,7 @@ from mendro.config.loader import load_policy
 from mendro.config.settings import LLMSettings, MatcherSettings
 from mendro.evidence.linux import LinuxEvidenceSource
 from mendro.matcher.folder_history import FolderGrowthTracker
-from mendro.matcher.live_feed import LiveTrackerFeed, _scope_roots_for_operations
+from mendro.matcher.live_feed import LiveTrackerFeed, scope_roots_for_operations
 from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.models.clock import Clock, SystemClock
 from mendro.models.core import FixPlan, Policy, Sample
@@ -195,10 +195,10 @@ def _policy_scope_roots(policy: Policy) -> tuple[str, ...]:
 
 
 def _watched_targets(policy: Policy) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    folder_paths = _scope_roots_for_operations(
+    folder_paths = scope_roots_for_operations(
         policy, (Operation.CLEAR_TEMP, Operation.ROTATE_LOGS)
     )
-    process_names = _scope_roots_for_operations(policy, (Operation.RESTART_APPLICATION,))
+    process_names = scope_roots_for_operations(policy, (Operation.RESTART_APPLICATION,))
     return folder_paths, process_names
 
 
