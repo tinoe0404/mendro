@@ -21,13 +21,24 @@ def path_segments(value: str) -> tuple[str, ...]:
     return tuple(segment for segment in value.split("/") if segment)
 
 
+def has_dot_segments(value: str) -> bool:
+    """Return True when the path contains a literal ``.`` or ``..`` segment."""
+    return any(segment in {".", ".."} for segment in path_segments(value))
+
+
 def is_within_scope(resolved: str, scope_root: str) -> bool:
     """Return True when ``resolved`` equals or sits below ``scope_root``.
 
     Comparison is by path segments, so a shared string prefix is not enough.
-    Both arguments must be absolute; a relative target is never in scope.
+    Both arguments must be absolute and neither may contain ``.`` or ``..``
+    segments; a relative or uncanonicalized target is never in scope.
     """
-    if not is_absolute_path(resolved) or not is_absolute_path(scope_root):
+    if (
+        not is_absolute_path(resolved)
+        or not is_absolute_path(scope_root)
+        or has_dot_segments(resolved)
+        or has_dot_segments(scope_root)
+    ):
         return False
     return path_segments(resolved)[: len(path_segments(scope_root))] == path_segments(scope_root)
 

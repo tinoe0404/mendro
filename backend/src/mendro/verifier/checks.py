@@ -17,7 +17,7 @@ from mendro.evidence.base import EvidenceError, EvidenceTimeout
 from mendro.models.core import CheckResult, FixPlan, Policy
 from mendro.models.enums import CheckStatus, FaultType, ReasonCode, Risk
 from mendro.models.interfaces import EvidenceSource
-from mendro.verifier.pathing import is_within_scope, matches_protected
+from mendro.verifier.pathing import has_dot_segments, is_within_scope, matches_protected
 
 CHECK_NAMES: tuple[str, ...] = (
     "well_formed",
@@ -254,6 +254,14 @@ def check_target_allowed(plan: FixPlan, evidence: Any, policy: Policy) -> CheckR
             4,
             ReasonCode.TARGET_UNRESOLVED,
             f"Cannot resolve {target} to an absolute path",
+            ["resolve_path"],
+        )
+
+    if has_dot_segments(resolved):
+        return _unknown(
+            4,
+            ReasonCode.TARGET_UNRESOLVED,
+            f"Resolved path contains '.' or '..' segments: {resolved}",
             ["resolve_path"],
         )
 
