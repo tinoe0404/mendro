@@ -377,7 +377,15 @@ def _write_record(result: LivePlanResult, record_path: Path) -> None:
     writer.write_record(entry, record_path)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    _run_live_plan: Any = None,
+    _build_live_evidence: Any = None,
+    _load_policy: Any = None,
+    _clock: Clock | None = None,
+    _llm_flags: LLMFlagProvider | None = None,
+) -> int:
     """CLI: live planning (record-only). Never executes plans."""
     parser = argparse.ArgumentParser(description="Run Mendro V3 live planner (record-only)")
     parser.add_argument("--fault", required=True, choices=[f.value for f in FaultType])
@@ -399,17 +407,21 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"error": str(exc)}), flush=True)
             return 2
 
+    run_live_plan_fn = _run_live_plan or run_live_plan
+    build_live_evidence_fn = _build_live_evidence or build_live_evidence
+    load_policy_fn = _load_policy or load_policy
+    clock = _clock or SystemClock()
+    llm_flags = _llm_flags or LLMFlagProvider()
+
     try:
-        policy = load_policy(args.policy)
-        llm_flags = LLMFlagProvider()
-        clock = SystemClock()
-        evidence = build_live_evidence(policy, clock=clock)
+        policy = load_policy_fn(args.policy)
+        evidence = build_live_evidence_fn(policy, clock=clock)
         folder_tracker = FolderGrowthTracker(clock=clock)
         process_tracker = ProcessMemoryTracker(clock=clock)
 
         # Read fresh evidence once (no collector memory). Growth may be "unknown"
         # on the first run because trackers need >=2 samples.
-        result = run_live_plan(
+        result = run_live_plan_fn(
             fault_type=fault_type,
             evidence=evidence,
             policy=policy,

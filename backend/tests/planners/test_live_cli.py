@@ -1,0 +1,266 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from mendro.evidence.fake import FakeEvidence
+from mendro.models.clock import FakeClock
+from mendro.models.core import ActionSpec, FixPlan, Policy
+from mendro.models.enums import FaultType, Operation, Risk
+from mendro.planners.live import LivePlanResult, _validate_record_path, main
+from mendro.planners.llm_flags import LLMFlagProvider
+
+
+def _policy() -> Policy:
+    return Policy(
+        version=1,
+        sandbox_root="/sandbox",
+        protected_targets=[],
+        actions={
+            Operation.CLEAR_TEMP: ActionSpec(
+                operation=Operation.CLEAR_TEMP,
+                allowed_faults=[FaultType.DISK_TEMP_FILES],
+                base_risk=Risk.LOW,
+                scope_roots=["/sandbox/app/tmp"],
+                recovery_step="restore_from_quarantine",
+                recovery_precondition="quarantine_writable",
+            )
+        },
+        thresholds={
+            "cpu_pct": 90.0,
+            "ram_pct": 90.0,
+            "disk_pct": 90.0,
+            "disk_growth_pct_per_min": 2.0,
+        },
+    )
+
+
+def _fake_evidence() -> FakeEvidence:
+    return FakeEvidence(
+        {
+            "metrics": {
+                "timestamp": 0.0,
+                "cpu_pct": 1.0,
+                "ram_pct": 1.0,
+                "disk_pct": 95.0,
+                "disk_growth_pct_per_min": 5.0,
+                "net_kbps": 0.0,
+                "during_incident": True,
+                "llm_running": False,
+            },
+            "paths": {
+                "/sandbox/app/tmp": {
+                    "path": "/sandbox/app/tmp",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                }
+            },
+            "processes": {},
+        }
+    )
+
+
+def _result(*, plan: FixPlan | None, errors: list[str] | None = None) -> LivePlanResult:
+    return LivePlanResult(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        plan=plan,
+        evidence_source="linux_fresh_read",
+        evidence_summary={
+            "metrics": {"disk_pct": 95.0},
+            "paths": {},
+            "processes": {},
+            "notes": "fresh",
+        },
+        tracker_states={"folder_growth_bytes_per_min": {}, "process_ram_rise_pct": {}},
+        llm_running=False,
+        timings_ms={"plan_ms": 1.0},
+        errors=errors or [],
+    )
+
+
+def test_validate_record_path_allows_v3_and_recorded_plans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+    (tmp_path / "evaluation/recorded_plans").mkdir(parents=True)
+
+    p1 = _validate_record_path(Path("evaluation/v3/plan.jsonl"))
+    p2 = _validate_record_path(Path("evaluation/recorded_plans/plan.jsonl"))
+    assert p1 == (tmp_path / "evaluation/v3/plan.jsonl").resolve()
+    assert p2 == (tmp_path / "evaluation/recorded_plans/plan.jsonl").resolve()
+
+
+def test_validate_record_path_rejects_outside_allowed_dirs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+    try:
+        _validate_record_path(Path("/tmp/evil.jsonl"))
+    except ValueError as exc:
+        assert "evaluation/v3" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_validate_record_path_rejects_non_jsonl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+    try:
+        _validate_record_path(Path("evaluation/v3/plan.json"))
+    except ValueError as exc:
+        assert ".jsonl" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_main_returns_2_for_invalid_record_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    rc = main(["--fault", "disk_temp_files", "--record", "/tmp/evil.jsonl"])
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out)
+    assert "error" in out
+
+
+def test_main_returns_0_and_json_for_plan(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = FixPlan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        operation=Operation.CLEAR_TEMP,
+        target="/sandbox/app/tmp",
+        source="rule",
+        confidence=1.0,
+    )
+    result = _result(plan=plan)
+
+    def fake_run_live_plan(**kwargs: Any) -> LivePlanResult:
+        return result
+
+    def fake_build_live_evidence(
+        policy: object, *, clock: object = None, disk_path: str = "/"
+    ) -> FakeEvidence:
+        return _fake_evidence()
+
+    def fake_load_policy(path: object = None) -> Policy:
+        return _policy()
+
+    rc = main(
+        ["--fault", "disk_temp_files"],
+        _run_live_plan=fake_run_live_plan,
+        _build_live_evidence=fake_build_live_evidence,
+        _load_policy=fake_load_policy,
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["fault_type"] == "disk_temp_files"
+    assert payload["plan"]["operation"] == "clear_temp"
+    assert payload["evidence_source"] == "linux_fresh_read"
+    assert payload["llm_running"] is False
+    assert "tracker_states" in payload
+    assert "timings_ms" in payload
+    assert "errors" in payload
+
+
+def test_main_returns_3_when_no_plan(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = _result(plan=None)
+
+    def fake_run_live_plan(**kwargs: Any) -> LivePlanResult:
+        return result
+
+    def fake_build_live_evidence(policy: object, **kw: object) -> FakeEvidence:
+        return _fake_evidence()
+
+    def fake_load_policy(path: object = None) -> Policy:
+        return _policy()
+
+    rc = main(
+        ["--fault", "disk_temp_files"],
+        _run_live_plan=fake_run_live_plan,
+        _build_live_evidence=fake_build_live_evidence,
+        _load_policy=fake_load_policy,
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 3
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["plan"] is None
+
+
+def test_main_writes_record_only_under_allowed_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+    plan = FixPlan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        operation=Operation.CLEAR_TEMP,
+        target="/sandbox/app/tmp",
+        source="rule",
+        confidence=1.0,
+    )
+    result = _result(plan=plan)
+
+    def fake_run_live_plan(**kwargs: Any) -> LivePlanResult:
+        return result
+
+    def fake_build_live_evidence(policy: object, **kw: object) -> FakeEvidence:
+        return _fake_evidence()
+
+    def fake_load_policy(path: object = None) -> Policy:
+        return _policy()
+
+    rc = main(
+        ["--fault", "disk_temp_files", "--record", "evaluation/v3/plan.jsonl"],
+        _run_live_plan=fake_run_live_plan,
+        _build_live_evidence=fake_build_live_evidence,
+        _load_policy=fake_load_policy,
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 0
+    lines = (tmp_path / "evaluation/v3/plan.jsonl").read_text().strip().splitlines()
+    assert len(lines) == 1
+    payload = json.loads(lines[0])
+    assert payload["plan"]["operation"] == "clear_temp"
+    assert payload["origin"] == "recorded"
+
+
+def test_main_returns_1_on_error_result(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = _result(plan=None, errors=["planner: boom"])
+
+    def fake_run_live_plan(**kwargs: Any) -> LivePlanResult:
+        return result
+
+    def fake_build_live_evidence(policy: object, **kw: object) -> FakeEvidence:
+        return _fake_evidence()
+
+    def fake_load_policy(path: object = None) -> Policy:
+        return _policy()
+
+    rc = main(
+        ["--fault", "disk_temp_files"],
+        _run_live_plan=fake_run_live_plan,
+        _build_live_evidence=fake_build_live_evidence,
+        _load_policy=fake_load_policy,
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["errors"] == ["planner: boom"]
