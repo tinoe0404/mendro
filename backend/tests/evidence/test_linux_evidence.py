@@ -122,6 +122,20 @@ def test_path_info_rejects_symlink_whose_resolved_target_is_outside_scope(
     with pytest.raises(EvidenceError, match="outside scope"):
         source.path_info(str(link))
 
+    # Relative symlink escape via ..
+    rel = allowed / "rel.txt"
+    rel.symlink_to(Path("..") / "outside.txt")
+    with pytest.raises(EvidenceError, match="outside scope"):
+        source.path_info(str(rel))
+
+    # Symlink chain that escapes scope
+    mid = allowed / "mid.txt"
+    mid.symlink_to(outside)
+    chain = allowed / "chain.txt"
+    chain.symlink_to(mid)
+    with pytest.raises(EvidenceError, match="outside scope"):
+        source.path_info(str(chain))
+
 
 def test_path_info_returns_bounded_non_symlink_following_directory_walk_inside_scope_root(
     tmp_path: Path,
