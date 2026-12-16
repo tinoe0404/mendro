@@ -86,6 +86,12 @@ def execute_guard(
     if approval.plan_hash != plan_hash(plan):
         return _refuse(ReasonCode.APPROVAL_TAMPERED, "Plan hash does not match the approval")
 
+    if approval.policy_version != policy.version:
+        return _refuse(
+            ReasonCode.APPROVAL_TAMPERED,
+            "Policy version changed since the approval was issued",
+        )
+
     if clock.now() > approval.expires_at:
         return _refuse(ReasonCode.APPROVAL_EXPIRED, "Approval has expired")
 
