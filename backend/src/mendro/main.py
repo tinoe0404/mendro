@@ -12,8 +12,6 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-import psutil
-
 from mendro.collector.collector import Collector
 from mendro.collector.fanout import FanOutExporter
 from mendro.collector.otel import OtelSampleExporter
@@ -167,14 +165,17 @@ def build_tracker_feed(
     The LinuxEvidenceSource is scoped to policy filesystem scope roots only.
     The feed never calls metrics(), so metrics_provider is a fail-closed stub.
     """
+    import os
+
     scope_roots = policy_scope_roots(policy)
 
     def _metrics_unavailable() -> Sample:
         raise EvidenceError("metrics not wired for tracker feed evidence source")
 
+    total_ram_bytes = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
     evidence = LinuxEvidenceSource(
         metrics_provider=_metrics_unavailable,
-        total_ram_bytes=int(psutil.virtual_memory().total),
+        total_ram_bytes=total_ram_bytes,
         scope_roots=list(scope_roots),
     )
     folder_tracker = FolderGrowthTracker(clock=clock)

@@ -20,6 +20,7 @@ from mendro.detector.service import DetectorService
 from mendro.detector.step import DetectionStep
 from mendro.evidence.linux import LinuxEvidenceSource
 from mendro.main import (
+    CompositeFlagProvider,
     Pipeline,
     build_collector_service,
     build_pipeline,
@@ -417,6 +418,7 @@ def test_build_pipeline_wires_shared_llm_flag_into_collector_and_tracker_feed(
 
         # collector sees the same llm flag via composite
         flags = pipeline.collector_service._collector._flags
+        assert isinstance(flags, CompositeFlagProvider)
         assert flags.llm_flags is llm_flags  # same object the recorder would use
         assert flags.llm_running() is False
         llm_flags.set_running(True)
