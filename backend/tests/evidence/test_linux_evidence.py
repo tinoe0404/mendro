@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
 import subprocess
 from pathlib import Path
@@ -192,7 +193,7 @@ def test_path_info_directory_walk_respects_deadline(tmp_path: Path) -> None:
     root = tmp_path / "logs"
     root.mkdir()
     (root / "a.log").write_bytes(b"abc")
-    ticks = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    ticks = itertools.count(start=0.0, step=1.0)
     source = LinuxEvidenceSource(
         metrics_provider=_sample,
         command_runner=FakeRunner().run,
@@ -306,7 +307,6 @@ def test_backup_info_rejects_target_outside_scope(tmp_path: Path) -> None:
     source = _source(tmp_path, scope_roots=[str(allowed)])
     with pytest.raises(EvidenceError, match="outside scope"):
         source.backup_info(str(outside))
-
 
 
 def test_backup_info_enforces_sha256_size_cap(tmp_path: Path) -> None:
@@ -514,8 +514,6 @@ def test_process_info_missing_keys_default_safely(tmp_path: Path) -> None:
         source.process_info("shopapp.service")
 
 
-
-
 def test_default_cgroup_pids_reader_rejects_unsafe_control_group() -> None:
     with pytest.raises(EvidenceError):
         _default_cgroup_pids_reader("/../etc")
@@ -571,7 +569,6 @@ def test_process_info_running_forking_unit_with_no_mainpid_and_no_cgroup_has_cle
     source = _source(tmp_path, command_runner=runner.run)
     with pytest.raises(EvidenceError, match=r"Process not found for unit: shopapp\.service"):
         source.process_info("shopapp.service")
-
 
 
 def test_service_state_rejects_invalid_unit_name_before_systemctl(tmp_path: Path) -> None:

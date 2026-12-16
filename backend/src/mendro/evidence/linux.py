@@ -201,6 +201,8 @@ class LinuxEvidenceSource(EvidenceSource):
 
     def service_state(self, name: str) -> dict[str, Any]:
         self._validate_unit_name(name)
+        # Deliberate: systemctl is-active exits non-zero for inactive/failed units;
+        # stdout still carries the state, so we do not treat non-zero as an error.
         active = self._run(["systemctl", "is-active", "--", name])
         active_state = (active.stdout or "").strip() or "unknown"
         show = self._run(
