@@ -170,7 +170,7 @@ No command below exists today. Do not invent commands. Each task requires tests 
 | H1 | Read-only LinuxEvidenceSource | Module/class implementing `EvidenceSource` + tests | All 6 methods work with fakes/real-safe tests; no write commands; timeouts/errors mapped; `process_info` returns `ram_pct`; `path_info` returns `size_bytes` for watched dirs per agreed rule | Approve H1 plan before code |
 | H2 | Live tracker feed | Feed component wiring FolderGrowthTracker/ProcessMemoryTracker to real evidence/clock + tests | `sample_from_evidence` called for policy scope roots (`/sandbox/app/tmp`, `/sandbox/app/logs`, `shopapp.service`); no fabricated values; `llm_running` handling documented/tested | Approve H2 plan after H1 |
 | H3 | Live planning CLI/harness | CLI command (name TBD) that builds real evidence + planner chain and prints/records plan JSON + evidence summary; no execution | Runs in VM on one fault type; records output under `evaluation/v3/`; never executes plan | Approve H3 plan after H2 |
-| H4 | LLM latency measurement CLI/harness | CLI command (name TBD) for real Ollama runs with model tag arg, warm/cold runs, JSONL output | Records model tag, digest, fault type, prompt/build/validate/total ms, accepted/rejected, llm_running; supports `qwen2.5:7b` and one 3-4B tag | Approve H4 plan after H1/H2 |
+| H4 | LLM latency measurement CLI/harness | CLI command (name TBD) for real Ollama runs with model tag arg, warm/cold runs, JSONL output | Runs in the same process as the collector (shares the same `LLMFlagProvider`/in-process Event) so `Sample.llm_running` is truthful; records model tag, digest, fault type, prompt/build/validate/total ms, accepted/rejected, llm_running; supports `qwen2.5:7b` and `qwen2.5:3b` | Approve H4 plan after H1/H2 |
 | H5 | Evidence bundle procedure/script | Script or checklist command(s) | Collects DB count, heartbeat tail, tracker/plan/latency artifacts, and produces a paste-back list labelled `VM output` | Approve with runbook |
 
 ---
@@ -180,20 +180,22 @@ No command below exists today. Do not invent commands. Each task requires tests 
 ### 8.1 Model tags
 
 - Primary candidate: `qwen2.5:7b` (`LLMSettings.model_tag` default).
-- Fallback candidate: one `3-4B` instruct tag available in Ollama on the VM (exact tag recorded at run time; do not guess).
+- Fallback candidate (pre-chosen): `qwen2.5:3b` (3-4B class). Pull it in Part 1 before any measurement so the choice is not made after seeing 7B numbers.
 - Embedding model: `nomic-embed-text` (already configured; needed for RAG path).
 
 ### 8.2 Decision rule (recorded BEFORE measuring)
 
-The model-size choice follows this rule:
+The model-size choice follows this rule (this rule is committed in docs before any measurement):
 
 1. Run `qwen2.5:7b` first.
 2. For each fault type used in the measurement, perform 1 cold/load run (reported separately) and at least 3 warm runs.
 3. Compute median warm total planning latency for `qwen2.5:7b`.
 4. **Choose `qwen2.5:7b`** if median warm total planning latency is < 30 seconds **and** there are no resource-gate refusals and no Ollama timeout/error on warm runs.
-5. **Otherwise measure one 3-4B instruct tag** with the same procedure.
-6. **Choose the 3-4B tag** if its median warm total planning latency is < 30 seconds and it has no resource-gate refusals/timeouts on warm runs.
+5. **Otherwise measure `qwen2.5:3b`** with the same procedure.
+6. **Choose `qwen2.5:3b`** if its median warm total planning latency is < 30 seconds and it has no resource-gate refusals/timeouts on warm runs.
 7. If neither candidate meets the rule, do not guess a default: record measurements and escalate as a developer decision.
+
+**Timeout note:** `LLMSettings.read_timeout_s` is `30.0` seconds (real default in `config/settings.py`), which is the same as the 30 s decision threshold. A run that would be "just over 30 s" may appear as a timeout/error instead of a slow measured value. H4 must record timeout/error distinctly and the runbook must report this limitation; do not silently change `read_timeout_s`.
 
 The choice is recorded in a decision record with the raw numbers. No code default is changed without that record.
 
@@ -205,11 +207,13 @@ Per run: timestamp, model tag, model digest (if available), fault type, cold/war
 
 ## 9. No false detection while LLM runs (`llm_running`)
 
-- `LLMFlagProvider` (`backend/src/mendro/planners/llm_flags.py`) is the real flag source.
+- `LLMFlagProvider` (`backend/src/mendro/planners/llm_flags.py`) is the real in-process flag source (`threading.Event`).
 - `Collector` stores `llm_running=self._flags.llm_running()` in `Sample`.
 - `LocalLLMRecorder` sets the flag active during generation (`llm_running` guard path already exists).
 - V3 must use one shared `LLMFlagProvider` instance anywhere collector and recorder run together.
+- **Same-process requirement:** H4 (and any LLM-load probe used for the Part 3 proof) must run in the same process as the collector so the in-process Event is visible to sample collection. A separate CLI process cannot set the collector's `llm_running` flag.
 - V3 proof: a no-fault LLM-load-only run shows samples with `llm_running=true` during load and no false incident confirmation / no false planning action attributable to LLM CPU/RAM use.
+- The Part 3 query must check `detection_level` / incident evidence for samples where `llm_running=1` during the probe window (not just the count of `llm_running=1` rows).
 - The exact detector/planning suppression rule for `llm_running=true` samples is an implementation decision (see Ambiguities) but the acceptance check is mandatory.
 
 ---
@@ -223,9 +227,9 @@ Detailed copy-paste steps are in `docs/V3_VM_RUNBOOK.md`. This section is the hi
 - Part 0: prerequisites, UTM snapshot, `git pull`, `make check`.
 - Part 1: install Ollama in VM, pull `qwen2.5:7b` and `nomic-embed-text`, loopback-only check.
 - Part 2: baseline `mendro.run` no fault (uses real command).
-- Part 3: LLM-load-only no-fault check (**BLOCKED** until H4 or an approved manual probe exists).
+- Part 3: LLM-load-only no-fault check (**BLOCKED** until H4 exists) because `llm_running` is an in-process Event and the probe must share collector process.
 - Part 4: five faults one at a time (`make fault-temp/logs/memory/db/config` + `make reset`) with planning capture (**BLOCKED** until H1-H3 exist).
-- Part 5: latency measurement and model-size decision by Section 8.2 (**BLOCKED** until H4 exists).
+- Part 5: latency measurement and model-size decision by Section 8.2 (**BLOCKED** until H4 exists); rule committed before measurement; `qwen2.5:3b` pre-chosen fallback.
 - Part 6: evidence bundle (`metric_sample` count, journal, artifacts) labelled `VM output`.
 - Part 7: rollback/cleanup.
 
@@ -271,7 +275,7 @@ This keeps the mutation dataset honest while growing real LLM coverage.
 | V3-D3 | Real EvidenceSource is read-only and minimal | Proposed | Implements existing `EvidenceSource`; no action methods. |
 | V3-D4 | Folder/process trackers fed through real tracker APIs (`sample_from_evidence` / `record`) using read-only evidence | Proposed | Aggregate `Sample` lacks per-folder size and per-process RAM%. |
 | V3-D5 | One shared `LLMFlagProvider` instance for collector flags and recorder active window | Proposed | Needed for consistent `llm_running`. |
-| V3-D6 | Model-size rule is fixed before measurement: choose `qwen2.5:7b` if median warm total < 30s and no resource-gate refusals/timeouts on warm runs; otherwise evaluate one 3-4B tag by same rule; if neither passes, escalate to developer decision | Proposed | No default change without numbers. |
+| V3-D6 | Model-size rule is fixed before measurement: choose `qwen2.5:7b` if median warm total < 30s and no resource-gate refusals/timeouts on warm runs; otherwise evaluate `qwen2.5:3b` by same rule; if neither passes, escalate to developer decision | Proposed | Pre-chosen fallback is `qwen2.5:3b`; rule committed before measurement; `read_timeout_s=30.0` equals threshold (report timeout limitation). |
 | V3-D7 | New recorded plans are developer-labelled valid/invalid before dataset use | Fixed | ENGINEERING.md §9. |
 | V3-D8 | `memory_leak` missing designed bad row handled by reviewed recorded plans, not silent dataset edits | Proposed | Decision record required before any mutation-row change. |
 | V3-D9 | V3 evidence bundle includes latency table + llm_running false-detection check + per-fault plan outputs | Proposed | Minimum Objective 2 proof. |
@@ -287,9 +291,9 @@ This keeps the mutation dataset honest while growing real LLM coverage.
 | A2 | `process_info(name)` name mapping | Policy/matcher pass `shopapp.service` but process may be named `uvicorn`/`python` | H1 accepts service name and resolves to process(es) deterministically; document mapping |
 | A3 | How multiple same-name processes are aggregated | Affects `ram_pct`/rise | Sum RSS and compute RAM% against total RAM, or report max; choose one rule and test it |
 | A4 | `service_state(name)` busy signal source | `busy` absent is allowed but less informative | Omit `busy` unless sourced from a real read-only signal; never guess |
-| A5 | Detector/planning suppression rule for `llm_running=true` | "No false detection while model runs" needs a concrete boundary | Do not count `llm_running=true` samples toward incident confirmation/planning evidence; implement/tests in H2/H3 |
-| A6 | Which 3-4B fallback tag is installed | Decision rule needs a real candidate | Developer picks installed Ollama tag at V3 time; record exact tag |
-| A7 | LLMSettings read timeout (30s) may be too low for 7B VM runs | Can create false timeout failures | Measure with current setting first; if timeout is the limiter, record as evidence and propose a settings decision (no silent change) |
+| A5 | Detector/planning suppression rule for `llm_running=true` | "No false detection while model runs" needs a concrete boundary | Do not count `llm_running=true` samples toward incident confirmation/planning evidence; H4 probe must share process/Event with collector; implement/tests in H2/H3/H4 |
+| A6 | Which 3-4B fallback tag is installed | Decision rule needs a real candidate | Pre-chosen as `qwen2.5:3b`; pull in Part 1 before measurement. If unavailable, record exact available tag and get developer approval before substituting. |
+| A7 | `LLMSettings.read_timeout_s=30.0` equals the 30 s decision threshold | A run just over 30 s may time out instead of producing a measured latency | H4 records timeout/error distinctly; report limitation; no silent settings change. |
 | A8 | `config_error` / `memory_leak` live fault evidence for planning may need process/service mapping details | Real VM fault behaviour differs by process name | Exercise all five faults; if a case is blocked by missing harness mapping, record as blocked with output |
 | A9 | H5 manual vs scripted evidence bundle | Affects repeatability | Manual checklist acceptable for V3 if commands are exact; script optional |
 

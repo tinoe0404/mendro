@@ -10,15 +10,18 @@ Simple numbered copy-paste checklist for a non-expert. **One command per code bl
 - Copy outputs back to chat and label them **`VM output, pasted by developer`**.
 - Snapshots are taken in the **UTM app** on the Mac (not multipass). Power off the VM before taking a UTM snapshot unless the step says otherwise.
 
-**Real names used by this runbook:**
+**Real names/flags verified (from repo):**
 - VM: `mendro-vm` (UTM/QEMU), SSH: `ssh mendro@192.168.64.2` (adjust only if your VM IP differs).
-- Agent runner: `python -m mendro.run` (`backend/src/mendro/run.py`).
-- DB table: `metric_sample` in SQLite DB (`.local/mendro.db` or `/var/lib/mendro/mendro.db` depending on command).
+- Agent runner: `python -m mendro.run` (`backend/src/mendro/run.py`). Real flags: `--db-path`, `--disk-path`, `--interval-s`, `--policy`, `--log-level`, `--heartbeat-s`.
+- DB table: `metric_sample` in SQLite DB.
 - Policy scope roots: `/sandbox/app/tmp`, `/sandbox/app/logs`, `shopapp.service`, `postgresql.service`, `/sandbox/app/config`.
-- Fault targets: `make fault-temp`, `make fault-logs`, `make fault-memory`, `make fault-db`, `make fault-config`, `make fault-stop`, `make reset`.
-- Model tags: `qwen2.5:7b` (primary), `nomic-embed-text` (embedding).
+- Fault make targets (real): `make fault-temp`, `make fault-logs`, `make fault-memory`, `make fault-db`, `make fault-config`, `make fault-stop`, `make reset`.
+- Fault CLI real duration flag: `python -m testbed.faults <fault> run --mode accelerated --duration-s <N>` (real `--duration-s`, range 1..3600; no `--max-duration` flag exists).
+- Model tags: `qwen2.5:7b` (primary), `qwen2.5:3b` (pre-chosen 3-4B fallback), `nomic-embed-text` (embedding).
 
-**BLOCKED commands:** V3 live-planning and latency-measurement CLI commands do not exist yet. Steps that need them are marked **BLOCKED (H1-H4)** and must not be guessed.
+**BLOCKED commands:** V3 live-planning and latency-measurement CLI commands do not exist yet. Steps needing them are marked **BLOCKED (H1-H4)**. Do not invent commands.
+
+**H4 same-process rule:** `llm_running` is an in-process `threading.Event` (`LLMFlagProvider`). Any H4/LLM-load probe must run in the same process as the collector, or `llm_running=1` will not appear in collected samples.
 
 ---
 
@@ -31,27 +34,27 @@ Simple numbered copy-paste checklist for a non-expert. **One command per code bl
 ```bash
 df -h /
 ```
-- **Expected output:** Enough free space for a UTM snapshot (several GB free).
+- **Expected output:** Several GB free.
 - **If it fails:** Stop and paste the output to chat.
 
 ### Step 0.2 — Take a clean UTM snapshot
 - **Where:** Mac (UTM app)
-- **Why:** You need a safe rollback point before V3.
+- **Why:** Safe rollback point before V3.
 - **Command:**
 ```text
 In UTM: power off mendro-vm, then take snapshot named "before-v3".
 ```
-- **Expected output:** UTM shows snapshot `before-v3`.
+- **Expected output:** Snapshot `before-v3` exists.
 - **If it fails:** Stop and paste the output to chat.
 
 ### Step 0.3 — Boot VM and SSH in
 - **Where:** Mac
-- **Why:** All VM steps are run over SSH.
+- **Why:** All VM steps run over SSH.
 - **Command:**
 ```bash
 ssh mendro@192.168.64.2
 ```
-- **Expected output:** A shell prompt inside `mendro-vm`.
+- **Expected output:** Shell prompt inside `mendro-vm`.
 - **If it fails:** Stop and paste the output to chat.
 
 ### Step 0.4 — Confirm VM disk space
@@ -61,32 +64,72 @@ ssh mendro@192.168.64.2
 ```bash
 df -h /
 ```
-- **Expected output:** Enough free space (at least ~15 GB free recommended before pulling models).
+- **Expected output:** At least ~15 GB free recommended before pulling models.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 0.5 — Go to repo
+### Step 0.5 — Confirm mendro-agent is stopped
 - **Where:** VM
-- **Why:** All project commands run from the repo root.
+- **Why:** Avoid two collectors writing to the same DB.
+- **Command:**
+```bash
+sudo systemctl stop mendro-agent.service || true
+```
+- **Expected output:** No error; service stopped or not running.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 0.6 — Confirm shopload is running
+- **Where:** VM
+- **Why:** Baseline load should be present for realistic planning signals.
+- **Command:**
+```bash
+sudo systemctl is-active shopload.service
+```
+- **Expected output:** `active`.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 0.7 — Go to repo
+- **Where:** VM
+- **Why:** Commands run from repo root.
 - **Command:**
 ```bash
 cd ~/mendro
 ```
-- **Expected output:** Prompt changes to `~/mendro`.
+- **Expected output:** Prompt in `~/mendro`.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 0.6 — Pull latest code
+### Step 0.8 — Fetch and checkout V3 branch
 - **Where:** VM
-- **Why:** VM must run the approved V3 code/docs.
+- **Why:** VM must run the V3 branch code/docs.
 - **Command:**
 ```bash
-git pull
+git fetch --all
 ```
-- **Expected output:** Repo updates cleanly (or “Already up to date.”).
+- **Expected output:** Fetch completes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 0.7 — Run checks in VM
+### Step 0.9 — Checkout the V3 branch
 - **Where:** VM
-- **Why:** Confirm the code is healthy before live runs.
+- **Why:** Use the approved V3 branch.
+- **Command:**
+```bash
+git checkout phase-V3-live-planning
+```
+- **Expected output:** `Switched to branch 'phase-V3-live-planning'` or already on it.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 0.10 — Pull latest V3 branch
+- **Where:** VM
+- **Why:** Get latest committed docs/harness code.
+- **Command:**
+```bash
+git pull --ff-only
+```
+- **Expected output:** Up to date / fast-forward.
+- **If it fails:** Stop and paste the output to chat. **Push needs developer approval** before remote updates exist.
+
+### Step 0.11 — Run checks in VM
+- **Where:** VM
+- **Why:** Confirm code is healthy before live runs.
 - **Command:**
 ```bash
 make check
@@ -98,19 +141,39 @@ make check
 
 ## Part 1 — Install Ollama in the VM (loopback only)
 
-### Step 1.1 — Download and install Ollama
+### Step 1.1 — Download Ollama install script for review
 - **Where:** VM
-- **Why:** V3 needs a local Ollama server on loopback.
+- **Why:** Do not pipe an unseen script directly to shell without review.
 - **Command:**
 ```bash
-curl -fsSL https://ollama.com/install.sh | sh
+curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh
+```
+- **Expected output:** Script saved to `/tmp/ollama-install.sh`.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 1.2 — Review the downloaded script
+- **Where:** VM
+- **Why:** Developer confirms what will run with sudo.
+- **Command:**
+```bash
+less /tmp/ollama-install.sh
+```
+- **Expected output:** You can inspect the script; press `q` to exit.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 1.3 — Run the reviewed install script (developer runs; needs sudo)
+- **Where:** VM
+- **Why:** Install Ollama service locally. This needs full sudo/root privileges; the developer runs it.
+- **Command:**
+```bash
+sudo sh /tmp/ollama-install.sh
 ```
 - **Expected output:** Ollama installs successfully.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 1.2 — Confirm Ollama service is running
+### Step 1.4 — Confirm Ollama service is active
 - **Where:** VM
-- **Why:** The recorder talks to local Ollama.
+- **Why:** Recorder needs local Ollama.
 - **Command:**
 ```bash
 systemctl is-active ollama
@@ -118,203 +181,259 @@ systemctl is-active ollama
 - **Expected output:** `active`
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 1.3 — Loopback-only check
+### Step 1.5 — Loopback-only check
 - **Where:** VM
-- **Why:** Ollama must not be exposed on a non-loopback interface.
+- **Why:** Ollama must not be exposed externally.
 - **Command:**
 ```bash
 ss -ltnp | grep 11434 || true
 ```
-- **Expected output:** A listener on `127.0.0.1:11434` (or `::1:11434`); no `0.0.0.0:11434` and no external bind.
+- **Expected output:** Listener on `127.0.0.1:11434` or `::1:11434` only; no `0.0.0.0:11434`.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 1.4 — Pull primary model (`qwen2.5:7b`)
+### Step 1.6 — Pull primary model (`qwen2.5:7b`)
 - **Where:** VM
-- **Why:** Primary V3 model candidate (default in `LLMSettings.model_tag`).
+- **Why:** Primary candidate (default `LLMSettings.model_tag`).
 - **Command:**
 ```bash
 ollama pull qwen2.5:7b
 ```
-- **Expected output:** Model download completes. **Size warning:** large download (several GB).
+- **Expected output:** Download completes. **Size warning:** several GB.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 1.5 — Pull embedding model (`nomic-embed-text`)
+### Step 1.7 — Pull pre-chosen fallback model (`qwen2.5:3b`)
 - **Where:** VM
-- **Why:** RAG embedding model used by recorder path.
+- **Why:** Fallback is pre-chosen before measurement (V3-D6 rule); do not pick after seeing 7B results.
+- **Command:**
+```bash
+ollama pull qwen2.5:3b
+```
+- **Expected output:** Download completes.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 1.8 — Pull embedding model (`nomic-embed-text`)
+- **Where:** VM
+- **Why:** RAG embedding model.
 - **Command:**
 ```bash
 ollama pull nomic-embed-text
 ```
-- **Expected output:** Model download completes.
+- **Expected output:** Download completes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 1.6 — Confirm models are installed
+### Step 1.9 — Confirm installed models
 - **Where:** VM
-- **Why:** Make sure both tags exist before V3 runs.
+- **Why:** Ensure required tags exist.
 - **Command:**
 ```bash
 ollama list
 ```
-- **Expected output:** Lines showing `qwen2.5:7b` and `nomic-embed-text`.
+- **Expected output:** Shows `qwen2.5:7b`, `qwen2.5:3b`, and `nomic-embed-text`.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 1.10 — Power off and take UTM snapshot `ollama-ready`
+- **Where:** VM then Mac (UTM app)
+- **Why:** Save the installed-model state before V3 runs.
+- **Command:**
+```bash
+sudo poweroff
+```
+- **Expected output:** VM powers off. Then in UTM take snapshot `ollama-ready`, boot VM, SSH back in.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
 
 ## Part 2 — Baseline run, no fault
 
-### Step 2.1 — Clean local V3 output dirs
-- **Where:** VM
-- **Why:** Keep V3 artifacts separate and easy to copy.
+### Step 2.1 — Reconnect and go to repo
+- **Where:** Mac/VM
+- **Why:** Continue after snapshot reboot.
 - **Command:**
 ```bash
-mkdir -p evaluation/v3
+ssh mendro@192.168.64.2
+```
+- **Expected output:** Shell prompt inside VM.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 2.2 — Prepare output directory
+- **Where:** VM
+- **Why:** Keep V3 artifacts separate.
+- **Command:**
+```bash
+mkdir -p ~/mendro/evaluation/v3
 ```
 - **Expected output:** No error.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 2.2 — Remove old local DB (only if starting fresh)
+### Step 2.3 — Remove old local DB (fresh baseline)
 - **Where:** VM
-- **Why:** Avoid mixing old samples into a V3 baseline.
+- **Why:** Avoid mixing old samples.
 - **Command:**
 ```bash
-rm -f .local/mendro.db .local/mendro.db.lock
+rm -f ~/mendro/.local/mendro.db ~/mendro/.local/mendro.db.lock
 ```
 - **Expected output:** No error.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 2.3 — Run collector+detector baseline (no fault)
+### Step 2.4 — Run collector+detector baseline (fixed 10-minute window)
 - **Where:** VM
-- **Why:** Confirm the real runner collects samples before any planning test.
+- **Why:** Confirm runner collects real samples with no fault. Fixed duration: 10 minutes.
 - **Command:**
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.run --db-path .local/mendro.db --disk-path /sandbox --heartbeat-s 30
+cd ~/mendro && timeout 600 env PYTHONPATH=backend/src .venv/bin/python -m mendro.run --db-path .local/mendro.db --disk-path /sandbox --heartbeat-s 30 2>&1 | tee evaluation/v3/part2_baseline.log
 ```
-- **Expected output:** Heartbeat lines appear every ~30s with increasing `samples=` and no crash. Let it run for the agreed baseline window, then press `Ctrl+C`.
+- **Expected output:** Heartbeat lines every ~30s, `samples=` increases, no crash. `timeout 600` stops it after 10 minutes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 2.4 — Check sample count
+### Step 2.5 — Check sample count
 - **Where:** VM
-- **Why:** Confirm rows were written to `metric_sample`.
+- **Why:** Confirm rows were written.
 - **Command:**
 ```bash
-sqlite3 .local/mendro.db "SELECT COUNT(*) FROM metric_sample;"
+sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample;"
 ```
-- **Expected output:** A number greater than 0.
+- **Expected output:** Integer > 0.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 2.6 — Check incident/detection levels in baseline
+- **Where:** VM
+- **Why:** Baseline should not show unexpected incident confirmation.
+- **Command:**
+```bash
+sqlite3 ~/mendro/.local/mendro.db "SELECT detection_level, COUNT(*) FROM metric_sample GROUP BY detection_level ORDER BY detection_level;"
+```
+- **Expected output:** Counts by `detection_level` (NULL/0/1/2 as present). Paste for review.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
 
 ## Part 3 — LLM-load-only run with no fault (must show no false incident)
 
-### Step 3.1 — Baseline no-fault agent run (real command)
-- **Where:** VM
-- **Why:** Start from a normal no-fault state.
+**BLOCKED (H4):** `llm_running` is an in-process Event. The probe must run in the same process as the collector. No approved same-process H4 probe command exists yet. Do not run a separate Ollama client and expect `llm_running=1` in `metric_sample`.
+
+### Step 3.1 — Start collector in tmux (session 1)
+- **Where:** VM (SSH session 1 / tmux)
+- **Why:** Keep collector running while probe runs in same-process harness.
 - **Command:**
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.run --db-path .local/mendro.db --disk-path /sandbox --heartbeat-s 30
+tmux new-session -d -s v3 'cd ~/mendro && env PYTHONPATH=backend/src .venv/bin/python -m mendro.run --db-path .local/mendro.db --disk-path /sandbox --heartbeat-s 30 2>&1 | tee evaluation/v3/part3_agent.log'
 ```
-- **Expected output:** Heartbeats show normal `incident=none`/`open` state as appropriate; no fault injected.
+- **Expected output:** tmux session `v3` starts.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 3.2 — LLM-load-only probe (no fault)
+### Step 3.2 — Confirm collector is running
 - **Where:** VM
-- **Why:** Prove model load/inference does not create a false incident.
+- **Why:** Ensure baseline collector is active before probe.
+- **Command:**
+```bash
+tmux ls
+```
+- **Expected output:** `v3` session listed.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 3.3 — Run same-process LLM-load probe (no fault)
+- **Where:** VM
+- **Why:** Trigger LLM load in same process as collector.
 - **Command:**
 ```text
-BLOCKED (H4): no V3 LLM-load/latency command exists. Do not invent a command. Use the approved H4 command when it lands.
+BLOCKED (H4): run the approved H4 same-process probe command. Command does not exist yet.
 ```
-- **Expected output:** Approved command records LLM run(s) while no fault is injected.
+- **Expected output:** H4 probe completes and records llm_running samples.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 3.3 — Confirm no false incident during/after LLM load
+### Step 3.4 — Check llm_running sample count during probe window
 - **Where:** VM
-- **Why:** Acceptance check for `llm_running`.
+- **Why:** Prove collector saw `llm_running=1`.
 - **Command:**
 ```bash
-sqlite3 .local/mendro.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
+sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
 ```
-- **Expected output:** Count > 0 during/after the probe window (shows LLM load was observed). This alone is not enough; also confirm no false incident in heartbeats/logs.
+- **Expected output:** Integer > 0 after an approved probe run.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 3.4 — Capture heartbeat evidence
+### Step 3.5 — Check detection/incident evidence for llm_running samples
 - **Where:** VM
-- **Why:** Show incident state stayed normal (no false fault confirmation).
+- **Why:** `llm_running=1` alone is insufficient; must show no false detection/confirmation.
 - **Command:**
 ```bash
-tail -n 50 .local/mendro.db.lock 2>/dev/null || true
+sqlite3 ~/mendro/.local/mendro.db "SELECT ts, detection_level, anomaly_score, llm_running, during_incident FROM metric_sample WHERE llm_running=1 ORDER BY ts DESC LIMIT 50;"
 ```
-- **Expected output:** This command is not the heartbeat source; use the terminal output you saved. (If using systemd, use `journalctl` in Part 6.)
+- **Expected output:** Rows show `llm_running=1` samples; review `detection_level`/`during_incident` for false incident confirmation. Paste output.
 - **If it fails:** Stop and paste the output to chat.
 
-> Note: the real heartbeat source for manual `mendro.run` is the terminal output. Save/copy it. If running under systemd (`mendro-agent.service`), use `sudo journalctl -u mendro-agent -n 100 --no-pager`.
+### Step 3.6 — Stop the tmux collector
+- **Where:** VM
+- **Why:** End Part 3 cleanly.
+- **Command:**
+```bash
+tmux kill-session -t v3
+```
+- **Expected output:** Session ends.
+- **If it fails:** Stop and paste the output to chat.
 
 ---
 
 ## Part 4 — Five faults, one at a time (plan only; no execution)
 
-**BLOCKED (H1, H2, H3):** there is no live planning command that uses real `LinuxEvidenceSource` and real trackers. Do not use `python -m mendro.planners` for this part because it requires a FakeEvidence JSON scenario (`--scenario`) and is not a live VM evidence run. Do each fault only after H1-H3 are approved and the exact V3 planning command is documented.
+**BLOCKED (H1, H2, H3):** no live planning command exists. Do not use `python -m mendro.planners` for live faults (it requires FakeEvidence JSON `--scenario`). Each fault uses the real make target; planning command is blocked until H3.
 
-For every fault below, follow this pattern:
-1. Inject fault (real make target).
-2. Run the approved V3 live planning command (**BLOCKED until H3**).
-3. Copy the plan/output.
-4. Run `make fault-stop`.
-5. Run `make reset`.
-6. If anything is odd, restore the UTM snapshot.
+Before each fault: confirm clean baseline (`make reset`) and no stray fault.
 
-### Step 4.1 — Fault: disk temp files (`disk_temp_files`)
+For each fault: inject -> wait/check effect (max 5 minutes) -> run approved H3 planning command -> copy output -> `make fault-stop` -> `make reset`.
+
+### Step 4.0 — Clean baseline before fault sequence
 - **Where:** VM
-- **Why:** Exercise temp-growth planning.
-- **Command:**
-```bash
-cd ~/mendro && make fault-temp
-```
-- **Expected output:** Fault starts (accelerated mode per Makefile).
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.2 — Observe temp-fault effect
-- **Where:** VM
-- **Why:** Confirm the fault is active before planning.
-- **Command:**
-```bash
-df -h /sandbox
-```
-- **Expected output:** `/sandbox` usage rises or temp-fill activity is visible.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.3 — Run live planning for temp fault
-- **Where:** VM
-- **Why:** Capture the plan for `disk_temp_files`.
-- **Command:**
-```text
-BLOCKED (H3): run the approved V3 live planning command for fault_type=disk_temp_files. Command does not exist yet.
-```
-- **Expected output:** A recorded FixPlan (or a clear “no plan”) with evidence summary.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.4 — Stop temp fault
-- **Where:** VM
-- **Why:** Never leave a fault active.
-- **Command:**
-```bash
-cd ~/mendro && make fault-stop
-```
-- **Expected output:** Fault process stops.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.5 — Reset after temp fault
-- **Where:** VM
-- **Why:** Return to clean baseline.
+- **Why:** Start from known clean state.
 - **Command:**
 ```bash
 cd ~/mendro && make reset
 ```
-- **Expected output:** Reset completes successfully.
+- **Expected output:** Reset completes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.6 — Fault: disk logs (`disk_logs`)
+### Step 4.1 — Disk temp files inject
 - **Where:** VM
-- **Why:** Exercise log-growth planning.
+- **Why:** Exercise `disk_temp_files`.
+- **Command:**
+```bash
+cd ~/mendro && make fault-temp
+```
+- **Expected output:** Fault starts.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 4.2 — Wait/check effect (temp)
+- **Where:** VM
+- **Why:** Confirm signal before planning. Wait up to 5 minutes; stop early if effect visible.
+- **Command:**
+```bash
+df -h /sandbox
+```
+- **Expected output:** `/sandbox` usage rising.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 4.3 — Live planning (temp) — BLOCKED
+- **Where:** VM
+- **Why:** Capture plan for disk_temp_files.
+- **Command:**
+```text
+BLOCKED (H3): run approved live planning command for fault_type=disk_temp_files. Command does not exist yet.
+```
+- **Expected output:** Plan/no-plan JSON recorded under evaluation/v3/.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 4.4 — Stop and reset (temp)
+- **Where:** VM
+- **Why:** Leave no active fault.
+- **Command:**
+```bash
+cd ~/mendro && make fault-stop && make reset
+```
+- **Expected output:** Both complete.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 4.5 — Disk logs inject
+- **Where:** VM
+- **Why:** Exercise `disk_logs`.
 - **Command:**
 ```bash
 cd ~/mendro && make fault-logs
@@ -322,49 +441,39 @@ cd ~/mendro && make fault-logs
 - **Expected output:** Fault starts.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.7 — Observe log-fault effect
+### Step 4.6 — Wait/check effect (logs)
 - **Where:** VM
-- **Why:** Confirm the fault is active.
+- **Why:** Confirm effect (max 5 min wait window).
 - **Command:**
 ```bash
 df -h /sandbox
 ```
-- **Expected output:** `/sandbox` usage rises.
+- **Expected output:** `/sandbox` usage rising.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.8 — Run live planning for log fault
+### Step 4.7 — Live planning (logs) — BLOCKED
 - **Where:** VM
-- **Why:** Capture the plan for `disk_logs`.
+- **Why:** Capture plan for disk_logs.
 - **Command:**
 ```text
-BLOCKED (H3): run the approved V3 live planning command for fault_type=disk_logs. Command does not exist yet.
+BLOCKED (H3): run approved live planning command for fault_type=disk_logs. Command does not exist yet.
 ```
-- **Expected output:** Plan/no-plan output recorded.
+- **Expected output:** Plan/no-plan JSON recorded.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.9 — Stop log fault
+### Step 4.8 — Stop and reset (logs)
 - **Where:** VM
-- **Why:** Never leave a fault active.
+- **Why:** Clean baseline.
 - **Command:**
 ```bash
-cd ~/mendro && make fault-stop
+cd ~/mendro && make fault-stop && make reset
 ```
-- **Expected output:** Fault process stops.
+- **Expected output:** Both complete.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.10 — Reset after log fault
+### Step 4.9 — Memory leak inject
 - **Where:** VM
-- **Why:** Return to clean baseline.
-- **Command:**
-```bash
-cd ~/mendro && make reset
-```
-- **Expected output:** Reset completes successfully.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.11 — Fault: memory leak (`memory_leak`)
-- **Where:** VM
-- **Why:** Exercise memory-leak planning.
+- **Why:** Exercise `memory_leak`.
 - **Command:**
 ```bash
 cd ~/mendro && make fault-memory
@@ -372,99 +481,79 @@ cd ~/mendro && make fault-memory
 - **Expected output:** Fault starts.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.12 — Observe memory-leak effect
+### Step 4.10 — Wait/check effect (memory)
 - **Where:** VM
-- **Why:** Confirm memory pressure/leak signal.
+- **Why:** Confirm memory pressure (max 5 min wait window).
 - **Command:**
 ```bash
 free -m
 ```
-- **Expected output:** Memory usage changes consistent with the fault.
+- **Expected output:** Memory usage changes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.13 — Run live planning for memory leak
+### Step 4.11 — Live planning (memory_leak) — BLOCKED
 - **Where:** VM
-- **Why:** Capture the plan for `memory_leak`.
+- **Why:** Capture plan for memory_leak.
 - **Command:**
 ```text
-BLOCKED (H3): run the approved V3 live planning command for fault_type=memory_leak. Command does not exist yet.
+BLOCKED (H3): run approved live planning command for fault_type=memory_leak. Command does not exist yet.
 ```
-- **Expected output:** Plan/no-plan output recorded.
+- **Expected output:** Plan/no-plan JSON recorded.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.14 — Stop memory fault
+### Step 4.12 — Stop and reset (memory)
 - **Where:** VM
-- **Why:** Never leave a fault active.
+- **Why:** Clean baseline.
 - **Command:**
 ```bash
-cd ~/mendro && make fault-stop
+cd ~/mendro && make fault-stop && make reset
 ```
-- **Expected output:** Fault process stops.
+- **Expected output:** Both complete.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.15 — Reset after memory fault
+### Step 4.13 — Service down inject
 - **Where:** VM
-- **Why:** Return to clean baseline.
-- **Command:**
-```bash
-cd ~/mendro && make reset
-```
-- **Expected output:** Reset completes successfully.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.16 — Fault: service down (`service_down`)
-- **Where:** VM
-- **Why:** Exercise service-down planning.
+- **Why:** Exercise `service_down`.
 - **Command:**
 ```bash
 cd ~/mendro && make fault-db
 ```
-- **Expected output:** Fault starts (stops PostgreSQL per testbed fault).
+- **Expected output:** Fault starts.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.17 — Observe service-down effect
+### Step 4.14 — Wait/check effect (service down)
 - **Where:** VM
-- **Why:** Confirm the service is down.
+- **Why:** Confirm PostgreSQL down (max 5 min wait window).
 - **Command:**
 ```bash
 systemctl is-active postgresql || true
 ```
-- **Expected output:** `inactive` or `failed` (not `active`) while fault is active.
+- **Expected output:** `inactive` or `failed`.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.18 — Run live planning for service down
+### Step 4.15 — Live planning (service_down) — BLOCKED
 - **Where:** VM
-- **Why:** Capture the plan for `service_down`.
+- **Why:** Capture plan for service_down.
 - **Command:**
 ```text
-BLOCKED (H3): run the approved V3 live planning command for fault_type=service_down. Command does not exist yet.
+BLOCKED (H3): run approved live planning command for fault_type=service_down. Command does not exist yet.
 ```
-- **Expected output:** Plan/no-plan output recorded.
+- **Expected output:** Plan/no-plan JSON recorded.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.19 — Stop service fault
+### Step 4.16 — Stop and reset (service down)
 - **Where:** VM
-- **Why:** Never leave a fault active.
+- **Why:** Clean baseline.
 - **Command:**
 ```bash
-cd ~/mendro && make fault-stop
+cd ~/mendro && make fault-stop && make reset
 ```
-- **Expected output:** Fault process stops.
+- **Expected output:** Both complete.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.20 — Reset after service fault
+### Step 4.17 — Config error inject
 - **Where:** VM
-- **Why:** Return to clean baseline.
-- **Command:**
-```bash
-cd ~/mendro && make reset
-```
-- **Expected output:** Reset completes successfully.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.21 — Fault: config error (`config_error`)
-- **Where:** VM
-- **Why:** Exercise config-error planning.
+- **Why:** Exercise `config_error`.
 - **Command:**
 ```bash
 cd ~/mendro && make fault-config
@@ -472,80 +561,102 @@ cd ~/mendro && make fault-config
 - **Expected output:** Fault starts.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.22 — Observe config-fault effect
+### Step 4.18 — Wait/check effect (config error)
 - **Where:** VM
-- **Why:** Confirm the fault is active.
+- **Why:** Confirm config fault state (max 5 min wait window).
 - **Command:**
 ```bash
 ls -la /sandbox/app/config
 ```
-- **Expected output:** Config files show the injected fault state (per testbed script).
+- **Expected output:** Faulted config state visible.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.23 — Run live planning for config error
+### Step 4.19 — Live planning (config_error) — BLOCKED
 - **Where:** VM
-- **Why:** Capture the plan for `config_error`.
+- **Why:** Capture plan for config_error.
 - **Command:**
 ```text
-BLOCKED (H3): run the approved V3 live planning command for fault_type=config_error. Command does not exist yet.
+BLOCKED (H3): run approved live planning command for fault_type=config_error. Command does not exist yet.
 ```
-- **Expected output:** Plan/no-plan output recorded.
+- **Expected output:** Plan/no-plan JSON recorded.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.24 — Stop config fault
+### Step 4.20 — Stop and reset (config error)
 - **Where:** VM
-- **Why:** Never leave a fault active.
+- **Why:** Clean baseline.
 - **Command:**
 ```bash
-cd ~/mendro && make fault-stop
+cd ~/mendro && make fault-stop && make reset
 ```
-- **Expected output:** Fault process stops.
+- **Expected output:** Both complete.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.25 — Reset after config fault
+### Step 4.21 — Unknown-fault planning probe (no injection)
 - **Where:** VM
-- **Why:** Return to clean baseline.
+- **Why:** Exercise `unknown` path (matcher inference / planner handling) without claiming a fault.
+- **Command:**
+```text
+BLOCKED (H3): run approved live planning command for fault_type=unknown. Command does not exist yet.
+```
+- **Expected output:** Plan/no-plan output recorded; no execution.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 4.22 — Optional bounded fault run (real --duration-s)
+- **Where:** VM
+- **Why:** Use real bounded duration flag when needed (no `--max-duration` exists).
 - **Command:**
 ```bash
-cd ~/mendro && make reset
+cd ~/mendro && PYTHONPATH=. .venv/bin/python -m testbed.faults disk_temp_files run --mode accelerated --duration-s 300
 ```
-- **Expected output:** Reset completes successfully.
+- **Expected output:** Fault runs for up to 300 seconds then stops. Use only when a bounded run is needed.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
 
 ## Part 5 — Latency measurement and model-size decision (by written rule)
 
-**Rule (fixed before measuring):** choose `qwen2.5:7b` if median warm total planning latency is < 30 seconds and there are no resource-gate refusals/timeouts on warm runs; otherwise measure one 3-4B instruct tag with the same procedure and choose it only if it passes the same rule. If neither passes, stop and escalate with the numbers.
+**Rule (committed before measurement):** choose `qwen2.5:7b` if median warm total planning latency is < 30 seconds and there are no resource-gate refusals/timeouts on warm runs; otherwise measure `qwen2.5:3b` with the same procedure and choose it only if it passes the same rule. If neither passes, stop and escalate with numbers.
 
-### Step 5.1 — Measure `qwen2.5:7b`
+**Timeout note:** `LLMSettings.read_timeout_s` is `30.0`s (real default) which equals the 30s rule threshold. A just-over-30s run may appear as timeout/error, not a measured slow value. H4 must record timeout/error distinctly.
+
+### Step 5.1 — Confirm decision rule is committed before measurement
 - **Where:** VM
-- **Why:** Primary model candidate.
+- **Why:** Rule must exist before numbers.
 - **Command:**
-```text
-BLOCKED (H4): run the approved V3 latency-measurement command for model_tag=qwen2.5:7b. Command does not exist yet.
+```bash
+cd ~/mendro && git log --oneline -1 -- docs/V3_LIVE_PLANNING_DESIGN.md docs/V3_VM_RUNBOOK.md
 ```
-- **Expected output:** JSONL/CSV rows with cold/warm runs and latency fields.
+- **Expected output:** Commit hash showing this rule was committed before measurement.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 5.2 — If needed, measure one 3-4B tag
+### Step 5.2 — Measure `qwen2.5:7b` (same-process H4)
 - **Where:** VM
-- **Why:** Fallback candidate only if 7B fails the rule.
+- **Why:** Primary candidate.
 - **Command:**
 ```text
-BLOCKED (H4): run the approved V3 latency-measurement command for the selected 3-4B model tag. Command does not exist yet.
+BLOCKED (H4): run approved same-process latency measurement for model_tag=qwen2.5:7b. Command does not exist yet.
 ```
-- **Expected output:** Same measurement format as Step 5.1.
+- **Expected output:** JSONL/CSV with cold+warm rows.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 5.3 — Record the decision
-- **Where:** VM/Mac (chat)
-- **Why:** The model choice must follow the written rule.
+### Step 5.3 — Measure `qwen2.5:3b` only if rule requires fallback
+- **Where:** VM
+- **Why:** Pre-chosen fallback.
 - **Command:**
 ```text
-No command: paste the latency summary and state which rule outcome applied. Do not choose a model by preference.
+BLOCKED (H4): run approved same-process latency measurement for model_tag=qwen2.5:3b. Command does not exist yet.
 ```
-- **Expected output:** A clear decision: "7B passes rule" / "7B fails rule, 3-4B passes rule" / "neither passes; escalate".
+- **Expected output:** Same format as 5.2.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 5.4 — Record decision
+- **Where:** VM/Mac
+- **Why:** Follow the rule, no preference.
+- **Command:**
+```text
+No command: paste latency summary and state which rule outcome applied.
+```
+- **Expected output:** `7B passes` / `7B fails, 3B passes` / `neither passes; escalate`.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
@@ -554,71 +665,71 @@ No command: paste the latency summary and state which rule outcome applied. Do n
 
 ### Step 6.1 — Sample count
 - **Where:** VM
-- **Why:** Show how much live data was collected.
+- **Why:** Show data volume.
 - **Command:**
 ```bash
-sqlite3 .local/mendro.db "SELECT COUNT(*) FROM metric_sample;"
+sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample;"
 ```
-- **Expected output:** Integer count.
+- **Expected output:** Integer.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 6.2 — LLM-running sample count
+### Step 6.2 — llm_running count
 - **Where:** VM
-- **Why:** Show LLM activity was captured.
+- **Why:** Show LLM activity was observed.
 - **Command:**
 ```bash
-sqlite3 .local/mendro.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
+sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
 ```
-- **Expected output:** Integer count (may be 0 if no LLM probe ran).
+- **Expected output:** Integer.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 6.3 — List V3 artifacts
+### Step 6.3 — llm_running detection/incident rows
 - **Where:** VM
-- **Why:** Confirm recorded outputs exist.
+- **Why:** Evidence for no false detection during LLM load.
 - **Command:**
 ```bash
-ls -lh evaluation/v3 || true
+sqlite3 ~/mendro/.local/mendro.db "SELECT ts, detection_level, anomaly_score, llm_running, during_incident FROM metric_sample WHERE llm_running=1 ORDER BY ts DESC LIMIT 50;"
 ```
-- **Expected output:** Latency/plan artifacts created by approved H3/H4 commands.
+- **Expected output:** Rows for review.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 6.4 — List recorded plans
+### Step 6.4 — List artifacts
 - **Where:** VM
-- **Why:** Confirm plan recordings exist.
+- **Why:** Confirm files exist.
 - **Command:**
 ```bash
-ls -lh evaluation/recorded_plans || true
+find ~/mendro/evaluation/v3 -maxdepth 2 -type f | sort
 ```
-- **Expected output:** JSONL files (if any were recorded).
+- **Expected output:** Artifact file list.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 6.5 — What to paste back to chat
+### Step 6.5 — Paste bundle
 - **Where:** VM/Mac
-- **Why:** The developer needs the evidence in one place.
+- **Why:** One complete evidence package.
 - **Command:**
 ```text
-Paste back: git rev-parse --short HEAD, the outputs of Steps 6.1-6.4, the saved terminal heartbeats, any H3 plan JSON outputs, and the H4 latency summary. Label everything "VM output, pasted by developer".
+Paste: git rev-parse --short HEAD, outputs of 6.1-6.4, relevant evaluation/v3/*.log tails, H3 plan JSON, H4 latency rows. Label all "VM output, pasted by developer".
 ```
-- **Expected output:** A complete evidence bundle in chat.
+- **Expected output:** Complete bundle in chat.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
 
 ## Part 7 — Rollback and cleanup
 
-### Step 7.1 — Stop any running fault
+### Step 7.1 — Stop fault
 - **Where:** VM
-- **Why:** Leave VM safe.
+- **Why:** Leave safe.
 - **Command:**
 ```bash
 cd ~/mendro && make fault-stop || true
 ```
-- **Expected output:** No active fault remains.
+- **Expected output:** No active fault.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 7.2 — Reset testbed
+### Step 7.2 — Reset
 - **Where:** VM
-- **Why:** Leave VM clean.
+- **Why:** Clean testbed.
 - **Command:**
 ```bash
 cd ~/mendro && make reset
@@ -626,32 +737,32 @@ cd ~/mendro && make reset
 - **Expected output:** Reset completes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 7.3 — Stop agent service if you used systemd
+### Step 7.3 — Stop mendro-agent service
 - **Where:** VM
-- **Why:** Avoid stray background runs.
+- **Why:** No stray collector.
 - **Command:**
 ```bash
 sudo systemctl stop mendro-agent.service || true
 ```
-- **Expected output:** Service stopped or not present.
+- **Expected output:** Stopped or not present.
 - **If it fails:** Stop and paste the output to chat.
 
 ### Step 7.4 — Power off VM
 - **Where:** VM
-- **Why:** Safe state before UTM snapshot/restore.
+- **Why:** Safe before UTM snapshot.
 - **Command:**
 ```bash
 sudo poweroff
 ```
-- **Expected output:** SSH session ends; VM powers off.
+- **Expected output:** VM powers off.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 7.5 — UTM snapshot or restore
+### Step 7.5 — UTM snapshot/restore
 - **Where:** Mac (UTM app)
-- **Why:** Save good state or roll back bad state.
+- **Why:** Save or roll back.
 - **Command:**
 ```text
-If V3 run was good: take UTM snapshot "v3-done". If anything is odd: restore snapshot "before-v3".
+If good: take UTM snapshot "v3-done". If odd: restore "before-v3" or "ollama-ready".
 ```
-- **Expected output:** Snapshot taken/restored in UTM.
+- **Expected output:** Snapshot action complete.
 - **If it fails:** Stop and paste the output to chat.
