@@ -12,8 +12,8 @@
 - **Objective 2**: **in progress (Mac phases DONE)** (`T3` DONE `T3-done`, `T4` DONE `T4-done`; `V3` moves after `T7` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md): next `T5` -> `T6` -> `T7` -> `V3` -> `V4`).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
 - **T5 Mutation List**: **DONE** — `docs/mutations.md` approved at `dfa06df` (`33` `designed` + `6` `recorded` rows), `100%` coverage on `verifier/mutations.py`, merged to `main`, tagged `T5-done`.
-- **Objective 3 (Verify)**: `T5` **DONE** (`T5-done`); `T6` design **APPROVED** (2026-12-16, [Decision `0028`](docs/decisions/0028-t6-verifier-contracts-and-placeholders.md)); `T6` implementation in progress on `phase-T6-verifier`.
-- **Next Step**: `T6` Tasks A–E on `phase-T6-verifier`, then the `"review the check logic"` gate (Task F). **`V4` must measure and replace the two fixture-fitted Check 2 placeholders (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`).**
+- **Objective 3 (Verify)**: `T5` **DONE** (`T5-done`); `T6` design **APPROVED** (2026-12-16, [Decision `0028`](docs/decisions/0028-t6-verifier-contracts-and-placeholders.md)); `T6` Tasks A–E **DONE** on `phase-T6-verifier`, awaiting the Task F `"review the check logic"` gate.
+- **Next Step**: Developer reviews the T6 check logic (`checks.py`, `pathing.py`, `verify.py`, `approval.py`); then finish `T6` (`make check`, merge, tag) before starting `T7`. **`V4` must measure and replace the two fixture-fitted Check 2 placeholders (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`).**
 
 ## Build Order (Objectives)
 
@@ -33,7 +33,7 @@
 
 ## Phase T6: Verifier
 - **Design**: [docs/T6_VERIFIER_DESIGN.md](docs/T6_VERIFIER_DESIGN.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md), Decisions `0026`, `0027`).
-- **Status**: **DESIGN APPROVED** (2026-12-16, [Decision `0028`](docs/decisions/0028-t6-verifier-contracts-and-placeholders.md)); implementation Tasks A–E in progress on `phase-T6-verifier`. `docs/mutations.md` stays frozen at `dfa06df`; no edit to `policy.yaml`, `models/` or the mutation list. Two Check 2 values are fixture-fitted placeholders (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`) that **`V4` must measure and replace**.
+- **Status**: **DESIGN APPROVED** (2026-12-16, [Decision `0028`](docs/decisions/0028-t6-verifier-contracts-and-placeholders.md)); Tasks A–E **DONE** on `phase-T6-verifier`; **awaiting Task F `"review the check logic"` gate**. `docs/mutations.md` stays frozen at `dfa06df`; no edit to `policy.yaml`, `models/` or the mutation list. Two Check 2 values are fixture-fitted placeholders (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`) that **`V4` must measure and replace**.
 - **Open for T6 — approved resolutions** (design §4–§8, decisions table §11, ambiguities §12):
   1. Check 2 sample window: one fresh `Sample`, no contract change (`D1`); `ENGINEERING.md` §7 reworded in Decision `0028`.
   2. `memory_leak` Check 2 threshold: `process_info(plan.target)["ram_pct"] >= 80.0` — **fixture-fitted placeholder, `V4` measures it** (`D2`).
@@ -43,13 +43,13 @@
   6. Guard mode `M20`–`M22`: pre-verify `APPROVE`, then `execute_guard` refusal with `TARGET_CHANGED` / `APPROVAL_EXPIRED` / `APPROVAL_TAMPERED` (`D6`, `D7`).
   7. Decision `0027`: checks 2–6 `UNKNOWN` (`SCHEMA_INVALID`) on Check 1 failure, exact `failing_checks = {1}` (`D8`).
   8. Absent `busy` in `service_state` -> `UNKNOWN` (`RISK_UNKNOWN`), never assumed `False` (`A16` as amended); no approved row changes.
-- **T6 Task List** (tests first, one concern per commit; **not started**):
-  - [ ] **Task A**: `test_path_matching.py` (scope equality/prefix/`..`, `**`, units, property tests) — fails only because `verifier/pathing.py` is missing.
-  - [ ] **Task B**: `verifier/pathing.py` + `verifier/checks.py` + `VerifierSettings`; `test_checks.py` passes, `mypy --strict` clean.
-  - [ ] **Task C**: `verifier/verify.py`, `EvidenceTimeout`, `FakeEvidence` timeout type; `test_verify.py` passes.
-  - [ ] **Task D**: `verifier/approval.py` (`plan_hash`, `issue_approval`, `execute_guard`, `GuardResult`); `test_approval.py` passes.
-  - [ ] **Task E**: `test_eval_mutations.py` + `make eval-mutations`; `39/39` rows, verifier coverage `>= 90%`.
-  - [ ] **Task F (Review Gate)**: present `make check` and the `eval-mutations` table; stop and wait.
+- **T6 Task List** (tests first, one concern per commit):
+  - [x] **Task A**: `test_path_matching.py` (scope equality/prefix/`..`, `**`, units, property tests) — failed only on missing `verifier/pathing.py`, then implemented; tests pass, `mypy --strict` clean.
+  - [x] **Task B**: `verifier/pathing.py` + `verifier/checks.py` + `VerifierSettings`; `test_checks.py` and `test_verifier_settings.py` pass, `mypy --strict` clean.
+  - [x] **Task C**: `verifier/verify.py`, `EvidenceTimeout`, `FakeEvidence` timeout type; `test_verify.py` passes (`M12`/`M13` short-circuit, `M18`/`M19`, deadline, `VERIFIER_ERROR`).
+  - [x] **Task D**: `verifier/approval.py` (`plan_hash`, `issue_approval`, `execute_guard`, `GuardResult`); `test_approval.py` passes (`M20`–`M22` semantics, precedence, re-verify).
+  - [x] **Task E**: `test_eval_mutations.py` + `make eval-mutations`; `39/39` rows pass with exact `failing_checks`, verifier coverage `97%` (`>= 90%`); `make check` passed `1097 passed, 8 deselected` at `97%` total.
+  - [ ] **Task F (Review Gate)**: `make check` and the `eval-mutations` table are presented; **stop and wait for developer review of the check logic**.
 
 ---
 
