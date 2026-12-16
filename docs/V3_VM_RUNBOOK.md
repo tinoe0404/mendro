@@ -134,7 +134,7 @@ git pull --ff-only
 ```bash
 make check
 ```
-- **Expected output:** Ends with all tests passing.
+- **Expected output:** Ends with all tests passing. **Note:** `make check` takes about 6 minutes in the VM.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
@@ -255,6 +255,26 @@ ssh mendro@192.168.64.2
 - **Expected output:** Shell prompt inside VM.
 - **If it fails:** Stop and paste the output to chat.
 
+### Step 2.1b — Confirm mendro-agent is stopped after reboot
+- **Where:** VM
+- **Why:** Avoid two collectors writing to the same DB after reboot.
+- **Command:**
+```bash
+sudo systemctl stop mendro-agent.service || true
+```
+- **Expected output:** No error; service stopped or not running.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 2.1c — Confirm shopload is active after reboot
+- **Where:** VM
+- **Why:** Baseline load should be present.
+- **Command:**
+```bash
+sudo systemctl is-active shopload.service
+```
+- **Expected output:** `active`.
+- **If it fails:** Stop and paste the output to chat.
+
 ### Step 2.2 — Prepare output directory
 - **Where:** VM
 - **Why:** Keep V3 artifacts separate.
@@ -265,9 +285,19 @@ mkdir -p ~/mendro/evaluation/v3
 - **Expected output:** No error.
 - **If it fails:** Stop and paste the output to chat.
 
+### Step 2.2b — Ensure local DB directory exists
+- **Where:** VM
+- **Why:** The scratch DB path uses `.local/`.
+- **Command:**
+```bash
+mkdir -p ~/mendro/.local
+```
+- **Expected output:** No error.
+- **If it fails:** Stop and paste the output to chat.
+
 ### Step 2.3 — Remove old local DB (fresh baseline)
 - **Where:** VM
-- **Why:** Avoid mixing old samples.
+- **Why:** Avoid mixing old samples. Note: this scratch DB (`.local/mendro.db`) differs from the systemd service DB (`/var/lib/mendro/mendro.db`).
 - **Command:**
 ```bash
 rm -f ~/mendro/.local/mendro.db ~/mendro/.local/mendro.db.lock
@@ -275,7 +305,17 @@ rm -f ~/mendro/.local/mendro.db ~/mendro/.local/mendro.db.lock
 - **Expected output:** No error.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 2.4 — Run collector+detector baseline (fixed 10-minute window)
+### Step 2.4 — Confirm /sandbox is mounted
+- **Where:** VM
+- **Why:** `mendro.run` and fault scripts expect `/sandbox` to be the mounted testbed filesystem.
+- **Command:**
+```bash
+findmnt /sandbox
+```
+- **Expected output:** `/sandbox` is listed as a mounted filesystem.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 2.5 — Run collector+detector baseline (fixed 10-minute window)
 - **Where:** VM
 - **Why:** Confirm runner collects real samples with no fault. Fixed duration: 10 minutes.
 - **Command:**
@@ -285,7 +325,7 @@ cd ~/mendro && timeout 600 env PYTHONPATH=backend/src .venv/bin/python -m mendro
 - **Expected output:** Heartbeat lines every ~30s, `samples=` increases, no crash. `timeout 600` stops it after 10 minutes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 2.5 — Check sample count
+### Step 2.6 — Check sample count
 - **Where:** VM
 - **Why:** Confirm rows were written.
 - **Command:**
@@ -295,7 +335,7 @@ sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample;"
 - **Expected output:** Integer > 0.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 2.6 — Check incident/detection levels in baseline
+### Step 2.7 — Check incident/detection levels in baseline
 - **Where:** VM
 - **Why:** Baseline should not show unexpected incident confirmation.
 - **Command:**
@@ -601,9 +641,9 @@ BLOCKED (H3): run approved live planning command for fault_type=unknown. Command
 - **Expected output:** Plan/no-plan output recorded; no execution.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.22 — Optional bounded fault run (real --duration-s)
+### Step 4.22 — Optional bounded fault run (real `--duration-s`, no Makefile target)
 - **Where:** VM
-- **Why:** Use real bounded duration flag when needed (no `--max-duration` exists).
+- **Why:** Use real bounded duration flag when needed. Makefile fault targets use `start --mode accelerated` (no duration target); the faults CLI also supports `run --mode accelerated --duration-s <N>` (1..3600). No `--max-duration` flag exists.
 - **Command:**
 ```bash
 cd ~/mendro && PYTHONPATH=. .venv/bin/python -m testbed.faults disk_temp_files run --mode accelerated --duration-s 300
