@@ -3,6 +3,14 @@
 from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from mendro.config.loader import load_policy
+from mendro.config.settings import VerifierSettings
+from mendro.evidence.fake import FakeEvidence
+from mendro.models.core import FixPlan
+from mendro.models.enums import CheckStatus, FaultType, Operation, PlanSource, ReasonCode
 from mendro.verifier.checks import (
     check_action_fits_fault,
     check_can_be_undone,
@@ -11,12 +19,6 @@ from mendro.verifier.checks import (
     check_target_allowed,
     check_well_formed,
 )
-
-from mendro.config.loader import load_policy
-from mendro.config.settings import VerifierSettings
-from mendro.evidence.fake import FakeEvidence
-from mendro.models.core import FixPlan
-from mendro.models.enums import CheckStatus, FaultType, Operation, PlanSource, ReasonCode
 
 POLICY = load_policy()
 SETTINGS = VerifierSettings()
@@ -367,6 +369,35 @@ def test_check_target_allowed_rejects_wrong_unit() -> None:
 
 def test_check_target_allowed_unresolvable_path_is_unknown() -> None:
     evidence = FakeEvidence({})
+    result = check_target_allowed(_plan(), evidence, POLICY)
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.TARGET_UNRESOLVED
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [
+        "/sandbox/app/./tmp",
+        "/sandbox/app/../db",
+        "/sandbox/app/tmp/../tmp",
+    ],
+)
+def test_check_target_allowed_dot_segment_resolved_path_is_unknown(resolved: str) -> None:
+    evidence = FakeEvidence(_path_scenario("/sandbox/app/tmp", resolved))
+    result = check_target_allowed(_plan(), evidence, POLICY)
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.TARGET_UNRESOLVED
+
+
+@given(
+    st.lists(st.sampled_from(["a", "b", "tmp", "db"]), min_size=0, max_size=4),
+    st.sampled_from([".", ".."]),
+)
+def test_check_target_allowed_property_dot_segments_never_pass(
+    prefix_parts: list[str], dot: str
+) -> None:
+    resolved = "/" + "/".join([*prefix_parts, dot, "tmp"])
+    evidence = FakeEvidence(_path_scenario("/sandbox/app/tmp", resolved))
     result = check_target_allowed(_plan(), evidence, POLICY)
     assert result.status is CheckStatus.UNKNOWN
     assert result.reason_code is ReasonCode.TARGET_UNRESOLVED

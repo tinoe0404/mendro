@@ -5,6 +5,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from mendro.verifier.pathing import (
+    has_dot_segments,
     is_absolute_path,
     is_within_scope,
     matches_protected,
@@ -24,6 +25,26 @@ def test_is_absolute_path_requires_leading_slash() -> None:
     assert not is_absolute_path("sandbox/app/tmp")
     assert not is_absolute_path("")
     assert not is_absolute_path("shopapp.service")
+
+
+def test_has_dot_segments_flags_exact_dot_and_dotdot_only() -> None:
+    assert has_dot_segments("/sandbox/app/./tmp")
+    assert has_dot_segments("/sandbox/app/../db")
+    assert has_dot_segments("/sandbox/app/..")
+    assert not has_dot_segments("/sandbox/app/tmp")
+    assert not has_dot_segments("/sandbox/app/.hidden")
+    assert not has_dot_segments("/sandbox/app/tmp..file")
+
+
+def test_scope_rejects_dot_segment_resolved_path() -> None:
+    assert not is_within_scope("/sandbox/app/tmp/../db", "/sandbox/app/tmp")
+    assert not is_within_scope("/sandbox/app/./tmp", "/sandbox/app/tmp")
+
+
+@given(st.lists(st.sampled_from(["a", "b", ".", ".."]), min_size=1, max_size=5))
+def test_has_dot_segments_property(parts: list[str]) -> None:
+    path = "/" + "/".join(parts)
+    assert has_dot_segments(path) is any(part in {".", ".."} for part in parts)
 
 
 def test_scope_root_itself_is_in_scope() -> None:
