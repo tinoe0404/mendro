@@ -7,7 +7,7 @@ FolderGrowthTracker / ProcessMemoryTracker. No writes, no shell strings.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from typing import Protocol
 
 from mendro.matcher.folder_history import FolderGrowthTracker
 from mendro.matcher.process_history import ProcessMemoryTracker
@@ -15,6 +15,11 @@ from mendro.models.clock import Clock
 from mendro.models.core import Policy
 from mendro.models.enums import Operation
 from mendro.models.interfaces import EvidenceSource
+
+
+class _LLMRunningFlag(Protocol):
+    def llm_running(self) -> bool: ...
+
 
 logger = logging.getLogger(__name__)
 
@@ -35,20 +40,20 @@ class LiveTrackerFeed:
         process_tracker: ProcessMemoryTracker,
         clock: Clock,
         policy: Policy,
-        llm_running: Callable[[], bool],
+        llm_flags: _LLMRunningFlag,
     ) -> None:
         self._evidence = evidence
         self._folder_tracker = folder_tracker
         self._process_tracker = process_tracker
         self._clock = clock
-        self._llm_running = llm_running
+        self._llm_flags = llm_flags
         self._folder_paths = _folder_targets(policy)
         self._process_names = _process_targets(policy)
         self.sample_failures: int = 0
 
     def sample_once(self) -> None:
         """Sample watched targets once. Never raises; never fabricates rates."""
-        if self._llm_running():
+        if self._llm_flags.llm_running():
             return
         for path in self._folder_paths:
             try:

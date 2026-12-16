@@ -11,6 +11,7 @@ from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.models.clock import FakeClock
 from mendro.models.core import ActionSpec, Policy
 from mendro.models.enums import FaultType, Operation, Risk
+from mendro.planners.llm_flags import LLMFlagProvider
 
 
 def _policy() -> Policy:
@@ -92,13 +93,14 @@ def test_feed_samples_policy_scope_roots_only() -> None:
     clock = FakeClock(0.0)
     folder = FolderGrowthTracker(clock=clock)
     process = ProcessMemoryTracker(clock=clock)
+    llm_flags = LLMFlagProvider()
     feed = LiveTrackerFeed(
         evidence=_evidence(),
         folder_tracker=folder,
         process_tracker=process,
         clock=clock,
         policy=_policy(),
-        llm_running=lambda: False,
+        llm_flags=llm_flags,
     )
 
     clock.set(0.0)
@@ -120,13 +122,15 @@ def test_feed_skips_when_llm_running() -> None:
     clock = FakeClock(0.0)
     folder = FolderGrowthTracker(clock=clock)
     process = ProcessMemoryTracker(clock=clock)
+    llm_flags = LLMFlagProvider()
+    llm_flags.set_running(True)
     feed = LiveTrackerFeed(
         evidence=_evidence(tmp_size=100, log_size=200, ram_pct=10.0),
         folder_tracker=folder,
         process_tracker=process,
         clock=clock,
         policy=_policy(),
-        llm_running=lambda: True,
+        llm_flags=llm_flags,
     )
 
     clock.set(0.0)
@@ -137,6 +141,37 @@ def test_feed_skips_when_llm_running() -> None:
     assert folder.growth_bytes_per_min("/sandbox/app/tmp") == "unknown"
     assert folder.growth_bytes_per_min("/sandbox/app/logs") == "unknown"
     assert process.ram_rise_pct("shopapp.service") == "unknown"
+    assert feed.sample_failures == 0
+
+
+def test_one_llm_flag_drives_feed_and_shared_flag_state() -> None:
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    llm_flags = LLMFlagProvider()
+    feed = LiveTrackerFeed(
+        evidence=_evidence(),
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        policy=_policy(),
+        llm_flags=llm_flags,
+    )
+
+    # flag off -> feed samples
+    clock.set(0.0)
+    feed.sample_once()
+    clock.set(60.0)
+    feed.sample_once()
+    assert folder.growth_bytes_per_min("/sandbox/app/tmp") != "unknown"
+
+    # same flag on -> feed skips (no new samples recorded)
+    before = folder.growth_bytes_per_min("/sandbox/app/tmp")
+    llm_flags.set_running(True)
+    clock.set(120.0)
+    feed.sample_once()
+    assert llm_flags.llm_running() is True
+    assert folder.growth_bytes_per_min("/sandbox/app/tmp") == before
     assert feed.sample_failures == 0
 
 
@@ -152,7 +187,7 @@ def test_feed_counts_failures_and_logs_without_raising(caplog: pytest.LogCapture
         process_tracker=process,
         clock=clock,
         policy=_policy(),
-        llm_running=lambda: False,
+        llm_flags=LLMFlagProvider(),
     )
 
     with caplog.at_level(logging.WARNING):
@@ -184,7 +219,7 @@ def test_feed_does_not_crash_on_unexpected_exception(caplog: pytest.LogCaptureFi
         process_tracker=process,
         clock=clock,
         policy=_policy(),
-        llm_running=lambda: False,
+        llm_flags=LLMFlagProvider(),
     )
 
     with caplog.at_level(logging.WARNING):

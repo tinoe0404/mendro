@@ -12,11 +12,13 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+import psutil
+
 from mendro.collector.collector import Collector
 from mendro.collector.fanout import FanOutExporter
 from mendro.collector.otel import OtelSampleExporter
 from mendro.collector.own_processes import OwnProcessSet
-from mendro.collector.ports import FlagProvider, NullFlags, SampleExporter
+from mendro.collector.ports import FlagProvider, NullFlags, SampleExporter, TrackerFeed
 from mendro.collector.reader import PsutilReader
 from mendro.collector.service import CollectorService
 from mendro.config.settings import CollectorSettings, DetectorSettings
@@ -26,8 +28,13 @@ from mendro.detector.limits import FixedLimits
 from mendro.detector.retrain import Retrainer
 from mendro.detector.service import DetectorService
 from mendro.detector.step import DetectionStep
+from mendro.evidence.base import EvidenceError
+from mendro.evidence.linux import LinuxEvidenceSource
+from mendro.matcher.folder_history import FolderGrowthTracker
+from mendro.matcher.live_feed import LiveTrackerFeed
+from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.models.clock import Clock, SystemClock
-from mendro.models.core import Policy
+from mendro.models.core import Policy, Sample
 from mendro.storage.sample_repository import SqliteSampleRepository
 
 __all__ = [
@@ -35,6 +42,8 @@ __all__ = [
     "Pipeline",
     "build_collector_service",
     "build_pipeline",
+    "build_tracker_feed",
+    "policy_scope_roots",
     "thresholds_from_policy",
 ]
 
@@ -131,6 +140,55 @@ def thresholds_from_policy(policy: Policy) -> Mapping[str, float]:
     return policy.thresholds
 
 
+def policy_scope_roots(policy: Policy) -> tuple[str, ...]:
+    """Return deduped filesystem policy scope roots (path roots only)."""
+    roots: list[str] = []
+    for spec in policy.actions.values():
+        for root in spec.scope_roots:
+            if root.startswith("/"):
+                roots.append(root)
+    seen: set[str] = set()
+    out: list[str] = []
+    for root in roots:
+        if root not in seen:
+            seen.add(root)
+            out.append(root)
+    return tuple(out)
+
+
+def build_tracker_feed(
+    *,
+    policy: Policy,
+    clock: Clock,
+    llm_flags: FlagProvider,
+) -> LiveTrackerFeed:
+    """Build a read-only LiveTrackerFeed wired with LinuxEvidenceSource.
+
+    The LinuxEvidenceSource is scoped to policy filesystem scope roots only.
+    The feed never calls metrics(), so metrics_provider is a fail-closed stub.
+    """
+    scope_roots = policy_scope_roots(policy)
+
+    def _metrics_unavailable() -> Sample:
+        raise EvidenceError("metrics not wired for tracker feed evidence source")
+
+    evidence = LinuxEvidenceSource(
+        metrics_provider=_metrics_unavailable,
+        total_ram_bytes=int(psutil.virtual_memory().total),
+        scope_roots=list(scope_roots),
+    )
+    folder_tracker = FolderGrowthTracker(clock=clock)
+    process_tracker = ProcessMemoryTracker(clock=clock)
+    return LiveTrackerFeed(
+        evidence=evidence,
+        folder_tracker=folder_tracker,
+        process_tracker=process_tracker,
+        clock=clock,
+        policy=policy,
+        llm_flags=llm_flags,
+    )
+
+
 def build_collector_service(
     settings: CollectorSettings,
     stack: contextlib.ExitStack,
@@ -172,6 +230,8 @@ def build_pipeline(
     thresholds: Mapping[str, float],
     stack: contextlib.ExitStack,
     clock: Clock | None = None,
+    llm_flags: FlagProvider | None = None,
+    policy: Policy | None = None,
 ) -> Pipeline:
     """Build and wire the complete collector and detector pipeline with real adapters.
 
@@ -224,7 +284,12 @@ def build_pipeline(
     detector = Detector.from_settings(settings=detector_settings, limits=limits)
 
     # 4. DetectorFlags bridging detector state back to collector
-    flags = DetectorFlags(detector)
+    incident_flags = DetectorFlags(detector)
+    flags: FlagProvider = (
+        CompositeFlagProvider(incident_flags=incident_flags, llm_flags=llm_flags)
+        if llm_flags is not None
+        else incident_flags
+    )
 
     # 5. Composite FanOutExporter: OTel (if enabled) then DetectionStep
     exporters: list[SampleExporter] = []
@@ -240,6 +305,9 @@ def build_pipeline(
     collector = _build_collector(collector_settings, time_source, flags)
 
     # 7. CollectorService (unstarted)
+    tracker_feed: TrackerFeed | None = None
+    if policy is not None and llm_flags is not None:
+        tracker_feed = build_tracker_feed(policy=policy, clock=time_source, llm_flags=llm_flags)
     collector_service = CollectorService(
         collector=collector,
         store=repo,
@@ -247,6 +315,7 @@ def build_pipeline(
         settings=collector_settings,
         exporter=fanout,
         pruner=repo,
+        tracker_feed=tracker_feed,
     )
 
     # 8. Retrainer querying the repository as TrainingSource
