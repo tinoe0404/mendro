@@ -105,6 +105,15 @@ class SamplePruner(Protocol):
         ...
 
 
+@runtime_checkable
+class TrackerFeed(Protocol):
+    """Protocol for a read-only tracker feed sampled on collector cadence."""
+
+    def sample_once(self) -> None:
+        """Sample tracked targets once."""
+        ...
+
+
 class NullFlags:
     """Default FlagProvider implementation returning False for all flags."""
 
