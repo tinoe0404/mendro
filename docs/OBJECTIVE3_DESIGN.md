@@ -79,7 +79,7 @@ From `backend/pyproject.toml`:
 1. **Own `EvidenceSource` instance:** The verifier reads live state exclusively from its own `EvidenceSource` instance; it never shares an instance with or consumes evidence from the planner or matcher (`ENGINEERING.md` §4).
 2. **`llm_running=false` in Check 2:** Check 2 ("Problem is real") uses only samples where `llm_running` is `false`, preventing false confirmation when the local LLM's own CPU/RAM load raises system readings (`ENGINEERING.md` §6).
 3. **`process_info` for `memory_leak`:** For `memory_leak` faults, Check 2 reads the application's own memory from `EvidenceSource.process_info(name)` (added in `T3` per Decision `0021`), not system-wide `ram_pct`.
-4. **Paths resolved before matching:** Check 4 ("Target allowed") always calls `EvidenceSource.resolve_path(target)` first to resolve symlinks and `..` components, and matches only the resolved path against `protected_targets` and `scope_roots` (never the raw string).
+4. **Paths resolved before matching:** Check 4 ("Target allowed") always calls `EvidenceSource.resolve_path(target)` first, matches only the resolved path against `protected_targets` and `scope_roots` (never the raw string), and returns `UNKNOWN`/`TARGET_UNRESOLVED` if the resolved path is not absolute or contains `.` or `..` segments (Decision `0028` addendum).
 5. **Check 2 is stricter than the matcher (Decision `0028`):** the matcher plans on early signals (`0.5` / `0.2` pct/min disk growth, a `+10.0`-point process RAM rise), while Check 2 requires a confirmed condition (`disk_pct >= 90` or growth `>= 2` pct/min, process RAM `>= 80%`, CPU `>= 90%`). A plan can therefore be correct and still be blocked early. This is a deliberate conservative bias, not a defect, and it **must be reported**: `V3` reports live plans that Check 2 blocked while the fault was still developing, and `V7` reports them as a separate early-block count so they are not misread as planner errors. The `memory_leak` and `config_error` Check 2 values are fixture-fitted placeholders that `V4` must measure and replace.
 
 ---
@@ -93,12 +93,27 @@ All six checks always run in order as pure functions `(plan, evidence, policy) -
 | 1 | Well formed | `operation` in `Operation`, `target` and `parameters` validate | Anything else | Never |
 | 2 | Problem is real | Fresh metrics (`llm_running=false`) cross fault threshold; for `memory_leak`, reads `process_info(name)` | Metrics normal or fault type mismatch | Metrics missing or unreadable |
 | 3 | Action fits the fault | `operation` allows `plan.fault_type` in `policy.yaml` | It does not | Never |
-| 4 | Target allowed | Resolved target is inside `scope_roots` and matches no `protected_targets` pattern | Protected or out of scope | Cannot resolve |
-| 5 | Risk is low | `base_risk`, raised one level if service is busy, is not `high` | Final risk is `high` | Service state unreadable |
+| 4 | Target allowed | Resolved target is inside `scope_roots` and matches no `protected_targets` pattern | Protected or out of scope | Cannot resolve, or resolved path has `.`/`..` segments |
+| 5 | Risk is low | `base_risk`, raised one level if service is busy (absent `busy` is `UNKNOWN`) | Final risk is `high` | Service state unreadable or `busy` absent |
 | 6 | Can be undone | Recovery precondition holds now (quarantine writable, archive space free, unit known, backup checksum OK) | It does not | Cannot check |
 
 - **Decision rule:** any `FAIL` → `BLOCK`; no `FAIL` and any `UNKNOWN` → `DEFER`; all `PASS` → `APPROVE`. Any unhandled exception or timeout is caught by the `DEFER` wrapper (`VERIFIER_ERROR` or `VERIFIER_TIMEOUT`).
-- **`Approval` & `execute_guard`:** binds `plan_hash`, `resolved_target`, `policy_version`, and `expires_at`; re-runs checks and refuses on expiry (`APPROVAL_EXPIRED`), tampering (`APPROVAL_TAMPERED`), or target change (`TARGET_CHANGED`).
+- **`Approval` & `execute_guard`:** binds `plan_hash`, `resolved_target`, `policy_version`, and `expires_at`; re-runs checks and refuses on expiry (`APPROVAL_EXPIRED`), tampering including policy-version change (`APPROVAL_TAMPERED`), or target change (`TARGET_CHANGED`). On failed re-verification the reason is the first `FAIL` for `BLOCK` and the first `UNKNOWN` for `DEFER`.
+
+### 5.1 Carry-forward limits to `V4` and `V5` (Decision `0028` addendum)
+
+These are not implemented in `T6` and must be honoured later:
+
+- **`V4` real `EvidenceSource`:**
+  - map the unit target (e.g. `shopapp.service`) to the real `shopapp` process for `process_info`;
+  - enforce per-call subprocess/socket timeouts and raise `EvidenceTimeout`; `verify_timeout_s = 5.0` is only a cooperative deadline between checks;
+  - measure and replace the fixture-fitted Check 2 placeholders (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`) through a new decision record, never by editing `docs/mutations.md`;
+  - `T6` remains single-sample with no age bound; any `V4` multi-sample window requires a contract addition, scenario support, a decision record, and `VerifierSettings` window values;
+  - `resolve_path` must return absolute canonical paths without `.` or `..` segments.
+- **`V5` executor and approval wiring:**
+  - `T6` provides `issue_approval` and `execute_guard` with no production caller; `V5` must call `execute_guard` before every action for every plan source and refuse to act on any `allowed=false` or guard exception, logging the refusal reason;
+  - issue approvals only from an `APPROVE` decision, carry hash/resolved target/policy version/expiry, honour the TTL, re-verify at guard time, and never reuse a refused approval; a policy-version change is refused as `APPROVAL_TAMPERED`;
+  - no decision or approval cache across executor actions, and the guard is never advisory.
 
 ---
 

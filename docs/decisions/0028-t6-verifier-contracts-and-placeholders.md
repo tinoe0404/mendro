@@ -55,3 +55,23 @@
 - `docs/mutations.md`, `policy.yaml`, `models/core.py`, `models/enums.py` and `models/interfaces.py` are unchanged.
 - `V4` must measure the two placeholder thresholds and must replace them through a new decision record.
 - `V3` and `V7` must report plans that the matcher planned correctly and Check 2 blocked.
+
+## Addendum — 2026-12-16 review: carry-forward limits for `V4` and `V5`
+
+The developer approved the `T6` check logic with these review changes: guard re-verification refusal uses the first `FAIL` for `BLOCK` and the first `UNKNOWN` for `DEFER`; a policy-version mismatch is refused as `APPROVAL_TAMPERED`; a resolved path containing `.` or `..` segments is `UNKNOWN`/`TARGET_UNRESOLVED`; `checks.py` types evidence as `EvidenceSource` and treats non-finite metric values as `UNKNOWN`/`EVIDENCE_MISSING`; error-path tests cover every line of `verifier/`.
+
+`T6` does **not** implement the following; they are binding carry-forward limits on later phases:
+
+### `V4` real `EvidenceSource`
+
+- **Unit-to-process mapping:** `Check 2` for `memory_leak` calls `process_info(plan.target)` with a unit name such as `shopapp.service`. The real `V4` source must map that unit to the actual `shopapp` process; the verifier contract is not changed in `T6`.
+- **Per-call timeouts:** `verify_timeout_s = 5.0` is a cooperative deadline checked between checks, and cannot interrupt a blocking call. The real `V4` source must enforce its own subprocess/socket timeouts and raise `EvidenceTimeout` (`VERIFIER_TIMEOUT`) when they expire.
+- **Measured Check 2 thresholds:** `memory_leak_process_ram_pct = 80.0` and `config_error_cpu_pct = 90.0` are fixture-fitted placeholders. `V4` must measure the real `shopapp` process RAM under a leak and the real spinning-worker CPU level, then replace both through a new decision record. `docs/mutations.md` is never edited to fit them.
+- **Single-sample Check 2 remains the `T6` contract:** no `recent_samples` port and no timestamp age bound exist in `T6`. If `V4` adopts a multi-sample window, it requires a contract addition, `FakeEvidence` scenario support, a decision record, and the `VerifierSettings.sample_window_n` / `min_usable_samples` values populated accordingly.
+- **Canonical resolved paths:** `resolve_path` must return absolute canonical paths without `.` or `..` segments; `Check 4` returns `UNKNOWN`/`TARGET_UNRESOLVED` otherwise.
+
+### `V5` executor and approval wiring
+
+- **Mandatory guard call:** `T6` provides `issue_approval` and `execute_guard` but no production caller. `V5` must call `execute_guard` before every action regardless of plan source, and must not execute when `allowed` is `false` or the guard raises; the refusal `reason_code` goes to the audit log.
+- **Approval issuance and lifetime:** `V5` must issue approvals only from an `APPROVE` decision via `issue_approval`, carry `plan_hash`, `resolved_target`, `policy_version` and `expires_at`, honour the TTL, and re-verify at guard time. Refused approvals are not reused, and a policy-version change is refused as `APPROVAL_TAMPERED`.
+- **No bypass:** `V5` must not cache a decision or approval across an executor action, and must not treat the guard as advisory for any plan source.
