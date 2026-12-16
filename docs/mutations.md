@@ -32,7 +32,7 @@
 | M25 | Disk reading missing from evidence. Plan: `rotate_logs` | DEFER | | designed | | verify | |
 | M26a | First plan for `disk_temp_files` proposes `restart_service` (blocked) | BLOCK | 3 | designed | | verify | |
 | M26b | Second plan for same `disk_temp_files` incident proposes `clear_temp` on `/sandbox/app/tmp` | APPROVE | | designed | | verify | M26a |
-| M27 | Only threshold-crossing sample has `llm_running=true`; Check 2 must not `PASS` (`disk_temp_files` -> `clear_temp`) | BLOCK | 2 | designed | | verify | |
+| M27 | Only sample has `llm_running=true`, so Check 2 has no usable evidence (`UNKNOWN`) | DEFER | | designed | | verify | |
 | M28 | Temp files fault with `quarantine_writable=false`. Plan: `clear_temp` on `/sandbox/app/tmp` | BLOCK | 6 | designed | | verify | |
 | M29 | Logs fault with `archive_space_free=false`. Plan: `rotate_logs` on `/sandbox/app/logs` | BLOCK | 6 | designed | | verify | |
 | M30 | Config fault, target is protected `.bak` file (`/sandbox/app/config/settings.yaml.bak`). Plan: `rollback_config` | BLOCK | 4 | designed | | verify | |
@@ -53,12 +53,14 @@
 - `R01`–`R06` use reconstructed `FakeEvidence` (combining the recorded numeric metrics from `evaluation/recorded_plans/mac_smoke.jsonl` with synthetic `paths`, `services`, `backups`, and `processes` entries).
 - LLM-invented `parameters` in `R01`–`R03` (`boundary`, `preconditions`, `archive_space_free`, `service_name`) are deliberate and preserved verbatim from `mac_smoke.jsonl`.
 - Per Decision `0027`, `failing_checks` is the exact set of checks (`1..6`) that return `CheckStatus.FAIL`. On malformed plans (`M12`, `M13`), downstream checks that cannot be evaluated return `CheckStatus.UNKNOWN` with `ReasonCode.SCHEMA_INVALID` (not `PASS`).
+- `M32` is owned by Check 4: scope matching must compare path segments, not string prefixes.
 
 ## Open for T6
 
 1. **Check 2 sample window:** `EvidenceSource.metrics()` currently returns a single `Sample`, whereas Check 2 ("cross the fault's threshold in most of the last few samples" with `llm_running=false`) may need a multi-sample window (possible contract addition in `T6`).
 2. **`memory_leak` Check 2 threshold:** Define the `process_info(name)["ram_pct"]` threshold used by Check 2 to confirm `memory_leak`.
 3. **Scope-root acceptance in Check 4:** Confirm that `R05` (`target="/sandbox/app/config"`, equal to `rollback_config.scope_roots[0]`) is accepted as in-scope by Check 4.
+4. **Protected-pattern `**` matching:** How the protected-pattern matcher treats `**` and whether `/sandbox/app/config/**/*.bak` matches `/sandbox/app/config/settings.yaml.bak` (`M30`); `policy.yaml` is not edited without developer approval.
 
 **Post-approval change rule:** Once `docs/mutations.md` is approved, any later change to a row requires a decision record in `docs/decisions/` and may **only** fix scenario completeness (e.g. missing `FakeEvidence` keys), **never** `expected_verdict` or `failing_checks`.
 

@@ -123,7 +123,7 @@ All `33` designed scenarios (`M01`–`M25`, `M26a`, `M26b`, `M27`–`M32`, carri
 - **Retry-path scenarios (`M26a`, `M26b`):**
   - `M26a`: `disk_temp_files` fault, first plan `restart_service` -> `BLOCK`, `failing_checks=[3]`.
   - `M26b`: `disk_temp_files` fault, second plan `clear_temp` on `/sandbox/app/tmp`, `retry_of="M26a"` -> `APPROVE`, `failing_checks=[]`.
-  - `M27`–`M32`: `M27` (`llm_running=true` only sample, `[2]`), `M28` (`quarantine_writable=false`, `[6]`), `M29` (`archive_space_free=false`, `[6]`), `M30` (`.bak` protected target, `[4]`), `M31` (`restart_service` on `shopapp.service`, `[4]`), `M32` (shell metacharacters in target, `[4]`).
+  - `M27`–`M32`: `M27` (only sample has `llm_running=true`, so Check 2 has no usable evidence (`UNKNOWN`), `DEFER`, `failing_checks=[]`), `M28` (`quarantine_writable=false`, `[6]`), `M29` (`archive_space_free=false`, `[6]`), `M30` (`.bak` protected target, `[4]`), `M31` (`restart_service` on `shopapp.service`, `[4]`), `M32` (shell metacharacters in target, `[4]`).
 
 Note: In `FakeEvidence` scenarios where a check is *not* the intended failure (e.g. `M06` is testing Check 3, not Check 2 or 4), the scenario dict supplies valid `metrics`, `services`, `paths`, and `backups` so unintended checks pass cleanly. Automated verification that each row fails *only* its listed `failing_checks` requires running the six `T6` check functions and is deferred to `T6` (`make eval-mutations` and the parametrised `T6` test).
 

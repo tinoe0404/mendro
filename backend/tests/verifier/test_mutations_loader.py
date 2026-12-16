@@ -427,7 +427,8 @@ def test_docs_mutations_md_is_complete_and_valid() -> None:
     assert by_id["M26b"].retry_of == "M26a"
     assert by_id["M24"].plan["target"] == "/sandbox/app/tmp"
     assert by_id["M24"].failing_checks == (3,)
-    assert by_id["M27"].failing_checks == (2,)
+    assert by_id["M27"].expected_verdict == Verdict.DEFER
+    assert by_id["M27"].failing_checks == ()
     assert by_id["M28"].failing_checks == (6,)
     assert by_id["M29"].failing_checks == (6,)
     assert by_id["M30"].failing_checks == (4,)
