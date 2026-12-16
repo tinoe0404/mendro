@@ -52,22 +52,22 @@ class LiveTrackerFeed:
             return
         for path in self._folder_paths:
             try:
-                result = self._folder_tracker.sample_from_evidence(path, self._evidence)
+                folder_result = self._folder_tracker.sample_from_evidence(path, self._evidence)
             except Exception:
                 self.sample_failures += 1
                 logger.warning("tracker feed folder sample failed for %s", path, exc_info=True)
                 continue
-            if result is None:
+            if folder_result is None:
                 self.sample_failures += 1
                 logger.warning("tracker feed folder sample unavailable for %s", path)
         for name in self._process_names:
             try:
-                result = self._process_tracker.sample_from_evidence(name, self._evidence)
+                process_result = self._process_tracker.sample_from_evidence(name, self._evidence)
             except Exception:
                 self.sample_failures += 1
                 logger.warning("tracker feed process sample failed for %s", name, exc_info=True)
                 continue
-            if result is None:
+            if process_result is None:
                 self.sample_failures += 1
                 logger.warning("tracker feed process sample unavailable for %s", name)
 
