@@ -2,8 +2,6 @@
 
 from typing import Any
 
-from mendro.verifier.verify import RuleBasedVerifier, verify_raw
-
 from mendro.config.loader import load_policy
 from mendro.config.settings import VerifierSettings
 from mendro.evidence.base import EvidenceError, EvidenceTimeout
@@ -11,6 +9,7 @@ from mendro.evidence.fake import FakeEvidence
 from mendro.models.clock import Clock, FakeClock
 from mendro.models.core import FixPlan
 from mendro.models.enums import CheckStatus, FaultType, Operation, PlanSource, ReasonCode, Verdict
+from mendro.verifier.verify import RuleBasedVerifier, verify_raw
 
 POLICY = load_policy()
 SETTINGS = VerifierSettings()
