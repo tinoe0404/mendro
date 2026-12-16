@@ -298,6 +298,16 @@ def test_backup_info_missing_backup(tmp_path: Path) -> None:
     assert "checksum_ok" not in info
 
 
+def test_backup_info_rejects_target_outside_scope(tmp_path: Path) -> None:
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside = tmp_path / "outside.yaml"
+    outside.write_text("x", encoding="utf-8")
+    source = _source(tmp_path, scope_roots=[str(allowed)])
+    with pytest.raises(EvidenceError, match="outside scope"):
+        source.backup_info(str(outside))
+
+
 
 def test_backup_info_enforces_sha256_size_cap(tmp_path: Path) -> None:
     config = tmp_path / "settings.yaml"
