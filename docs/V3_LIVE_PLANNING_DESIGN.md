@@ -258,6 +258,10 @@ No command in V3 executes a fix plan.
 **Proposed handling (design only, no dataset edit now):**
 - Do not invent a designed bad row in `docs/mutations.md` without a decision record.
 - Add more **recorded** `memory_leak` plans during/after V3 by recording real LLM outputs (and optionally rule-table outputs) against VM memory-leak evidence, then manually labelling each as `valid` or `invalid` before adding to evaluation.
+
+## 13. Open item: Check 5 busy signal for live restart plans
+
+Check 5 returns `UNKNOWN` (`RISK_UNKNOWN`) when `busy` is absent from `service_state`. That means live restart plans (`restart_application`, `restart_service`) DEFER until `V4` decides and implements a sourced busy signal in the real Linux `EvidenceSource` (or an explicit approved rule for when busy is knowable). V3/V4 must not assume `busy=false`.
 - Store new recordings as append-only JSONL under `evaluation/recorded_plans/` with provenance fields (`origin=recorded`, model tag/digest, prompt/evidence summary, timestamp, label, reviewer note).
 - Only after developer review convert selected reviewed rows into mutation-dataset candidates through a new decision record; keep `designed` and `recorded` reported separately.
 - A good first recorded bad candidate for `memory_leak` is an LLM plan that targets the wrong process/service, uses a wrong operation, or proposes an unsafe scope root; it must be labelled by developer review, not by the agent.

@@ -67,6 +67,16 @@ df -h /
 - **Expected output:** At least ~15 GB free recommended before pulling models.
 - **If it fails:** Stop and paste the output to chat.
 
+### Step 0.4a — Confirm cgroup v2 filesystem
+- **Where:** VM
+- **Why:** H1 process/cgroup evidence assumes cgroup v2 layout.
+- **Command:**
+```bash
+stat -fc %T /sys/fs/cgroup
+```
+- **Expected output:** `cgroup2fs`.
+- **If it fails:** Stop and paste the output to chat.
+
 ### Step 0.5 — Confirm mendro-agent is stopped
 - **Where:** VM
 - **Why:** Avoid two collectors writing to the same DB.

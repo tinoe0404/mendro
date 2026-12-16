@@ -110,6 +110,7 @@ These are not implemented in `T6` and must be honoured later:
   - measure and replace the fixture-fitted Check 2 placeholders (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`) through a new decision record, never by editing `docs/mutations.md`;
   - `T6` remains single-sample with no age bound; any `V4` multi-sample window requires a contract addition, scenario support, a decision record, and `VerifierSettings` window values;
   - `resolve_path` must return absolute canonical paths without `.` or `..` segments.
+  - **Open item (Check 5 busy signal):** Check 5 returns `UNKNOWN` (`RISK_UNKNOWN`) when `busy` is absent from `service_state`, so live restart plans (`restart_application`, `restart_service`) DEFER until `V4` decides and implements a sourced busy signal (or an explicit approved rule for when busy is knowable). Do not assume `busy=false`.
 - **`V5` executor and approval wiring:**
   - `T6` provides `issue_approval` and `execute_guard` with no production caller; `V5` must call `execute_guard` before every action for every plan source and refuse to act on any `allowed=false` or guard exception, logging the refusal reason;
   - issue approvals only from an `APPROVE` decision, carry hash/resolved target/policy version/expiry, honour the TTL, re-verify at guard time, and never reuse a refused approval; a policy-version change is refused as `APPROVAL_TAMPERED`;
