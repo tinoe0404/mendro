@@ -49,9 +49,12 @@ def _default_command_runner(
 
 
 def _default_cgroup_pids_reader(control_group: str) -> list[int]:
-    cg = control_group.strip().strip("/")
-    if not cg:
+    cg_raw = control_group.strip()
+    if not cg_raw:
         return []
+    if not cg_raw.startswith("/") or ".." in cg_raw.split("/"):
+        raise EvidenceError(f"Invalid control group: {control_group!r}")
+    cg = cg_raw.strip("/")
     candidates = [
         Path("/sys/fs/cgroup") / cg / "cgroup.procs",
         Path("/sys/fs/cgroup") / cg / "tasks",

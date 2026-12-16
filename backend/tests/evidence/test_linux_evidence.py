@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from mendro.evidence.base import EvidenceError, EvidenceTimeout
-from mendro.evidence.linux import LinuxEvidenceSource
+from mendro.evidence.linux import LinuxEvidenceSource, _default_cgroup_pids_reader
 from mendro.models.core import Sample
 
 
@@ -504,6 +504,13 @@ def test_process_info_missing_keys_default_safely(tmp_path: Path) -> None:
         source.process_info("shopapp.service")
 
 
+
+
+def test_default_cgroup_pids_reader_rejects_unsafe_control_group() -> None:
+    with pytest.raises(EvidenceError):
+        _default_cgroup_pids_reader("/../etc")
+    with pytest.raises(EvidenceError):
+        _default_cgroup_pids_reader("shop.slice/shopapp.service")
 
 
 def test_process_info_unresolved_when_mainpid_zero_and_no_cgroup_pids(tmp_path: Path) -> None:
