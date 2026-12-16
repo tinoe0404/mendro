@@ -45,6 +45,10 @@ ALLOWED_RECORD_ROOTS: tuple[Path, ...] = (
     Path("evaluation/recorded_plans"),
 )
 EVIDENCE_SOURCE = "linux_fresh_read"  # no collector memory/state; reads via LinuxEvidenceSource
+# Need >=2 samples for growth/rate; 2 samples gives first usable rate after one interval.
+DEFAULT_WARMUP_SAMPLES: int = 2
+# 30s interval => ~60s total warmup, matching tracker warm-up / runbook guidance.
+DEFAULT_WARMUP_INTERVAL_S: float = 30.0
 
 
 class _LLMFlags(Protocol):
@@ -284,9 +288,21 @@ def run_live_plan(
     transport: OllamaTransport | None = None,
     resource_probe: ResourceProbe | None = None,
     settings: LLMSettings | None = None,
+    warmup_samples: int = 1,
+    warmup_interval_s: float = DEFAULT_WARMUP_INTERVAL_S,
+    sleep_fn: Any = None,
 ) -> LivePlanResult:
-    """Run one live planning pass. Reads fresh evidence; never executes."""
+    """Run one live planning pass. Reads fresh evidence; never executes.
+
+    warmup_samples defaults to 1 for library callers; CLI defaults to
+    DEFAULT_WARMUP_SAMPLES so growth can be computed live.
+    """
     clock = clock or SystemClock()
+    sleep = sleep_fn or time.sleep
+    if warmup_samples < 1:
+        raise ValueError("warmup_samples must be >= 1")
+    if warmup_interval_s < 0:
+        raise ValueError("warmup_interval_s must be >= 0")
     timings_ms: dict[str, float] = {}
     errors: list[str] = []
 
@@ -301,7 +317,10 @@ def run_live_plan(
     )
 
     t0 = time.perf_counter()
-    feed.sample_once()
+    for i in range(warmup_samples):
+        feed.sample_once()
+        if i < warmup_samples - 1:
+            sleep(warmup_interval_s)
     timings_ms["feed_ms"] = round((time.perf_counter() - t0) * 1000, 3)
 
     t1 = time.perf_counter()
@@ -391,6 +410,18 @@ def main(
     parser.add_argument("--fault", required=True, choices=[f.value for f in FaultType])
     parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--policy", type=Path, default=None)
+    parser.add_argument(
+        "--warmup-samples",
+        type=int,
+        default=DEFAULT_WARMUP_SAMPLES,
+        help="Number of fresh evidence samples before planning (>=2 needed for growth rate).",
+    )
+    parser.add_argument(
+        "--warmup-interval-s",
+        type=float,
+        default=DEFAULT_WARMUP_INTERVAL_S,
+        help="Seconds between warmup samples (default 30s => ~60s total warmup).",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -419,8 +450,8 @@ def main(
         folder_tracker = FolderGrowthTracker(clock=clock)
         process_tracker = ProcessMemoryTracker(clock=clock)
 
-        # Read fresh evidence once (no collector memory). Growth may be "unknown"
-        # on the first run because trackers need >=2 samples.
+        # Read fresh evidence (no collector memory). Warmup samples feed trackers so
+        # growth can be computed live; default 2 samples @ 30s gives a first rate.
         result = run_live_plan_fn(
             fault_type=fault_type,
             evidence=evidence,
@@ -429,6 +460,8 @@ def main(
             folder_tracker=folder_tracker,
             process_tracker=process_tracker,
             clock=clock,
+            warmup_samples=args.warmup_samples,
+            warmup_interval_s=args.warmup_interval_s,
         )
 
         if record_path is not None:

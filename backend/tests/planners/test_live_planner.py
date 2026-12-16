@@ -247,6 +247,56 @@ def test_run_live_plan_reads_fresh_evidence_without_collector() -> None:
     assert result.evidence_summary["metrics"]["disk_pct"] == 95.0
 
 
+def test_run_live_plan_warmup_samples_feed_trackers_and_compute_growth() -> None:
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    # evidence changes over warmup samples (growing temp dir)
+    sizes = iter([100, 160, 220])
+
+    class _GrowingEvidence:
+        def metrics(self):  # type: ignore[no-untyped-def]
+            return FakeEvidence({"metrics": {
+                "timestamp": clock.now(), "cpu_pct": 1.0, "ram_pct": 20.0, "disk_pct": 95.0,
+                "disk_growth_pct_per_min": 0.0, "net_kbps": 0.0,
+                "during_incident": True, "llm_running": False,
+            }}).metrics()
+
+        def path_info(self, path: str):  # type: ignore[no-untyped-def]
+            if path == "/sandbox/app/tmp":
+                return {"path": path, "size_bytes": next(sizes), "exists": True, "is_dir": True}
+            return {"path": path, "size_bytes": 50, "exists": True, "is_dir": True}
+
+        def process_info(self, name: str):  # type: ignore[no-untyped-def]
+            return {"name": name, "ram_pct": 10.0}
+
+    sleeps: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock.advance(seconds)
+
+    result = run_live_plan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        evidence=_GrowingEvidence(),  # type: ignore[arg-type]
+        policy=_policy(),
+        llm_flags=LLMFlagProvider(),
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        transport=_FakeTransport(),
+        resource_probe=_FakeProbe(),
+        warmup_samples=2,
+        warmup_interval_s=30.0,
+        sleep_fn=fake_sleep,
+    )
+
+    assert sleeps == [30.0]  # one interval between two samples
+    growth = result.tracker_states["folder_growth_bytes_per_min"]["/sandbox/app/tmp"]
+    assert growth != "unknown"
+    assert growth > 0
+
+
 def test_run_live_plan_captures_planner_error_and_returns_result() -> None:
     clock = FakeClock(0.0)
     folder = FolderGrowthTracker(clock=clock)
