@@ -228,3 +228,28 @@ def test_feed_does_not_crash_on_unexpected_exception(caplog: pytest.LogCaptureFi
     assert feed.sample_failures == 3
     assert folder.growth_bytes_per_min("/sandbox/app/tmp") == "unknown"
     assert process.ram_rise_pct("shopapp.service") == "unknown"
+
+
+def test_feed_rate_limits_repeated_failure_logs(caplog: pytest.LogCaptureFixture) -> None:
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    evidence = FakeEvidence({"paths": {}, "processes": {}})
+    feed = LiveTrackerFeed(
+        evidence=evidence,
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        policy=_policy(),
+        llm_flags=LLMFlagProvider(),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        for _ in range(5):
+            feed.sample_once()
+
+    # 3 targets * 5 calls = 15 failures counted
+    assert feed.sample_failures == 15
+    # but warnings are rate-limited (not 15 identical warning lines)
+    warning_records = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warning_records) < 15

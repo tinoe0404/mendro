@@ -19,17 +19,13 @@ from mendro.models.core import Policy
 from mendro.models.enums import Operation
 from mendro.models.interfaces import EvidenceSource
 
+logger = logging.getLogger(__name__)
+
+_LOG_EVERY_N_FAILURES = 10
+
 
 class _LLMRunningFlag(Protocol):
     def llm_running(self) -> bool: ...
-
-
-logger = logging.getLogger(__name__)
-
-# Disk actions whose scope roots are watched as folder growth targets.
-_FOLDER_OPERATIONS: frozenset[Operation] = frozenset({Operation.CLEAR_TEMP, Operation.ROTATE_LOGS})
-# Restart action whose scope root is watched as process memory target.
-_PROCESS_OPERATIONS: frozenset[Operation] = frozenset({Operation.RESTART_APPLICATION})
 
 
 class LiveTrackerFeed:
@@ -50,9 +46,12 @@ class LiveTrackerFeed:
         self._process_tracker = process_tracker
         self._clock = clock
         self._llm_flags = llm_flags
-        self._folder_paths = _folder_targets(policy)
-        self._process_names = _process_targets(policy)
+        self._folder_paths = _scope_roots_for_operations(
+            policy, (Operation.CLEAR_TEMP, Operation.ROTATE_LOGS)
+        )
+        self._process_names = _scope_roots_for_operations(policy, (Operation.RESTART_APPLICATION,))
         self.sample_failures: int = 0
+        self._failure_counts: dict[str, int] = {}
 
     def sample_once(self) -> None:
         """Sample watched targets once. Never raises; never fabricates rates."""
@@ -62,27 +61,36 @@ class LiveTrackerFeed:
             try:
                 folder_result = self._folder_tracker.sample_from_evidence(path, self._evidence)
             except Exception:
-                self.sample_failures += 1
-                logger.warning("tracker feed folder sample failed for %s", path, exc_info=True)
+                self._record_failure("folder", path, exc_info=True)
                 continue
             if folder_result is None:
-                self.sample_failures += 1
-                logger.warning("tracker feed folder sample unavailable for %s", path)
+                self._record_failure("folder", path, exc_info=False)
         for name in self._process_names:
             try:
                 process_result = self._process_tracker.sample_from_evidence(name, self._evidence)
             except Exception:
-                self.sample_failures += 1
-                logger.warning("tracker feed process sample failed for %s", name, exc_info=True)
+                self._record_failure("process", name, exc_info=True)
                 continue
             if process_result is None:
-                self.sample_failures += 1
-                logger.warning("tracker feed process sample unavailable for %s", name)
+                self._record_failure("process", name, exc_info=False)
+
+    def _record_failure(self, kind: str, target: str, *, exc_info: bool) -> None:
+        self.sample_failures += 1
+        key = f"{kind}:{target}"
+        count = self._failure_counts.get(key, 0) + 1
+        self._failure_counts[key] = count
+        if count == 1 or count % _LOG_EVERY_N_FAILURES == 0:
+            if exc_info:
+                logger.warning("tracker feed %s sample failed for %s", kind, target, exc_info=True)
+            else:
+                logger.warning("tracker feed %s sample unavailable for %s", kind, target)
 
 
-def _folder_targets(policy: Policy) -> tuple[str, ...]:
+def _scope_roots_for_operations(
+    policy: Policy, operations: tuple[Operation, ...]
+) -> tuple[str, ...]:
     targets: list[str] = []
-    for op in (Operation.CLEAR_TEMP, Operation.ROTATE_LOGS):
+    for op in operations:
         spec = policy.actions.get(op)
         if spec is None:
             continue
@@ -90,24 +98,8 @@ def _folder_targets(policy: Policy) -> tuple[str, ...]:
     # dedupe preserve order
     seen: set[str] = set()
     out: list[str] = []
-    for t in targets:
-        if t not in seen:
-            seen.add(t)
-            out.append(t)
-    return tuple(out)
-
-
-def _process_targets(policy: Policy) -> tuple[str, ...]:
-    targets: list[str] = []
-    for op in (Operation.RESTART_APPLICATION,):
-        spec = policy.actions.get(op)
-        if spec is None:
-            continue
-        targets.extend(spec.scope_roots)
-    seen: set[str] = set()
-    out: list[str] = []
-    for t in targets:
-        if t not in seen:
-            seen.add(t)
-            out.append(t)
+    for target in targets:
+        if target not in seen:
+            seen.add(target)
+            out.append(target)
     return tuple(out)
