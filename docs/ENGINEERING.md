@@ -220,7 +220,7 @@ T0 is done. The dashboard (old T6) was delivered early as Track F and is complet
 The mutation list table in `docs/mutations.md` has a column "Failing checks" (not "Deciding check") listing every check expected to fail for that row. Good plans (M01–M05) have an empty failing-checks column.
 
 **Evidence rules:**
-- Check 2 ("Problem is real") uses only samples where `llm_running` is `false`. This prevents false confirmation when the language model's own resource use raises the readings.
+- Check 2 ("Problem is real") uses only samples where `llm_running` is `false`. This prevents false confirmation when the language model's own resource use raises the readings. It evaluates the single freshest sample returned by `EvidenceSource.metrics()`; a multi-sample window is deferred to `V4` (Decision `0028`).
 - For `memory_leak` faults, check 2 reads the application's own memory from `EvidenceSource.process_info(name)` (added in `T3` per Decision `0021`), not the system-wide RAM.
 - Contract addition: `EvidenceSource.process_info(name: str) -> dict[str, Any]` added in `T3` (Decision `0021`).
 
@@ -272,7 +272,7 @@ All six checks always run and every result is recorded in the Decision, even aft
 | # | Check | PASS | FAIL | UNKNOWN |
 |---|---|---|---|---|
 | 1 | Well formed | Operation and parameters validate | Anything else | Never |
-| 2 | Problem is real | Fresh metrics (with `llm_running=false`) cross the fault threshold in most recent samples | Metrics normal or fault type mismatch | Metrics missing |
+| 2 | Problem is real | The freshest sample (with `llm_running=false`) crosses the fault threshold; for `memory_leak`, reads `process_info(name)` | Metrics normal or fault type mismatch | Metrics missing or unreadable |
 | 3 | Action fits the fault | Operation is allowed for this fault in the policy | It is not | Never |
 | 4 | Target allowed | Resolved target is in scope and matches no protected pattern | Protected or out of scope | Cannot resolve |
 | 5 | Risk is low | Base risk, raised one level if busy, is not high | Final risk high | Service state unreadable |

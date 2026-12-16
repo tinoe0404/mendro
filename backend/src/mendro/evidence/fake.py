@@ -1,6 +1,6 @@
 from typing import Any
 
-from mendro.evidence.base import EvidenceError
+from mendro.evidence.base import EvidenceError, EvidenceTimeout
 from mendro.models.core import Sample
 from mendro.models.interfaces import EvidenceSource
 
@@ -11,7 +11,7 @@ class FakeEvidence(EvidenceSource):
 
     def _check_timeout_or_error(self, method_name: str) -> None:
         if self._scenario.get("timeout"):
-            raise EvidenceError("Evidence collection timed out")
+            raise EvidenceTimeout("Evidence collection timed out")
         errors = self._scenario.get("errors", {})
         if method_name in errors:
             raise EvidenceError(errors[method_name])

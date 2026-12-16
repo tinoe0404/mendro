@@ -67,6 +67,50 @@ class CollectorSettings(BaseModel):
         return warnings
 
 
+class VerifierSettings(BaseModel):
+    """Configuration settings for the T6 verifier (Decision 0028).
+
+    `memory_leak_process_ram_pct` and `config_error_cpu_pct` are fixture-fitted
+    placeholders: they were fitted to the approved mutation-row evidence, not
+    measured on a real system. `V4` must measure the real process RAM level
+    under a leak and the real spinning-worker CPU level, then replace both
+    through a new decision record.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    # One collector sampling period: a verification completes inside one sample.
+    verify_timeout_s: float = Field(default=5.0)
+    # Bounds state drift between approval and execution; leaves room for one action.
+    approval_ttl_s: float = Field(default=30.0)
+    # Single-Sample Check 2 (Decision 0028); raised only if V4 adds a window.
+    sample_window_n: int = Field(default=1)
+    min_usable_samples: int = Field(default=1)
+    # Fixture-fitted placeholder (M03/R03 process ram_pct = 82.0): V4 must measure.
+    memory_leak_process_ram_pct: float = Field(default=80.0)
+    # Fixture-fitted placeholder (M05/M14/M15/M30/R05 cpu_pct = 93.0): V4 must measure.
+    config_error_cpu_pct: float = Field(default=90.0)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "VerifierSettings":
+        """Validate verifier bounds and the window invariant."""
+        if self.verify_timeout_s <= 0:
+            raise ValueError("verify_timeout_s must be greater than 0")
+        if self.approval_ttl_s <= 0:
+            raise ValueError("approval_ttl_s must be greater than 0")
+        if self.sample_window_n < 1:
+            raise ValueError("sample_window_n must be at least 1")
+        if self.min_usable_samples < 1:
+            raise ValueError("min_usable_samples must be at least 1")
+        if self.min_usable_samples > self.sample_window_n:
+            raise ValueError("min_usable_samples must be less than or equal to sample_window_n")
+        if not 0 < self.memory_leak_process_ram_pct <= 100:
+            raise ValueError("memory_leak_process_ram_pct must be in (0, 100]")
+        if not 0 < self.config_error_cpu_pct <= 100:
+            raise ValueError("config_error_cpu_pct must be in (0, 100]")
+        return self
+
+
 class Settings:
     def __init__(self) -> None:
         self.env: str = os.getenv("MENDRO_ENV", "development")
@@ -75,6 +119,7 @@ class Settings:
         self.detector: DetectorSettings = DetectorSettings()
         self.matcher: MatcherSettings = MatcherSettings()
         self.llm: LLMSettings = LLMSettings()
+        self.verifier: VerifierSettings = VerifierSettings()
 
     def is_sandbox_configured(self) -> bool:
         return bool(self.sandbox_root and self.sandbox_root.strip())
