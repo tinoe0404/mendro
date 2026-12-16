@@ -6,6 +6,7 @@ returns a `CheckResult`. All six always run (Decision `0003`, `0027`).
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from typing import Any, TypeGuard
@@ -62,7 +63,7 @@ def _unknown(check_number: int, reason: ReasonCode, detail: str, used: list[str]
 
 
 def _is_number(value: object) -> TypeGuard[float]:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 # --- 1. Well formed -------------------------------------------------------
@@ -114,6 +115,21 @@ def _problem_is_real(
         )
 
     sample = evidence.metrics()
+    sample_values = (
+        sample.timestamp,
+        sample.cpu_pct,
+        sample.ram_pct,
+        sample.disk_pct,
+        sample.disk_growth_pct_per_min,
+        sample.net_kbps,
+    )
+    if not all(_is_number(value) for value in sample_values):
+        return _unknown(
+            2,
+            ReasonCode.EVIDENCE_MISSING,
+            "Metrics contain a non-finite numeric value",
+            ["metrics"],
+        )
     if sample.llm_running:
         return _unknown(
             2,
@@ -219,7 +235,7 @@ def check_action_fits_fault(plan: FixPlan, policy: Policy) -> CheckResult:
 # --- 4. Target allowed ----------------------------------------------------
 
 
-def check_target_allowed(plan: FixPlan, evidence: Any, policy: Policy) -> CheckResult:
+def check_target_allowed(plan: FixPlan, evidence: EvidenceSource, policy: Policy) -> CheckResult:
     """Check the resolved target is in scope and not protected (Decision `0027`)."""
     target = plan.target.strip()
     scope_roots = policy.actions[plan.operation].scope_roots
@@ -288,7 +304,7 @@ def check_target_allowed(plan: FixPlan, evidence: Any, policy: Policy) -> CheckR
 # --- 5. Risk is low -------------------------------------------------------
 
 
-def check_risk_is_low(plan: FixPlan, evidence: Any, policy: Policy) -> CheckResult:
+def check_risk_is_low(plan: FixPlan, evidence: EvidenceSource, policy: Policy) -> CheckResult:
     """Check base risk, raised one level when a unit's service is busy."""
     action = policy.actions[plan.operation]
     unit_roots = [root for root in action.scope_roots if not root.startswith("/")]
@@ -329,7 +345,7 @@ def _risk_result(risk: Risk, detail: str) -> CheckResult:
 # --- 6. Can be undone -----------------------------------------------------
 
 
-def check_can_be_undone(plan: FixPlan, evidence: Any, policy: Policy) -> CheckResult:
+def check_can_be_undone(plan: FixPlan, evidence: EvidenceSource, policy: Policy) -> CheckResult:
     """Check the policy's recovery precondition holds now (Decision `0024`)."""
     precondition = policy.actions[plan.operation].recovery_precondition
     target = plan.target.strip()
@@ -363,7 +379,7 @@ def check_can_be_undone(plan: FixPlan, evidence: Any, policy: Policy) -> CheckRe
     )
 
 
-def _path_precondition(precondition: str, target: str, evidence: Any) -> CheckResult:
+def _path_precondition(precondition: str, target: str, evidence: EvidenceSource) -> CheckResult:
     info = evidence.path_info(target)
     value = info.get(precondition)
     if value is True:
