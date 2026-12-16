@@ -38,8 +38,11 @@ class RuleBasedVerifier(Verifier):
         self._settings = settings if settings is not None else VerifierSettings()
 
     def verify(self, plan: FixPlan) -> Decision:
+        return self.verify_raw(plan.model_dump(mode="json"))
+
+    def verify_raw(self, raw_plan: Mapping[str, Any]) -> Decision:
         return verify_raw(
-            plan.model_dump(mode="json"),
+            raw_plan,
             self._evidence,
             self._policy,
             self._clock,

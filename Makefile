@@ -6,7 +6,7 @@ MYPY ?= $(VENV)/bin/mypy
 PYTEST ?= $(VENV)/bin/pytest
 LINT_IMPORTS ?= $(VENV)/bin/lint-imports
 
-.PHONY: help setup lint typecheck arch test testbed-test v2-test livecheck episodes test-live eval-mutations detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset fault-temp fault-logs fault-memory fault-db fault-config fault-stop signature-check verify-metrics agent-run
+.PHONY: help setup lint typecheck arch test testbed-test v2-test livecheck episodes test-live eval-mutations eval-baselines detector-report detector-report-quick collector-smoke dashboard-build check frontend-install frontend-dev frontend-dev-remote frontend-dev-remote-admin frontend-check frontend-build frontend-smoke sandbox ballast reset fault-temp fault-logs fault-memory fault-db fault-config fault-stop signature-check verify-metrics agent-run
 
 help:
 	@echo "Available targets:"
@@ -19,6 +19,7 @@ help:
 	@echo "  test-live             - Run live integration tests (requires real psutil)"
 	@echo "  collector-smoke       - Run collector smoke test CLI"
 	@echo "  eval-mutations        - Run mutation evaluation suite"
+	@echo "  eval-baselines        - Run baseline evaluation on fake evidence (writes evaluation/results_fake.csv)"
 	@echo "  detector-report       - Run synthetic detector report (5 seeds)"
 	@echo "  detector-report-quick - Run quick synthetic detector report (2 seeds, no figures)"
 	@echo "  dashboard-build       - Build Next.js dashboard"
@@ -96,6 +97,9 @@ test-live:
 
 eval-mutations:
 	cd backend && ../$(PYTEST) tests/verifier/test_eval_mutations.py -q
+
+eval-baselines:
+	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.verifier.evaluation $(ARGS)
 
 detector-report:
 	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector
