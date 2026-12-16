@@ -3,6 +3,7 @@
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+
 from mendro.verifier.pathing import (
     is_absolute_path,
     is_within_scope,
