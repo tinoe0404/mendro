@@ -10,7 +10,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
-from mendro.config.loader import load_policy
+from mendro.config import loader as config_loader
 from mendro.config.settings import VerifierSettings
 from mendro.evidence.fake import FakeEvidence
 from mendro.models.clock import FakeClock
@@ -216,7 +216,7 @@ def _run_verifier(verifier_id: str, row: MutationRow, policy: Policy) -> Verdict
 
 def evaluate_rows(rows: Sequence[MutationRow]) -> tuple[GroupMetrics, ...]:
     """Run all five verifiers on verify-mode rows and return sorted group metrics."""
-    policy = load_policy()
+    policy = config_loader.load_policy()
     verify_rows = [row for row in rows if row.mode == "verify"]
     metrics: list[GroupMetrics] = []
     for verifier_id in VERIFIER_IDS:

@@ -235,17 +235,17 @@ def test_evaluate_rows_has_55_groups_and_excludes_guard_rows() -> None:
 
 
 def test_evaluate_rows_loads_policy_once_per_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    import mendro.verifier.evaluation as evaluation_module
+    from mendro.config import loader as config_loader
 
     calls = 0
-    real_load_policy = evaluation_module.load_policy
+    real_load_policy = config_loader.load_policy
 
     def counting_load_policy() -> Any:
         nonlocal calls
         calls += 1
         return real_load_policy()
 
-    monkeypatch.setattr(evaluation_module, "load_policy", counting_load_policy)
+    monkeypatch.setattr(config_loader, "load_policy", counting_load_policy)
     metrics = evaluate_rows(ROWS)
     assert len(metrics) == 55
     assert calls == 1
