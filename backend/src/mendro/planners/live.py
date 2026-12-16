@@ -241,8 +241,8 @@ def _evidence_summary(
             summary["processes"][name] = {
                 "name": str(info.get("name", name)),
                 "ram_pct": info.get("ram_pct"),
-                "pid": info.get("pid"),
-                "unit": info.get("unit"),
+                "main_pid": info.get("main_pid"),
+                "control_group": info.get("control_group"),
             }
         except Exception as exc:
             errors.append(f"process_info:{name}: {exc}")

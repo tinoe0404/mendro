@@ -135,7 +135,12 @@ def test_run_live_plan_returns_plan_and_tracker_states() -> None:
                 },
             },
             "processes": {
-                "shopapp.service": {"name": "shopapp.service", "ram_pct": 10.0},
+                "shopapp.service": {
+                    "name": "shopapp.service",
+                    "main_pid": 123,
+                    "ram_pct": 10.0,
+                    "control_group": "/system.slice/shopapp.service",
+                },
             },
         }
     )
@@ -169,6 +174,9 @@ def test_run_live_plan_returns_plan_and_tracker_states() -> None:
     assert result.plan_source == "rule"
     assert result.model_name is None
     assert result.model_digest is None
+    proc = result.evidence_summary["processes"]["shopapp.service"]
+    assert proc["main_pid"] == 123
+    assert proc["control_group"] == "/system.slice/shopapp.service"
 
 
 def test_run_live_plan_returns_no_plan_when_no_match() -> None:
