@@ -95,8 +95,7 @@ test-live:
 	cd backend && ../$(PYTEST) -m live -v tests/
 
 eval-mutations:
-	@echo "eval-mutations: not implemented until T3"
-	@exit 0
+	cd backend && ../$(PYTEST) tests/verifier/test_eval_mutations.py -q
 
 detector-report:
 	cd backend && PYTHONPATH=src ../$(PYTHON) -m mendro.detector
