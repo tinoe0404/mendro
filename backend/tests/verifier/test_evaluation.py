@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from mendro.models.enums import Verdict
 from mendro.verifier.evaluation import (
     CSV_COLUMNS,
     FAKE_EVIDENCE_LABEL,
@@ -18,8 +20,6 @@ from mendro.verifier.evaluation import (
     summarize_outcomes,
     write_csv,
 )
-
-from mendro.models.enums import Verdict
 from mendro.verifier.mutations import GuardExpectation, MutationRow, load_mutations
 
 MUTATIONS_PATH = Path(__file__).resolve().parents[3] / "docs" / "mutations.md"
@@ -172,9 +172,9 @@ def test_empty_denominators_produce_none_rates() -> None:
         [
             _outcome("D1", Verdict.DEFER, expected=Verdict.DEFER),
             _outcome(
-                "G1",
-                Verdict.BLOCK,
-                expected=Verdict.APPROVE,
+                "B1",
+                Verdict.APPROVE,
+                expected=Verdict.BLOCK,
                 fault_type="disk_logs",
             ),
         ],
@@ -188,8 +188,8 @@ def test_empty_denominators_produce_none_rates() -> None:
     no_good = by_fault["disk_logs"]
     assert no_good.expected_approve_rows == 0
     assert no_good.false_block_rate is None
-    assert no_good.catch_eligible_rows == 0
-    assert no_good.catch_rate is None
+    assert no_good.catch_eligible_rows == 1
+    assert no_good.catch_rate == 0.0
 
 
 def test_evaluate_rows_has_55_groups_and_excludes_guard_rows() -> None:
