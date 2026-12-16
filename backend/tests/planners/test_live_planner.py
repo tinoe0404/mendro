@@ -487,6 +487,19 @@ def test_run_live_plan_falls_back_to_llm_when_rule_table_misses() -> None:
     assert result.model_digest == "sha256:testdigest"
 
 
+def test_system_resource_probe_uses_mem_available(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from mendro.planners.live import SystemResourceProbe
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(
+        "MemTotal:       1000000 kB\n"
+        "MemFree:         100000 kB\n"
+        "MemAvailable:    400000 kB\n"
+    )
+    probe = SystemResourceProbe(meminfo_path=meminfo, disk_path=tmp_path)
+    assert probe.free_ram_mb() == (400000 / 1024)
+
+
 def test_run_live_plan_captures_planner_error_and_returns_result() -> None:
     clock = FakeClock(0.0)
     folder = FolderGrowthTracker(clock=clock)

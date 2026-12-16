@@ -147,9 +147,26 @@ class LiveMetricsSampler:
 class SystemResourceProbe:
     """Probe free RAM/disk using stdlib (no psutil)."""
 
+    def __init__(
+        self,
+        *,
+        meminfo_path: Path = Path("/proc/meminfo"),
+        disk_path: str | Path = "/",
+    ) -> None:
+        self._meminfo_path = Path(meminfo_path)
+        self._disk_path = Path(disk_path)
+
     def free_ram_mb(self) -> float:
+        # Prefer MemAvailable (Linux) for a realistic "available" figure.
+        try:
+            for line in self._meminfo_path.read_text(encoding="utf-8").splitlines():
+                if line.startswith("MemAvailable:"):
+                    kb = float(line.split()[1])
+                    return kb / 1024.0
+        except Exception:
+            pass
+        # Fallback: sysconf available pages.
         page_size = int(os.sysconf("SC_PAGE_SIZE"))
-        # Prefer SC_AVPHYS_PAGES (available) when present.
         avail_name = "SC_AVPHYS_PAGES"
         if hasattr(os, "sysconf_names") and avail_name in os.sysconf_names:
             pages = int(os.sysconf(avail_name))
@@ -158,7 +175,7 @@ class SystemResourceProbe:
         return (pages * page_size) / (1024 * 1024)
 
     def free_disk_mb(self) -> float:
-        usage = shutil.disk_usage(Path("/"))
+        usage = shutil.disk_usage(self._disk_path)
         return float(usage.free) / (1024 * 1024)
 
 
