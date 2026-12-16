@@ -265,6 +265,50 @@ def test_guard_precedence_tampered_before_expired_before_target_changed() -> Non
     assert expired_result.reason_code is ReasonCode.APPROVAL_EXPIRED
 
 
+def test_guard_refuses_when_policy_version_changed() -> None:
+    clock = FakeClock(100.0)
+    plan, approval = _approved(clock)
+    changed_policy = POLICY.model_copy(update={"version": POLICY.version + 1})
+    result = execute_guard(
+        approval,
+        plan,
+        FakeEvidence(_scenario()),
+        changed_policy,
+        clock,
+        SETTINGS,
+    )
+    assert result.allowed is False
+    assert result.reason_code is ReasonCode.APPROVAL_TAMPERED
+    assert "policy" in result.detail.lower()
+
+
+def test_guard_policy_version_mismatch_precedes_expiry_and_target() -> None:
+    clock = FakeClock(100.0)
+    plan, approval = _approved(clock)
+    clock.advance(SETTINGS.approval_ttl_s + 1.0)
+    changed_policy = POLICY.model_copy(update={"version": POLICY.version + 1})
+    swapped = _scenario(
+        paths={
+            "/sandbox/app/tmp": {
+                "resolved": "/sandbox/db",
+                "size_bytes": 800000000,
+                "quarantine_writable": True,
+            }
+        }
+    )
+    result = execute_guard(
+        approval,
+        plan,
+        FakeEvidence(swapped),
+        changed_policy,
+        clock,
+        SETTINGS,
+    )
+    assert result.allowed is False
+    assert result.reason_code is ReasonCode.APPROVAL_TAMPERED
+    assert "policy" in result.detail.lower()
+
+
 def test_guard_refuses_when_reverification_fails() -> None:
     clock = FakeClock(100.0)
     plan, approval = _approved(clock)
