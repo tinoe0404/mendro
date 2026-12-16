@@ -26,18 +26,24 @@ class MutationLoadError(ValueError):
 
 
 class GuardExpectation(BaseModel):
-    """Guard-mode scenario expectations for execute_guard rows (Decision 0026)."""
+    """Guard-mode scenario expectations for execute_guard rows (Decisions 0026, 0027)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     swapped_target: str | None = None
+    swapped_resolved_target: str | None = None
     expired: bool = False
     tampered_plan_hash: bool = False
     after_reverify: Verdict | None = None
 
 
 class MutationRow(BaseModel):
-    """Typed representation of one row in docs/mutations.md."""
+    """Typed representation of one row in docs/mutations.md.
+
+    `failing_checks` is the exact set of checks (1..6) that return CheckStatus.FAIL.
+    On malformed plans (M12, M13), checks that cannot be evaluated return
+    CheckStatus.UNKNOWN with ReasonCode.SCHEMA_INVALID, not PASS (Decision 0027).
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
