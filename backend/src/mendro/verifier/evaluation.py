@@ -374,6 +374,9 @@ def format_report(metrics: Sequence[GroupMetrics], rows: Sequence[MutationRow]) 
             "- Small groups make rates imprecise; row counts are shown beside every rate.",
             "- Static fake-evidence scenarios; no live evidence; recovery validity is not "
             "measured; the final live evaluation is V7.",
+            "- Real-verifier results are favourable by construction (T6 was built until 39/39); "
+            "policy_only leaves unsafe approvals; memory_leak has no designed bad rows; the "
+            "recorded set is only 6 rows. Descriptive only; no pass/fail claim.",
             f"- {FAKE_EVIDENCE_LABEL}",
         ]
     )

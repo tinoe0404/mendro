@@ -345,6 +345,11 @@ def test_report_details_label_guard_rows_and_notes() -> None:
     assert "no live evidence" in report
     assert "recovery validity is not measured" in report
     assert "V7" in report
+    assert "Real-verifier results are favourable by construction" in report
+    assert "policy_only leaves unsafe approvals" in report
+    assert "memory_leak has no designed bad rows" in report
+    assert "recorded set is only 6 rows" in report
+    assert "Descriptive only; no pass/fail claim" in report
     assert "rows (G/B/D)" in report
     assert "catch rate (blocked/catch-eligible)" in report
     assert "stopped bad (stopped/catch-eligible)" in report
