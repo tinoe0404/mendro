@@ -11,8 +11,9 @@
 - **T4 LLM Recorder**: **DONE** — signed off at `"review a sample"` gate, merged to `main` (`--no-ff`), `make check` passed (`918 passed, 8 deselected`, `97%` coverage), tagged `T4-done`.
 - **Objective 2**: **in progress (Mac phases DONE)** (`T3` DONE `T3-done`, `T4` DONE `T4-done`; `V3` moves after `T7` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md): next `T5` -> `T6` -> `T7` -> `V3` -> `V4`).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
-- **Objective 3 (Verify)**: `docs/OBJECTIVE3_DESIGN.md` approved and merged to `main`; `T5` design approved with Decision `0026` on branch `phase-T5-mutation-list`.
-- **Next Step**: Complete `T5` Tasks A–C and stop at Task D (`docs/mutations.md` approval gate) before `T6`.
+- **T5 Mutation List**: **DONE** — `docs/mutations.md` approved at `dfa06df` (`33` `designed` + `6` `recorded` rows), `100%` coverage on `verifier/mutations.py`, merged to `main`, tagged `T5-done`.
+- **Objective 3 (Verify)**: `T5` **DONE** (`T5-done`); next `T6` Verifier (`phase-T6-verifier` design & plan gate).
+- **Next Step**: Review `docs/T6_VERIFIER_DESIGN.md` and resolve `Open for T6` proposals before any `T6` code.
 
 ## Build Order (Objectives)
 
@@ -22,7 +23,7 @@
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
 | 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **In progress (Mac phases DONE)** (`T3` DONE `T3-done`, `T4` DONE `T4-done`; `V3` moves after `T7` per Decision `0020`) |
-| 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | In progress (`T5` plan gate on `phase-T5-mutation-list`) |
+| 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | In progress (`T5` **DONE** `T5-done`; next `T6` Verifier) |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
@@ -32,7 +33,12 @@
 
 ## Phase T5: Mutation List
 - **Design**: [docs/T5_MUTATION_LIST_DESIGN.md](docs/T5_MUTATION_LIST_DESIGN.md), [docs/decisions/0026-t5-mutation-row-extensions.md](docs/decisions/0026-t5-mutation-row-extensions.md), and [docs/decisions/0027-t5-failing-checks-and-guard-resolution.md](docs/decisions/0027-t5-failing-checks-and-guard-resolution.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md)).
-- **Status**: **APPROVAL GATE (Task D)** — Tasks A–C complete on `phase-T5-mutation-list` (`33` `designed` rows + `6` `recorded` rows, `100%` coverage on `verifier/mutations.py`); awaiting developer approval of `docs/mutations.md` before any `T6` verifier check is written.
+- **Status**: **DONE** — `docs/mutations.md` approved at `dfa06df` (`33` `designed` rows: `M01`–`M25`, `M26a`, `M26b`, `M27`–`M32`; `6` `recorded` rows: `R01`–`R06`; `100%` coverage on `verifier/mutations.py`). Post-approval changes to rows require a decision record and may only fix scenario completeness, never verdicts or `failing_checks`.
+  - **Open for T6** (carried to `T6` design proposals):
+    1. Check 2 sample window (`EvidenceSource.metrics()` single `Sample` vs recent samples with `llm_running=false`, possible contract change).
+    2. `memory_leak` Check 2 threshold (`process_info(name)["ram_pct"]`).
+    3. Scope-root acceptance in Check 4 (`R05` `/sandbox/app/config`) and segment-based scope matching (`M32`).
+    4. Protected-pattern `**` matching (`/sandbox/app/config/**/*.bak` vs `/sandbox/app/config/settings.yaml.bak` in `M30`; `policy.yaml` not edited without approval).
 - **T5 Task List** (tests first, one concern per commit):
   - [x] **Task A (Failing Loader Tests First)**: Write `backend/tests/verifier/test_mutations_loader.py` covering `MutationRow` validation (`mode`, `guard`, `after_reverify`, `retry_of`), `docs/mutations.md` table + `### <ID>` JSON block parsing, `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`) + `R01`–`R06` (`origin="recorded"`) completeness, `FakeEvidence(row.scenario)` construction, `validity_label` requirement on `recorded` rows, and rejection of malformed/missing-verdict/`"depends"`/duplicate/orphan entries.
     - **DONE WHEN**: `pytest tests/verifier/test_mutations_loader.py` runs and fails only because `mendro.verifier.mutations` and `docs/mutations.md` do not exist yet.
@@ -40,7 +46,7 @@
     - **DONE WHEN**: Loader unit tests on synthetic markdown fixtures pass, `mypy --strict` passes on `mendro.verifier.mutations`, and `make arch` passes.
   - [x] **Task C (Draft `docs/mutations.md`)**: Draft `docs/mutations.md` with `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`, `FakeEvidence` dicts + raw plan dicts, `M24` targeting `/sandbox/app/tmp`) and `R01`–`R06` from `evaluation/recorded_plans/mac_smoke.jsonl` (`origin="recorded"`, `validity_label` from manual review, `R06` `unknown -> clear_temp` marked `invalid`).
     - **DONE WHEN**: `pytest tests/verifier/test_mutations_loader.py` and `make check` pass on `docs/mutations.md`, with `designed` and `recorded` counts reported separately.
-  - [ ] **Task D (Developer Approval Gate — Stop Before `T6`)**: Present `docs/mutations.md` (and `make check` output), plus `M13` Check 1 proposal and `R05`/`R06` `policy.yaml` findings for developer review and written sign-off. **Stop here — do not write any `T6` verifier check until `docs/mutations.md` is approved.**
+  - [x] **Task D (Developer Approval Gate — Stop Before `T6`)**: Present `docs/mutations.md` (and `make check` output), plus `M13` Check 1 proposal and `R05`/`R06` `policy.yaml` findings for developer review and written sign-off. **Stop here — do not write any `T6` verifier check until `docs/mutations.md` is approved.** (Approved at `dfa06df`).
     - **DONE WHEN**: Developer explicitly approves `docs/mutations.md` and signs off `T5`.
 
 ---
