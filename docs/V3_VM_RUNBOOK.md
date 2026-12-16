@@ -23,6 +23,8 @@ Simple numbered copy-paste checklist for a non-expert. **One command per code bl
 
 **H4 same-process rule:** `llm_running` is an in-process `threading.Event` (`LLMFlagProvider`). Any H4/LLM-load probe must run in the same process as the collector, or `llm_running=1` will not appear in collected samples.
 
+**Tracker warm-up:** the first usable folder-growth/process-memory rate appears about 60 s after start (needs >=2 samples), so `unknown` in the first minute is expected.
+
 ---
 
 ## Part 0 — Prerequisites (snapshot, code, checks)
