@@ -26,6 +26,11 @@ class CollectorSettings(BaseModel):
     prune_interval_s: float = Field(default=3600.0)
     own_process_names: tuple[str, ...] = Field(default=())
     otel_enabled: bool = Field(default=True)
+    # Run read-only tracker feed every N collector ticks (default 6 = 30s at 5s)
+    # so a bounded directory walk cannot delay collection. After LLM runs,
+    # llm_running-gated skips mean growth may remain "unknown" until enough
+    # post-LLM samples accrue.
+    tracker_feed_every_n_ticks: int = Field(default=6)
 
     @model_validator(mode="after")
     def validate_rules(self) -> "CollectorSettings":
@@ -40,6 +45,8 @@ class CollectorSettings(BaseModel):
             raise ValueError("retention_days must be at least 1")
         if self.prune_interval_s <= 0:
             raise ValueError("prune_interval_s must be greater than 0")
+        if self.tracker_feed_every_n_ticks < 1:
+            raise ValueError("tracker_feed_every_n_ticks must be at least 1")
         return self
 
     @property

@@ -2,6 +2,9 @@
 
 Samples watched policy scope roots through an EvidenceSource and feeds the
 FolderGrowthTracker / ProcessMemoryTracker. No writes, no shell strings.
+
+After LLM runs, llm_running-gated skips mean growth/rise may remain "unknown"
+until enough post-LLM samples accrue.
 """
 
 from __future__ import annotations

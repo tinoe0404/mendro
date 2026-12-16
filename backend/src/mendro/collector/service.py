@@ -110,6 +110,7 @@ class CollectorService:
         self._stored: int = 0
         self._pruned_rows: int = 0
         self._last_success_at: float | None = None
+        self._collect_ticks: int = 0
 
         # Lifecycle flags (also guarded by _lock).
         self._started: bool = False
@@ -167,9 +168,17 @@ class CollectorService:
             self._guarded("export", lambda: exporter.export(sample))
 
         # --- Tracker feed (optional, read-only; never crashes the loop) ---
+        # Runs every N collect ticks so a slow walk cannot delay collection.
+        # After LLM runs, llm_running-gated skips mean growth may remain "unknown"
+        # until enough post-LLM samples accrue.
         if self._tracker_feed is not None:
-            feed = self._tracker_feed
-            self._guarded("tracker_feed", lambda: feed.sample_once())
+            with self._lock:
+                collect_tick = self._collect_ticks
+                self._collect_ticks += 1
+            every_n = self._settings.tracker_feed_every_n_ticks
+            if collect_tick % every_n == 0:
+                feed = self._tracker_feed
+                self._guarded("tracker_feed", lambda: feed.sample_once())
 
         return sample
 

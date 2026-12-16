@@ -23,27 +23,31 @@ class RecordingFeed:
             raise RuntimeError("boom")
 
 
-def _settings() -> CollectorSettings:
+def _settings(*, tracker_feed_every_n_ticks: int = 1) -> CollectorSettings:
     return CollectorSettings(
         interval_s=5.0,
         growth_window_s=60.0,
         retention_days=14,
         prune_interval_s=3600.0,
+        tracker_feed_every_n_ticks=tracker_feed_every_n_ticks,
     )
 
 
 def _service(
-    *, feed: RecordingFeed | None = None
+    *,
+    feed: RecordingFeed | None = None,
+    settings: CollectorSettings | None = None,
 ) -> tuple[CollectorService, FakeClock, RecordingFeed | None]:
     clock = FakeClock(1000.0)
-    reader = FakeReader([make_reading() for _ in range(20)])
-    collector = Collector.from_settings(_settings(), reader, clock, FakeFlags())
+    settings = settings or _settings()
+    reader = FakeReader([make_reading() for _ in range(40)])
+    collector = Collector.from_settings(settings, reader, clock, FakeFlags())
     store = InMemorySampleStore()
     svc = CollectorService(
         collector=collector,
         store=store,
         clock=clock,
-        settings=_settings(),
+        settings=settings,
         tracker_feed=feed,
     )
     return svc, clock, feed
@@ -82,4 +86,32 @@ def test_tracker_feed_failure_does_not_crash_collector_loop(
     clock.advance(5.0)
     sample2 = svc.tick()
     assert sample2 is not None
+    assert feed.calls == 2
+
+
+def test_tracker_feed_runs_every_n_ticks() -> None:
+    feed = RecordingFeed()
+    settings = CollectorSettings(
+        interval_s=5.0,
+        growth_window_s=60.0,
+        retention_days=14,
+        prune_interval_s=3600.0,
+        tracker_feed_every_n_ticks=2,
+    )
+    svc, clock, _ = _service(feed=feed, settings=settings)
+
+    assert svc.tick() is None  # warm-up
+    assert feed.calls == 0
+
+    # collect ticks: 1st -> sample, 2nd -> skip, 3rd -> sample
+    clock.advance(5.0)
+    assert svc.tick() is not None
+    assert feed.calls == 1
+
+    clock.advance(5.0)
+    assert svc.tick() is not None
+    assert feed.calls == 1
+
+    clock.advance(5.0)
+    assert svc.tick() is not None
     assert feed.calls == 2
