@@ -104,9 +104,10 @@ def execute_guard(
             detail="Approval is valid and the plan re-verifies",
         )
 
+    target_status = CheckStatus.FAIL if decision.verdict is Verdict.BLOCK else CheckStatus.UNKNOWN
     reason_code = ReasonCode.VERIFIER_ERROR
     for result in decision.results:
-        if result.status is not CheckStatus.PASS:
+        if result.status is target_status:
             reason_code = result.reason_code
             break
     return _refuse(reason_code, f"Re-verification returned {decision.verdict.value}")
