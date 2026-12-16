@@ -396,110 +396,14 @@ def test_load_mutations_missing_file_and_trailing_comma_checks(tmp_path: Path) -
     assert rows[0].failing_checks == (3,)
 
 
-@pytest.mark.parametrize(
-    "bad_md",
-    [
-        # No summary table
-        "# Empty\n\nNo table here.\n",
-        # Fewer than 8 columns
-        "| ID | Scenario and plan | Verdict |\n| --- | --- | --- |\n| M01 | desc | APPROVE |\n",
-        # Non-integer failing check
-        (
-            "| ID | Scenario and plan | Verdict | Failing checks "
-            "| Origin | Validity label | Mode | Retry of |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-            "| M01 | desc | BLOCK | abc | designed | | verify | |\n"
-        ),
-        # Duplicate ID in table
-        (
-            "| ID | Scenario and plan | Verdict | Failing checks "
-            "| Origin | Validity label | Mode | Retry of |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-            "| M01 | desc | APPROVE | | designed | | verify | |\n"
-            "| M01 | desc | APPROVE | | designed | | verify | |\n"
-        ),
-        # Duplicate ### heading
-        (
-            "| ID | Scenario and plan | Verdict | Failing checks "
-            "| Origin | Validity label | Mode | Retry of |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
-            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n```\n\n"
-            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n```\n"
-        ),
-        # Missing ```json fence after heading
-        (
-            "| ID | Scenario and plan | Verdict | Failing checks "
-            "| Origin | Validity label | Mode | Retry of |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
-            "### M01\nNo code fence here.\n"
-        ),
-        # Unterminated ```json fence
-        (
-            "| ID | Scenario and plan | Verdict | Failing checks "
-            "| Origin | Validity label | Mode | Retry of |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
-            "### M01\n```json\n{\"scenario\": {}, \"plan\": {}}\n"
-        ),
-        # Invalid JSON syntax
-        (
-            "| ID | Scenario and plan | Verdict | Failing checks "
-            "| Origin | Validity label | Mode | Retry of |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
-            "### M01\n```json\n{bad json}\n```\n"
-        ),
-        # JSON block is a list instead of an object
-        (
-            "| ID | Scenario and plan | Verdict | Failing checks "
-            "| Origin | Validity label | Mode | Retry of |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-            "| M01 | desc | APPROVE | | designed | | verify | |\n\n"
-            "### M01\n```json\n[1, 2, 3]\n```\n"
-        ),
-    ],
-)
-def test_load_mutations_rejects_malformed_markdown(tmp_path: Path, bad_md: str) -> None:
-    md = tmp_path / "bad.md"
-    md.write_text(bad_md, encoding="utf-8")
-    with pytest.raises(MutationLoadError):
-        load_mutations(md)
-
-
-def test_load_mutations_missing_file_and_trailing_comma_checks(tmp_path: Path) -> None:
-    with pytest.raises(MutationLoadError):
-        load_mutations(tmp_path / "does_not_exist.md")
-
-    md = tmp_path / "trailing_comma.md"
-    header = (
-        "| ID | Scenario and plan | Verdict | Failing checks "
-        "| Origin | Validity label | Mode | Retry of |"
-    )
-    md.write_text(
-        f"""{header}
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| M06 | Trailing comma | BLOCK | 3, | designed | | verify | |
-
-### M06
-
-```json
-{{"scenario": {{}}, "plan": {{}}}}
-```
-""",
-        encoding="utf-8",
-    )
-    rows = load_mutations(md)
-    assert rows[0].failing_checks == (3,)
-
-
 def test_docs_mutations_md_is_complete_and_valid() -> None:
     rows = load_mutations(DOCS_MUTATIONS_PATH)
     designed, recorded = split_by_origin(rows)
 
     expected_designed = (
-        [f"M{i:02d}" for i in range(1, 26)] + ["M26a", "M26b"] + [f"M{i:02d}" for i in range(27, 33)]
+        [f"M{i:02d}" for i in range(1, 26)]
+        + ["M26a", "M26b"]
+        + [f"M{i:02d}" for i in range(27, 33)]
     )
     assert [r.id for r in designed] == expected_designed
     assert [r.id for r in recorded] == [f"R{i:02d}" for i in range(1, 7)]
