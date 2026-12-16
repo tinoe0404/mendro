@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import sys
 import time
 from pathlib import Path
 from statistics import median
@@ -206,6 +207,8 @@ def _summary(runs: list[LatencyRun], model_tag: str) -> dict[str, Any]:
         "median_warm_total_ms": warm_median,
         "gate_refusals": len(gate_refusals),
         "timeouts": len(timeouts),
+        "timeout_count": len(timeouts),
+        "read_timeout_s": None,
         "rule_7b": rule_7b,
     }
 
@@ -225,6 +228,10 @@ def run_latency_probe(
         raise ValueError("runs must be >= 1")
     cfg = settings or LLMSettings()
     all_runs: list[LatencyRun] = []
+    # Unload model before cold run so the cold measurement is actually cold.
+    unload = getattr(transport, "unload", None)
+    if callable(unload):
+        unload(model_tag)
     # one cold run reported separately, then N warm runs
     for i in range(runs + 1):
         kind = "cold" if i == 0 else "warm"
@@ -241,9 +248,9 @@ def run_latency_probe(
                 settings=cfg,
             )
         )
-    return LatencyProbeResult(
-        model_tag=model_tag, runs=all_runs, summary=_summary(all_runs, model_tag)
-    )
+    summary = _summary(all_runs, model_tag)
+    summary["read_timeout_s"] = cfg.read_timeout_s
+    return LatencyProbeResult(model_tag=model_tag, runs=all_runs, summary=summary)
 
 
 def _validate_output_path(path: Path) -> Path:
@@ -257,8 +264,12 @@ def _validate_output_path(path: Path) -> Path:
     return resolved
 
 
-def _no_fault_detection_levels(*, db_path: Path, policy: Policy) -> dict[str, Any]:
-    """Report detection levels of llm_running samples afterwards (no-fault mode)."""
+def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str, Any]:
+    """Post-hoc detector re-evaluation of stored llm_running samples.
+
+    Not the live detector path and not proof of live behavior. Uses a fresh
+    Detector with policy limits only (no trained scorer).
+    """
     from mendro.config.settings import DetectorSettings
     from mendro.detector.detector import Detector
     from mendro.detector.limits import FixedLimits
@@ -293,10 +304,14 @@ def _no_fault_detection_levels(*, db_path: Path, policy: Policy) -> dict[str, An
             }
         )
     return {
+        "is_live_detector_path": False,
         "llm_running_samples": len(samples),
         "levels": levels,
         "samples": details,
-        "note": "Detection levels reported for llm_running samples (D13 bypasses tracker).",
+        "note": (
+            "Post-hoc re-evaluation only (not live detector path, not proof). "
+            "Fresh Detector with policy limits/no scorer; D13 bypass applies."
+        ),
     }
 
 
@@ -319,6 +334,10 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
         output = _validate_output_path(args.output)
     except ValueError as exc:
         print(json.dumps({"error": str(exc)}), flush=True)
+        return 2
+
+    if str(args.db_path) == "/var/lib/mendro/mendro.db":
+        print(json.dumps({"error": "--db-path must not be the production DB path"}), flush=True)
         return 2
 
     policy = kwargs.get("_policy") or load_policy(args.policy)
@@ -386,13 +405,13 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
 
         no_fault_detection_levels = None
         if args.no_fault:
-            no_fault_detection_levels = _no_fault_detection_levels(
+            no_fault_detection_levels = _no_fault_posthoc_reevaluation(
                 db_path=Path(args.db_path), policy=policy
             )
 
         summary = dict(probe_result.summary)
         if no_fault_detection_levels is not None:
-            summary["no_fault_detection_levels"] = no_fault_detection_levels
+            summary["no_fault_posthoc_reevaluation"] = no_fault_detection_levels
         probe_result = LatencyProbeResult(
             model_tag=probe_result.model_tag, runs=probe_result.runs, summary=summary
         )
@@ -402,6 +421,11 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
             for run in probe_result.runs:
                 fh.write(run.model_dump_json() + "\n")
             fh.write(json.dumps({"summary": probe_result.summary}, sort_keys=True) + "\n")
+        print(
+            f"timeout_count={probe_result.summary.get('timeout_count')} "
+            f"read_timeout_s={probe_result.summary.get('read_timeout_s')}",
+            file=sys.stderr,
+        )
         print(probe_result.model_dump_json(indent=2), flush=True)
         return 0
     except ValueError as exc:

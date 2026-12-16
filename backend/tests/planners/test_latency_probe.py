@@ -33,6 +33,7 @@ def _policy() -> Policy:
 class _FakeTransport:
     def __init__(self) -> None:
         self.calls = 0
+        self.unloads: list[str] = []
 
     def generate(self, *, prompt, json_schema, model_tag, max_tokens, keep_alive):  # type: ignore[no-untyped-def]
         self.calls += 1
@@ -45,6 +46,9 @@ class _FakeTransport:
                 "model_digest": "sha256:digest",
             },
         )()
+
+    def unload(self, model_tag: str) -> None:
+        self.unloads.append(model_tag)
 
 
 class _FakeProbe:
@@ -84,6 +88,7 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert flags.llm_running() is False
     assert result.summary["median_warm_total_ms"] is not None
     assert "rule_7b" in result.summary
+    assert transport.unloads == ["qwen2.5:7b"]
 
 
 def test_run_latency_probe_records_timeout_distinctly() -> None:

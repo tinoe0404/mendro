@@ -62,6 +62,27 @@ class _FakeProbe:
         return 9999.0
 
 
+def test_main_refuses_main_db_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+    rc = main(
+        [
+            "--model-tag",
+            "qwen2.5:7b",
+            "--runs",
+            "1",
+            "--output",
+            "evaluation/v3/latency.jsonl",
+            "--db-path",
+            "/var/lib/mendro/mendro.db",
+        ]
+    )
+    assert rc == 2
+    assert "db-path" in capsys.readouterr().out.lower()
+
+
 def test_main_refuses_output_outside_evaluation_v3(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -199,9 +220,10 @@ def test_main_no_fault_mode_reports_detection_levels_for_llm_samples(
     lines = (tmp_path / "evaluation/v3/latency.jsonl").read_text().strip().splitlines()
     records = [json.loads(line) for line in lines]
     summary = records[-1]["summary"]
-    assert "no_fault_detection_levels" in summary
-    levels = summary["no_fault_detection_levels"]
+    assert "no_fault_posthoc_reevaluation" in summary
+    levels = summary["no_fault_posthoc_reevaluation"]
     assert levels["llm_running_samples"] >= 1
-    # no-fault mode should report detection levels observed
+    # post-hoc re-evaluation only; not the live detector path and not proof
     assert "levels" in levels
+    assert levels["is_live_detector_path"] is False
     store.close()

@@ -90,6 +90,17 @@ class HttpOllamaTransport:
         self._digest_cache[model_tag] = digest
         return digest
 
+    def unload(self, model_tag: str) -> None:
+        """Best-effort unload before cold run (keep_alive=0)."""
+        url = f"{self._settings.ollama_base_url.rstrip('/')}/api/generate"
+        try:
+            self._client.post(
+                url,
+                json={"model": model_tag, "prompt": "", "stream": False, "keep_alive": 0},
+            )
+        except httpx.HTTPError:
+            return
+
     def generate(
         self,
         *,
