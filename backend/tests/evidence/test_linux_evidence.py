@@ -537,6 +537,32 @@ def test_process_info_unresolved_when_mainpid_zero_and_no_cgroup_pids(tmp_path: 
         source.process_info("shopapp.service")
 
 
+def test_process_info_running_forking_unit_with_no_mainpid_and_no_cgroup_has_clear_error(
+    tmp_path: Path,
+) -> None:
+    runner = FakeRunner(
+        responses={
+            (
+                "systemctl",
+                "show",
+                "-p",
+                "MainPID",
+                "-p",
+                "ControlGroup",
+                "--",
+                "shopapp.service",
+            ): (
+                0,
+                "MainPID=0\nControlGroup=\n",
+                "",
+            )
+        }
+    )
+    source = _source(tmp_path, command_runner=runner.run)
+    with pytest.raises(EvidenceError, match=r"Process not found for unit: shopapp\.service"):
+        source.process_info("shopapp.service")
+
+
 
 def test_service_state_rejects_invalid_unit_name_before_systemctl(tmp_path: Path) -> None:
     runner = FakeRunner()
