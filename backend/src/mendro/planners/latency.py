@@ -7,6 +7,7 @@ appears in stored samples. Never executes plans, never touches verifier.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import time
 from pathlib import Path
@@ -218,6 +219,7 @@ def run_latency_probe(
     transport: OllamaTransport,
     resource_probe: ResourceProbe,
     settings: LLMSettings | None = None,
+    during_run: Any = None,
 ) -> LatencyProbeResult:
     if runs < 1:
         raise ValueError("runs must be >= 1")
@@ -226,6 +228,8 @@ def run_latency_probe(
     # one cold run reported separately, then N warm runs
     for i in range(runs + 1):
         kind = "cold" if i == 0 else "warm"
+        if during_run is not None:
+            during_run()
         all_runs.append(
             _run_once(
                 kind=kind,
@@ -253,8 +257,55 @@ def _validate_output_path(path: Path) -> Path:
     return resolved
 
 
-def main(argv: list[str] | None = None) -> int:
-    # full CLI in next concern
+def _no_fault_detection_levels(*, db_path: Path, policy: Policy) -> dict[str, Any]:
+    """Report detection levels of llm_running samples afterwards (no-fault mode)."""
+    from mendro.config.settings import DetectorSettings
+    from mendro.detector.detector import Detector
+    from mendro.detector.limits import FixedLimits
+    from mendro.detector.tracker import IncidentTracker
+    from mendro.storage.sample_repository import SqliteSampleRepository
+
+    thresholds = policy.thresholds
+    limits = FixedLimits(
+        cpu_pct=float(thresholds.get("cpu_pct", 90.0)),
+        ram_pct=float(thresholds.get("ram_pct", 90.0)),
+        disk_pct=float(thresholds.get("disk_pct", 90.0)),
+        disk_growth_pct_per_min=float(thresholds.get("disk_growth_pct_per_min", 2.0)),
+    )
+    detector = Detector(limits=limits, tracker=IncidentTracker.from_settings(DetectorSettings()))
+
+    with SqliteSampleRepository(db_path=db_path, read_only=True) as repo:
+        samples = [s for s in repo.latest(10_000) if s.llm_running]
+    samples.sort(key=lambda s: s.timestamp)
+
+    levels: dict[str, int] = {}
+    details: list[dict[str, Any]] = []
+    for sample in samples:
+        det = detector.observe(sample)
+        name = det.level.name
+        levels[name] = levels.get(name, 0) + 1
+        details.append(
+            {
+                "timestamp": sample.timestamp,
+                "level": name,
+                "source": det.source.name,
+                "score": det.score,
+            }
+        )
+    return {
+        "llm_running_samples": len(samples),
+        "levels": levels,
+        "samples": details,
+        "note": "Detection levels reported for llm_running samples (D13 bypasses tracker).",
+    }
+
+
+def main(argv: list[str] | None = None, **kwargs: Any) -> int:
+    """H4 latency probe CLI.
+
+    Runs in the same process as a CollectorService (shared LLMFlagProvider) writing
+    to --db-path so llm_running appears in stored samples.
+    """
     parser = argparse.ArgumentParser(description="Run Mendro H4 LLM latency probe")
     parser.add_argument("--model-tag", required=True)
     parser.add_argument("--runs", type=int, required=True)
@@ -270,17 +321,81 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 2
 
+    policy = kwargs.get("_policy") or load_policy(args.policy)
+    llm_flags = kwargs.get("_llm_flags") or LLMFlagProvider()
+    transport = kwargs.get("_transport") or HttpOllamaTransport(LLMSettings())
+    resource_probe = kwargs.get("_resource_probe") or _resource_probe_default()
+    clock = kwargs.get("_clock")
+    during_run = kwargs.get("_during_run")
+    collector_service = kwargs.get("_collector_service")
+    started_here = False
+
     try:
-        policy = load_policy(args.policy)
-        llm_flags = LLMFlagProvider()
+        if collector_service is None:
+            from contextlib import ExitStack
+
+            from mendro.collector.collector import Collector
+            from mendro.collector.own_processes import OwnProcessSet
+            from mendro.collector.reader import PsutilReader
+            from mendro.collector.service import CollectorService
+            from mendro.config.settings import CollectorSettings
+            from mendro.models.clock import SystemClock
+            from mendro.storage.sample_repository import SqliteSampleRepository
+
+            clock = clock or SystemClock()
+            settings = CollectorSettings(db_path=str(args.db_path), otel_enabled=False)
+            stack = ExitStack()
+            repo = stack.enter_context(SqliteSampleRepository(db_path=args.db_path))
+            reader = PsutilReader(disk_path=settings.disk_path, own=OwnProcessSet())
+            collector = Collector.from_settings(settings, reader, clock, llm_flags)
+            collector_service = CollectorService(
+                collector=collector,
+                store=repo,
+                clock=clock,
+                settings=settings,
+                pruner=repo,
+            )
+            kwargs["_stack"] = stack
+        else:
+            # injected collector: ensure it shares the same flag object
+            pass
+
+        if not getattr(collector_service, "_started", False):
+            collector_service.start()
+            started_here = True
+
+        if during_run is None and collector_service is not None:
+            def during_run() -> None:
+                tick = getattr(collector_service, "tick", None)
+                if callable(tick):
+                    tick()
+
         probe_result = run_latency_probe(
             model_tag=args.model_tag,
             runs=args.runs,
             policy=policy,
             llm_flags=llm_flags,
-            transport=HttpOllamaTransport(LLMSettings()),
-            resource_probe=_resource_probe_default(),
+            transport=transport,
+            resource_probe=resource_probe,
+            during_run=during_run,
         )
+
+        if started_here:
+            collector_service.stop()
+
+        no_fault_detection_levels = None
+        if args.no_fault:
+            no_fault_detection_levels = _no_fault_detection_levels(
+                db_path=Path(args.db_path), policy=policy
+            )
+
+        summary = dict(probe_result.summary)
+        if no_fault_detection_levels is not None:
+            summary["no_fault_detection_levels"] = no_fault_detection_levels
+        probe_result = LatencyProbeResult(
+            model_tag=probe_result.model_tag, runs=probe_result.runs, summary=summary
+        )
+
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("w", encoding="utf-8") as fh:
             for run in probe_result.runs:
@@ -288,9 +403,19 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(json.dumps({"summary": probe_result.summary}, sort_keys=True) + "\n")
         print(probe_result.model_dump_json(indent=2), flush=True)
         return 0
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}), flush=True)
+        return 2
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"error": str(exc)}), flush=True)
         return 1
+    finally:
+        stack = kwargs.get("_stack")
+        if stack is not None:
+            stack.close()
+        if collector_service is not None and started_here:
+            with contextlib.suppress(Exception):
+                collector_service.stop()
 
 
 def _resource_probe_default() -> ResourceProbe:
