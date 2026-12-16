@@ -2,8 +2,8 @@
 
 Commit as `docs/T6_VERIFIER_DESIGN.md`. This is the detailed design for phase `T6`. `ENGINEERING.md` and `VM_FREE_TRACK.md` stay the source for principles and contracts, and `docs/OBJECTIVE3_DESIGN.md` stays the source for Objective 3 sequencing. If this file and `OBJECTIVE3_DESIGN.md` disagree, this file wins on how `T6` is built and `OBJECTIVE3_DESIGN.md` wins on sequencing. If a decision here changes, edit this file first, then the code, and record the reason in `docs/decisions/`.
 
-> **Status: PROPOSED — awaiting developer approval at the `T6` design gate.**
-> Nothing in this file is decided. Every "Proposal" is an item for written approval, and section 12 lists every ambiguity that the approval must settle. `docs/mutations.md` is frozen at `dfa06df` (tagged `T5-done`) and is **not** edited by `T6`. `models/`, `models/enums.py`, `models/interfaces.py` and `config/policy.yaml` are unchanged.
+> **Status: APPROVED by the developer, 2026-12-16, with the amendments recorded in [Decision 0028](decisions/0028-t6-verifier-contracts-and-placeholders.md).**
+> D1–D13 and A1–A18 were approved as proposed, except that absent `busy` is `UNKNOWN` (A16, section 3.3) and the two fixture-fitted Check 2 values are placeholders that `V4` must measure (sections 4.2, 4.3, 6). `docs/mutations.md` stays frozen at `dfa06df` (tagged `T5-done`) and is **not** edited by `T6`. `models/`, `models/enums.py`, `models/interfaces.py` and `config/policy.yaml` are unchanged.
 
 ---
 
@@ -83,8 +83,8 @@ Validate the raw plan with `FixPlan.model_validate(raw)`. This rejects `M12` (`d
 - Base risk is `policy.actions[plan.operation].base_risk`.
 - The service is queried **only** when the action's scope roots are unit names (`restart_application`, `restart_service`): `service_state(plan.target)["busy"]`.
 - `busy is True` raises the risk one level (`low` -> `medium` -> `high`; `high` stays `high`).
-- `busy` absent or `False` leaves the base risk. `service_state` raising gives `UNKNOWN` (`RISK_UNKNOWN`). Path actions never call `service_state`, so they cannot be `UNKNOWN` here.
-- `M16` (`medium` + busy) -> `high` -> `FAIL` Check 5 only.
+- `busy is False` leaves the base risk. `service_state` raising, **or `busy` absent from the returned dict**, gives `UNKNOWN` (`RISK_UNKNOWN`) — A16 as amended: missing state is not evidence of a quiet service. Path actions never call `service_state`, so they cannot be `UNKNOWN` here.
+- `M16` (`medium` + busy) -> `high` -> `FAIL` Check 5 only. No approved row is affected by the absent-`busy` rule: every `restart_*` row supplies `busy` explicitly, and `M17` has no service state at all.
 
 ### 3.4 Check 6 (`NO_RECOVERY`, `RECOVERY_UNVERIFIED`)
 
@@ -124,20 +124,24 @@ Rejected alternative (kept on the table): a non-breaking `EvidenceSource.recent_
 |---|---|---|---|
 | `disk_temp_files` | `metrics()` | `disk_pct >= 90` **or** `disk_growth_pct_per_min >= 2` | `M02`, `M07`, `M08`, `M09`, `M12`*, `M13`*, `M20`–`M22`, `M26a`, `M26b`, `M27`, `M28`, `M32`, `R01` |
 | `disk_logs` | `metrics()` | same rule | `M01`, `M10`, `M11`, `M24`, `M25`, `M29`, `R02` |
-| `memory_leak` | `process_info(plan.target)["ram_pct"]` | `>= 80.0` (see 4.3) | `M03`, `R03` |
+| `memory_leak` | `process_info(plan.target)["ram_pct"]` | `>= 80.0` — **fixture-fitted placeholder, measured in `V4`** (see 4.3) | `M03`, `R03` |
 | `service_down` | `service_state(plan.target)` | `active_state != "active"` | `M04`, `M16`, `M31`, `R04` |
-| `config_error` | `metrics()` | `cpu_pct >= 90` (V1 spinning-worker signature) | `M05`, `M14`, `M15`, `M30`, `R05` |
+| `config_error` | `metrics()` | `cpu_pct >= 90` (V1 spinning-worker signature) — **fixture-fitted placeholder, measured in `V4`** | `M05`, `M14`, `M15`, `M30`, `R05` |
 | `unknown` | none | never (see 4.4) | `R06` |
 
 \* `M12`/`M13` never reach Check 2 (Decision `0027`).
 
 The two disk numbers are the `policy.thresholds` values (`disk_pct: 90`, `disk_growth_pct_per_min: 2`), read from the loaded `Policy`, not hard-coded. The `OR` is required: `M01`, `M24`, `M29` and `M30` grow at `1.0` pt/min but sit at `96%` disk; an `AND` would make `M01` fail Check 2 and break its `APPROVE`.
 
+**Fixture-fitted values.** `memory_leak_process_ram_pct = 80.0` and `config_error_cpu_pct = 90.0` are fitted to the approved fixture evidence, not measured. They are placeholders (Decision `0028` decision 7): `V4` must measure the real process RAM level under a leak and the real spinning-worker CPU level, then replace both through a new decision record. Until then, no `docs/mutations.md` row may be edited to suit them.
+
+**Strictness consequence.** These thresholds are stricter than the matcher's (`0.5` / `0.2` pt/min disk growth; `10.0`-point RAM rise). A growing disk at `1.0` pt/min below `90%`, or a leak at a `+10`-point rise below `80%` process RAM, can be planned correctly by the rule table and then blocked by Check 2. That is a conservative bias, not a bug: `V3` and `V7` must report it separately (`OBJECTIVE3_DESIGN.md` §4, Decision `0028` decision 8).
+
 ### 4.3 `memory_leak` Check 2 threshold — PROPOSAL: `80.0` percentage points of process RAM
 
 `process_info(name)` is instantaneous, so a *rise* cannot be computed inside Check 2, and the matcher's `memory_leak_ram_rise_pct = 10.0` (Decision `0024`) does not apply. Check 2 therefore uses a level threshold.
 
-- **Value: `VerifierSettings.memory_leak_process_ram_pct = 80.0`.**
+- **Value: `VerifierSettings.memory_leak_process_ram_pct = 80.0` — fixture-fitted placeholder, must be measured in `V4`.**
 - `M03` and `R03` carry `processes["shopapp.service"]["ram_pct"] = 82.0`, so the threshold sits 2 points below the measured leak plateau and therefore approves both approved rows.
 - The healthy scenarios in the same dataset report system `ram_pct` of `38.0`–`48.0`, so `80.0` is far above anything normal in the dataset.
 - `V1-7` (`0017`) records a `+10.75`-point rise with a `14.8%` maximum for `memory_leak`; `80.0` is consistent with a leak that has climbed for minutes, not with a spike.
@@ -219,11 +223,14 @@ Proposed frozen Pydantic model in `config/settings.py`, instantiated on `Setting
 
 | Field | Proposed value | Reason |
 |---|---|---|
-| `verify_timeout_s` | `5.0` | Six checks over local reads (a handful of `psutil`/`systemctl`/`stat` calls). `5.0 s` is one collector sampling period, so evidence older than that is stale; it is far above observed local read latency, so it will not DEFER healthy machines; and it is shorter than `approval_ttl_s`, so a full verify always fits inside one approval lifetime. |
+| `verify_timeout_s` | `5.0` | Equals the collector's default sampling interval (`CollectorSettings.interval_s = 5.0`), so one verification completes inside one collector sampling period. The bound is far above observed local read latency (`psutil`/`systemctl`/`stat` are sub-100 ms), so healthy machines do not `DEFER`, and it is shorter than `approval_ttl_s`, so a full verify always fits inside one approval lifetime. It does not age-stamp the sample: `metrics()` is a live read (see 4.1). |
 | `approval_ttl_s` | `30.0` | An approval covers one re-verify plus the handoff to the executor. `30 s` bounds the window in which machine state can drift between approval and action, while leaving room for one `V5` action to start. The mutation guard rows use `FakeClock`, so the exact number is not load-bearing for `T6` acceptance. |
 | `sample_window_n` | `1` | Matches the single-`Sample` contract (D1). Present now so a `V4` window can raise it without touching check code. |
 | `min_usable_samples` | `1` | Same reason; with a one-sample window, one usable sample is a majority. |
-| `memory_leak_process_ram_pct` | `80.0` | See 4.3. |
+| `memory_leak_process_ram_pct` | `80.0` | **Fixture-fitted placeholder — must be measured in `V4`** (see 4.3). |
+| `config_error_cpu_pct` | `90.0` | **Fixture-fitted placeholder — must be measured in `V4`.** Fitted to the approved rows' `cpu_pct = 93.0`; the real spinning-worker level is measured in `V4`. |
+
+**`V4` task:** replace `memory_leak_process_ram_pct` and `config_error_cpu_pct` with measured values through a new decision record, after measuring the real `shopapp` process RAM under a leak and the real CPU level under the `config_error` fault. `V4` acceptance must not close with the placeholders still unmeasured.
 
 Considered and rejected: `max_sample_age_s` (see 4.1), a per-check timeout (one deadline for the whole verification is simpler and keeps the decision atomic), and a `busy_risk_delta` knob (the policy already encodes the base risk; raising one level is fixed in `ENGINEERING.md`).
 
@@ -374,10 +381,10 @@ backend/tests/verifier/
 | # | Decision | What and why |
 |---|---|---|
 | D1 | Single-sample Check 2, no contract change | Approved rows carry one `Sample`; detector already does 3-of-5; a fresh read is the independent one; `V4` may add a window later. |
-| D2 | `memory_leak` Check 2 = process `ram_pct >= 80.0` | Instantaneous `process_info` cannot yield a rise; `82.0` is the measured plateau in `M03`/`R03`; documented as a `V4`-to-confirm value. |
+| D2 | `memory_leak` Check 2 = process `ram_pct >= 80.0` | Instantaneous `process_info` cannot yield a rise; `82.0` is the fixture value in `M03`/`R03`. **Placeholder: `V4` must measure the real level and replace it through a new decision record.** |
 | D3 | Scope root itself is in scope | `R05` targets `/sandbox/app/config`, the `rollback_config` root, and was approved as `valid`. |
 | D4 | Segment-based scope and `**` = zero-or-more segments | Blocks `M32` and `settings.yaml.bak` (`M30`) without editing `policy.yaml`; string prefixes and `fnmatch` are unsafe. |
-| D5 | `VerifierSettings` values `5.0` / `30.0` / `1` / `1` / `80.0` | One sampling period for staleness, bounded approval reuse, single-sample window, measured leak plateau. |
+| D5 | `VerifierSettings` values `5.0` / `30.0` / `1` / `1` / `80.0` / `90.0` | One sampling period for the bound, bounded approval reuse, single-sample window, and two **fixture-fitted placeholders** (`memory_leak_process_ram_pct`, `config_error_cpu_pct`) that `V4` must measure. |
 | D6 | `M20`–`M22` are evaluated as pre-verify `APPROVE` then guard `BLOCK` | The guard, not `verify`, is what these rows exercise (Decision `0026`). |
 | D7 | Guard precedence tamper -> expiry -> target -> re-verify | Gives the specific reason code the audit log needs; each row asserts its own code. |
 | D8 | Decision `0027` implemented by short-circuiting checks 2–6 on Check 1 failure | Malformed plans get `UNKNOWN`+`SCHEMA_INVALID`, never `PASS`, and `failing_checks` stays exactly `{1}`. |
@@ -386,6 +393,7 @@ backend/tests/verifier/
 | D11 | `GuardResult` instead of `bool` | Expiry, tampering and target change must be reportable, not just refused. |
 | D12 | Facts for Check 6 read at the plan's own target | Resolution is Check 4's job; keeps `M07`–`M09` failing only Check 4 as recorded. |
 | D13 | Unit targets exact-match, never resolved as paths | `policy.yaml` scope roots for `restart_*` are unit names; `M03`/`M04`/`R03`/`R04` need it. |
+| D14 | Missing `busy` is `UNKNOWN` (`RISK_UNKNOWN`), not `False` | A16 as approved: absent service state is not evidence of a quiet service. No approved row supplies a plan without `busy`, so no row changes. |
 
 ---
 
@@ -397,7 +405,7 @@ Each of these is a place where a reasonable person could choose differently. The
 |---|---|---|---|
 | A1 | Check 2 single sample vs a recent window, and the resulting contract change | D1: one `Sample`, no contract change, `ENGINEERING.md` §7 wording reworded | Add `recent_samples(n)` (contract addition + decision record) with a `5`/`3` window and optional `scenarios["samples"]` |
 | A2 | Is a timestamp freshness bound needed? | No: `metrics()` is read synchronously; rows mix `1000.0` and epoch timestamps | Add `max_sample_age_s` and re-stamp every designed row (needs a decision record) |
-| A3 | `memory_leak` Check 2 is a level, not the matcher's `+10.0` rise | `80.0` process `ram_pct` | Reuse `policy.thresholds["ram_pct"] = 90` (breaks `M03`/`R03`), or add a rise to `process_info` (contract change) |
+| A3 | `memory_leak` Check 2 is a level, not the matcher's `+10.0` rise | `80.0` process `ram_pct` (fixture-fitted placeholder, measured in `V4`) | Reuse `policy.thresholds["ram_pct"] = 90` (breaks `M03`/`R03`), or add a rise to `process_info` (contract change) |
 | A4 | Which name is passed to `process_info` for `memory_leak`? | `plan.target` (`"shopapp.service"`) | Add a unit-to-process mapping setting, or pass a process name in `parameters` |
 | A5 | `R05` scope-root equality | Accepted (D3) | Require a strict descendant and reclassify `R05` (needs a decision record + row change) |
 | A6 | `**` semantics and protected-vs-out-of-scope precedence | Zero-or-more segments; protected wins | Require `**` to match >= 1 segment (leaves `.bak` unprotected, breaks `M30`); or edit `policy.yaml` |
@@ -408,13 +416,13 @@ Each of these is a place where a reasonable person could choose differently. The
 | A11 | Should `mode="guard"` rows also assert a pre-guard `APPROVE`? | Yes, both stages are asserted | Only assert the guard refusal |
 | A12 | `unknown` fault type in Check 2 | `UNKNOWN` + reused `EVIDENCE_MISSING` | Add `ReasonCode.FAULT_UNCONFIRMED` (enum change; needs approval) |
 | A13 | Are the disk-fault Check 2 numbers right? | `OR(disk_pct >= 90, growth >= 2)` from `policy.thresholds` | Disk only (`M01` still approves), or matcher thresholds (`0.5`/`0.2`), which would change the meaning of `M11` |
-| A14 | `config_error` Check 2 signature | `cpu_pct >= 90` (spinning workers, `M05` = `93.0`) | Any of `cpu`, `ram`, `disk` at their policy limits |
+| A14 | `config_error` Check 2 signature | `cpu_pct >= 90` (spinning workers, `M05` = `93.0`; **fixture-fitted placeholder, measured in `V4`**) | Any of `cpu`, `ram`, `disk` at their policy limits |
 | A15 | Check 6 precondition facts at plan target vs resolved target | Plan target (D12) | Resolved target, which makes `M08`/`M09` report `UNKNOWN` in Check 6 (verdict unchanged) |
-| A16 | `busy` missing from `service_state` | Treated as `False` | Treat as `UNKNOWN` (`RISK_UNKNOWN`), which would `DEFER` plans with partial service facts |
+| A16 | `busy` missing from `service_state` | **Approved: `UNKNOWN` (`RISK_UNKNOWN`), never assumed `False`** | Treat as `False` (rejected) |
 | A17 | `make eval-mutations` scope | Runs the parametrised pytest and prints per-row results | Also write `evaluation/results_fake.csv` here (that is `T7`'s job) |
 | A18 | `VerifierSettings.memory_leak_process_ram_pct` ownership | `config/settings.py`; `V4` may change it through a decision record | Put it in `policy.yaml` as a threshold (policy edit needs approval) |
 
-**Also needing confirmation:** `ENGINEERING.md` §7 still says Check 2 uses "most of the last few samples". If D1 is approved, that sentence is amended in the same commit, because otherwise the design and the reference disagree.
+**Approved amendment:** `ENGINEERING.md` §7 now says Check 2 evaluates "the freshest sample (with `llm_running=false`)" (Decision `0028` decision 1), so the reference and this design agree. A multi-sample window remains deferred to `V4`.
 
 ---
 

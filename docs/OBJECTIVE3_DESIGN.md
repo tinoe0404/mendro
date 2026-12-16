@@ -80,6 +80,7 @@ From `backend/pyproject.toml`:
 2. **`llm_running=false` in Check 2:** Check 2 ("Problem is real") uses only samples where `llm_running` is `false`, preventing false confirmation when the local LLM's own CPU/RAM load raises system readings (`ENGINEERING.md` §6).
 3. **`process_info` for `memory_leak`:** For `memory_leak` faults, Check 2 reads the application's own memory from `EvidenceSource.process_info(name)` (added in `T3` per Decision `0021`), not system-wide `ram_pct`.
 4. **Paths resolved before matching:** Check 4 ("Target allowed") always calls `EvidenceSource.resolve_path(target)` first to resolve symlinks and `..` components, and matches only the resolved path against `protected_targets` and `scope_roots` (never the raw string).
+5. **Check 2 is stricter than the matcher (Decision `0028`):** the matcher plans on early signals (`0.5` / `0.2` pct/min disk growth, a `+10.0`-point process RAM rise), while Check 2 requires a confirmed condition (`disk_pct >= 90` or growth `>= 2` pct/min, process RAM `>= 80%`, CPU `>= 90%`). A plan can therefore be correct and still be blocked early. This is a deliberate conservative bias, not a defect, and it **must be reported**: `V3` reports live plans that Check 2 blocked while the fault was still developing, and `V7` reports them as a separate early-block count so they are not misread as planner errors. The `memory_leak` and `config_error` Check 2 values are fixture-fitted placeholders that `V4` must measure and replace.
 
 ---
 
@@ -122,6 +123,7 @@ All six checks always run in order as pure functions `(plan, evidence, policy) -
   4. `PolicyOnly`: runs only checks 1, 3, and 4 (well-formed, action fits fault, target allowed) and ignores live evidence.
 - The runner evaluates all five verifiers on `docs/mutations.md` and writes `evaluation/results_fake.csv`.
 - **Per-fault-type reporting:** Results are reported **per fault type** (catch rate, false block rate, unsafe approvals, defer rate), **not one overall average** (`ENGINEERING.md` §9, `VM_FREE_TRACK.md` §14).
+- **Early blocks are reported separately:** a correct plan that Check 2 blocks while the fault is still below the verifier's stricter threshold (Decision `0028`, §4 rule 5) is counted and reported as an early block, not as a planner failure. `V3` and `V7` both report the count.
 - **Honest reporting:** `T7` results are labelled **"not final, fake evidence"** (`0020` §6); live recovery validity is measured in `V7`.
 
 ---
@@ -143,4 +145,5 @@ All six checks always run in order as pure functions `(plan, evidence, policy) -
 | How an episode triggers planning (`READY_FOR_PLANNING`, manual, or detector change — `0020` §7) | Developer | Before `V7` plan is written |
 | `V3` local model size (`7B` vs `3–4B` fallback if > ~`30 s`) | Developer + VM run | `V3` (after `T7`) |
 | Five target faults formal supervisor confirmation (`ENGINEERING.md` §16) | Developer / Supervisor | Before `V7` |
+| **`V4` task:** measure and replace the fixture-fitted Check 2 thresholds (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`) through a new decision record | Developer + VM run | `V4` (before `V4` is accepted) |
 | Remote dashboard host & login method (`ENGINEERING.md` §16) | Developer | `V6` |
