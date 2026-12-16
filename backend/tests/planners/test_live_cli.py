@@ -121,6 +121,17 @@ def test_validate_record_path_rejects_non_jsonl(
         raise AssertionError("expected ValueError")
 
 
+def test_validate_record_path_rejects_prefix_escape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+    try:
+        _validate_record_path(Path("evaluation/v3_evil/plan.jsonl"))
+    except ValueError as exc:
+        assert "evaluation/v3" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
 def test_main_returns_2_for_invalid_record_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
