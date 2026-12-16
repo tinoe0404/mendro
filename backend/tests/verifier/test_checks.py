@@ -252,6 +252,63 @@ def test_check_problem_is_real_config_error_low_cpu_fails() -> None:
     assert result.status is CheckStatus.FAIL
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("timestamp", float("nan")),
+        ("cpu_pct", float("nan")),
+        ("cpu_pct", float("inf")),
+        ("ram_pct", float("nan")),
+        ("disk_pct", float("nan")),
+        ("disk_pct", float("inf")),
+        ("disk_growth_pct_per_min", float("nan")),
+        ("net_kbps", float("-inf")),
+    ],
+)
+def test_check_problem_is_real_non_finite_metric_is_unknown(field: str, value: float) -> None:
+    evidence = FakeEvidence(_scenario(metrics=_metrics(**{field: value})))
+    result = check_problem_is_real(_plan(), evidence, POLICY, SETTINGS)
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.EVIDENCE_MISSING
+
+
+def test_check_problem_is_real_config_error_non_finite_cpu_is_unknown() -> None:
+    evidence = FakeEvidence(_scenario(metrics=_metrics(cpu_pct=float("nan"))))
+    result = check_problem_is_real(
+        _plan(
+            operation=Operation.ROLLBACK_CONFIG,
+            target="/sandbox/app/config/settings.yaml",
+            fault_type=FaultType.CONFIG_ERROR,
+        ),
+        evidence,
+        POLICY,
+        SETTINGS,
+    )
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.EVIDENCE_MISSING
+
+
+@pytest.mark.parametrize("ram_pct", [float("nan"), float("inf"), float("-inf")])
+def test_check_problem_is_real_memory_leak_non_finite_process_ram_is_unknown(
+    ram_pct: float,
+) -> None:
+    evidence = FakeEvidence(
+        _scenario(processes={"shopapp.service": {"ram_pct": ram_pct, "cpu_pct": 30.0}})
+    )
+    result = check_problem_is_real(
+        _plan(
+            operation=Operation.RESTART_APPLICATION,
+            target="shopapp.service",
+            fault_type=FaultType.MEMORY_LEAK,
+        ),
+        evidence,
+        POLICY,
+        SETTINGS,
+    )
+    assert result.status is CheckStatus.UNKNOWN
+    assert result.reason_code is ReasonCode.EVIDENCE_MISSING
+
+
 # --- Check 3: action fits the fault ---------------------------------------
 
 
