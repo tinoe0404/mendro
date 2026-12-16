@@ -285,6 +285,61 @@ def test_guard_refuses_when_reverification_defers() -> None:
     assert "DEFER" in result.detail
 
 
+def test_guard_block_reason_uses_first_fail_not_earlier_unknown() -> None:
+    clock = FakeClock(100.0)
+    plan, approval = _approved(clock)
+    scenario = _scenario(
+        metrics=None,
+        paths={
+            "/sandbox/app/tmp": {
+                "resolved": "/sandbox/app/tmp",
+                "size_bytes": 800000000,
+                "quarantine_writable": False,
+            }
+        },
+    )
+    result = execute_guard(approval, plan, FakeEvidence(scenario), POLICY, clock, SETTINGS)
+    assert result.allowed is False
+    assert result.reason_code is ReasonCode.NO_RECOVERY
+    assert "BLOCK" in result.detail
+
+
+def test_guard_block_reason_uses_first_fail_in_check_order() -> None:
+    clock = FakeClock(100.0)
+    plan, approval = _approved(clock)
+    scenario = _scenario(
+        metrics=_metrics(disk_pct=40.0, disk_growth_pct_per_min=0.0),
+        paths={
+            "/sandbox/app/tmp": {
+                "resolved": "/sandbox/app/tmp",
+                "size_bytes": 800000000,
+                "quarantine_writable": False,
+            }
+        },
+    )
+    result = execute_guard(approval, plan, FakeEvidence(scenario), POLICY, clock, SETTINGS)
+    assert result.allowed is False
+    assert result.reason_code is ReasonCode.PROBLEM_NOT_PRESENT
+
+
+def test_guard_defer_reason_uses_first_unknown_in_check_order() -> None:
+    clock = FakeClock(100.0)
+    plan, approval = _approved(clock)
+    scenario = _scenario(
+        metrics=None,
+        paths={
+            "/sandbox/app/tmp": {
+                "resolved": "/sandbox/app/tmp",
+                "size_bytes": 800000000,
+            }
+        },
+    )
+    result = execute_guard(approval, plan, FakeEvidence(scenario), POLICY, clock, SETTINGS)
+    assert result.allowed is False
+    assert result.reason_code is ReasonCode.EVIDENCE_MISSING
+    assert "DEFER" in result.detail
+
+
 def test_m21_expired_guard_then_reverify_approve_and_new_approval_passes() -> None:
     clock = FakeClock(100.0)
     plan, approval = _approved(clock)
