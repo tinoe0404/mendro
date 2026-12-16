@@ -272,11 +272,20 @@ def test_run_live_plan_warmup_samples_feed_trackers_and_compute_growth() -> None
 
     class _GrowingEvidence:
         def metrics(self):  # type: ignore[no-untyped-def]
-            return FakeEvidence({"metrics": {
-                "timestamp": clock.now(), "cpu_pct": 1.0, "ram_pct": 20.0, "disk_pct": 95.0,
-                "disk_growth_pct_per_min": 0.0, "net_kbps": 0.0,
-                "during_incident": True, "llm_running": False,
-            }}).metrics()
+            return FakeEvidence(
+                {
+                    "metrics": {
+                        "timestamp": clock.now(),
+                        "cpu_pct": 1.0,
+                        "ram_pct": 20.0,
+                        "disk_pct": 95.0,
+                        "disk_growth_pct_per_min": 0.0,
+                        "net_kbps": 0.0,
+                        "during_incident": True,
+                        "llm_running": False,
+                    }
+                }
+            ).metrics()
 
         def path_info(self, path: str):  # type: ignore[no-untyped-def]
             if path == "/sandbox/app/tmp":
@@ -500,9 +509,7 @@ def test_system_resource_probe_uses_mem_available(tmp_path) -> None:  # type: ig
 
     meminfo = tmp_path / "meminfo"
     meminfo.write_text(
-        "MemTotal:       1000000 kB\n"
-        "MemFree:         100000 kB\n"
-        "MemAvailable:    400000 kB\n"
+        "MemTotal:       1000000 kB\nMemFree:         100000 kB\nMemAvailable:    400000 kB\n"
     )
     probe = SystemResourceProbe(meminfo_path=meminfo, disk_path=tmp_path)
     assert probe.free_ram_mb() == (400000 / 1024)

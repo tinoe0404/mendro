@@ -195,9 +195,7 @@ def _policy_scope_roots(policy: Policy) -> tuple[str, ...]:
 
 
 def _watched_targets(policy: Policy) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    folder_paths = scope_roots_for_operations(
-        policy, (Operation.CLEAR_TEMP, Operation.ROTATE_LOGS)
-    )
+    folder_paths = scope_roots_for_operations(policy, (Operation.CLEAR_TEMP, Operation.ROTATE_LOGS))
     process_names = scope_roots_for_operations(policy, (Operation.RESTART_APPLICATION,))
     return folder_paths, process_names
 
