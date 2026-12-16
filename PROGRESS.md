@@ -12,8 +12,8 @@
 - **Objective 2**: **in progress (Mac phases DONE)** (`T3` DONE `T3-done`, `T4` DONE `T4-done`; `V3` moves after `T7` per [0020-objective3-start-date.md](docs/decisions/0020-objective3-start-date.md): next `T5` -> `T6` -> `T7` -> `V3` -> `V4`).
 - **Parked Objective 1 Items**: (1) Retrain contamination under `0008` D18; (2) `memory_leak` (RAM-trend/process-level) and `config_error` (`cs`) features; (3) V2 disk fault rates below `0017` signatures; (4) `17.18 h` soak (`3` `READY`, `0.82 h` short of `18 h`, `53.86 min` Mac sleep gap); (5) interactive manual walkthrough (`docs/objective1-manual-test.md` Sections 1, 2, 4).
 - **T5 Mutation List**: **DONE** — `docs/mutations.md` approved at `dfa06df` (`33` `designed` + `6` `recorded` rows), `100%` coverage on `verifier/mutations.py`, merged to `main`, tagged `T5-done`.
-- **Objective 3 (Verify)**: `T5` **DONE** (`T5-done`); next `T6` Verifier (`phase-T6-verifier` design & plan gate).
-- **Next Step**: Review `docs/T6_VERIFIER_DESIGN.md` and resolve `Open for T6` proposals before any `T6` code.
+- **Objective 3 (Verify)**: `T5` **DONE** (`T5-done`); next `T6` Verifier — design proposed on `phase-T6-verifier`, awaiting the `T6` design gate. **No `T6` code written.**
+- **Next Step**: Review `docs/T6_VERIFIER_DESIGN.md` (sections 11–12) and resolve the `Open for T6` proposals before any `T6` code.
 
 ## Build Order (Objectives)
 
@@ -28,6 +28,27 @@
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** `T5` mutation list approved before 1 January 2027. Quality and gates set the pace; never weaken a test or skip a gate for a date.
+
+---
+
+## Phase T6: Verifier
+- **Design**: [docs/T6_VERIFIER_DESIGN.md](docs/T6_VERIFIER_DESIGN.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md), Decisions `0026`, `0027`).
+- **Status**: **DESIGN PROPOSED — awaiting developer approval at the `T6` design gate** (branch `phase-T6-verifier`). `docs/mutations.md` stays frozen at `dfa06df`; no `T6` code and no edit to `policy.yaml`, `models/` or the mutation list.
+- **Open for T6 — proposed resolutions** (design §4–§8, decisions table §11, ambiguities §12):
+  1. Check 2 sample window: one fresh `Sample`, no contract change (`D1`); the "most of the last few samples" wording is proposed to be reworded.
+  2. `memory_leak` Check 2 threshold: `process_info(plan.target)["ram_pct"] >= 80.0` (`D2`).
+  3. Scope roots: the root itself is accepted (`R05`), segment-based matching (`D3`, `D4`).
+  4. Protected `**`: zero-or-more segments, so `/sandbox/app/config/**/*.bak` protects `settings.yaml.bak` (`M30`); `policy.yaml` unchanged (`D4`).
+  5. `VerifierSettings`: `verify_timeout_s=5.0`, `approval_ttl_s=30.0`, `sample_window_n=1`, `min_usable_samples=1`, `memory_leak_process_ram_pct=80.0` (`D5`).
+  6. Guard mode `M20`–`M22`: pre-verify `APPROVE`, then `execute_guard` refusal with `TARGET_CHANGED` / `APPROVAL_EXPIRED` / `APPROVAL_TAMPERED` (`D6`, `D7`).
+  7. Decision `0027`: checks 2–6 `UNKNOWN` (`SCHEMA_INVALID`) on Check 1 failure, exact `failing_checks = {1}` (`D8`).
+- **T6 Task List** (tests first, one concern per commit; **not started**):
+  - [ ] **Task A**: `test_path_matching.py` (scope equality/prefix/`..`, `**`, units, property tests) — fails only because `verifier/pathing.py` is missing.
+  - [ ] **Task B**: `verifier/pathing.py` + `verifier/checks.py` + `VerifierSettings`; `test_checks.py` passes, `mypy --strict` clean.
+  - [ ] **Task C**: `verifier/verify.py`, `EvidenceTimeout`, `FakeEvidence` timeout type; `test_verify.py` passes.
+  - [ ] **Task D**: `verifier/approval.py` (`plan_hash`, `issue_approval`, `execute_guard`, `GuardResult`); `test_approval.py` passes.
+  - [ ] **Task E**: `test_eval_mutations.py` + `make eval-mutations`; `39/39` rows, verifier coverage `>= 90%`.
+  - [ ] **Task F (Review Gate)**: present `make check` and the `eval-mutations` table; stop and wait.
 
 ---
 
