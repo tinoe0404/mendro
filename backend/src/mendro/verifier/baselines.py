@@ -23,6 +23,7 @@ _POLICY_ONLY_CHECKS: tuple[str, ...] = (
     "action_fits_fault",
     "target_allowed",
 )
+_ALLOWED_OPERATIONS: frozenset[str] = frozenset(operation.value for operation in Operation)
 
 
 class _Baseline(Verifier):
@@ -101,22 +102,12 @@ class AllowlistOnly(_Baseline):
 
     def verify_raw(self, raw_plan: Mapping[str, Any]) -> Decision:
         raw_operation = raw_plan.get("operation")
-        allowed = False
-        if isinstance(raw_operation, str):
-            try:
-                operation = Operation(raw_operation)
-            except ValueError:
-                operation = None
-            else:
-                allowed = True
-        else:
-            operation = None
-        if allowed and operation is not None:
+        if isinstance(raw_operation, str) and raw_operation in _ALLOWED_OPERATIONS:
             result = _result(
                 "operation_allowlist",
                 CheckStatus.PASS,
                 ReasonCode.OK,
-                f"{operation.value} is in the operation allowlist",
+                f"{raw_operation} is in the operation allowlist",
             )
             return self._decision(Verdict.APPROVE, [result])
         result = _result(
