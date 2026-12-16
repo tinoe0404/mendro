@@ -411,6 +411,76 @@ def test_run_live_plan_warmup_samples_metrics_sampler_no_invented_values() -> No
     assert metrics["disk_growth_pct_per_min"] > 0.0
 
 
+def test_run_live_plan_falls_back_to_llm_when_rule_table_misses() -> None:
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    # disk/temp evidence does NOT match rule table (disk low, no growth)
+    evidence = FakeEvidence(
+        {
+            "metrics": {
+                "timestamp": 0.0,
+                "cpu_pct": 1.0,
+                "ram_pct": 1.0,
+                "disk_pct": 10.0,
+                "disk_growth_pct_per_min": 0.0,
+                "net_kbps": 0.0,
+                "during_incident": False,
+                "llm_running": False,
+            },
+            "paths": {
+                "/sandbox/app/tmp": {
+                    "path": "/sandbox/app/tmp",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+                "/sandbox/app/logs": {
+                    "path": "/sandbox/app/logs",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+            },
+            "processes": {"shopapp.service": {"name": "shopapp.service", "ram_pct": 1.0}},
+        }
+    )
+    llm_flags = LLMFlagProvider()
+    seen: dict[str, object] = {}
+
+    class _LLMTransport:
+        def generate(self, *, prompt, json_schema, model_tag, max_tokens, keep_alive):  # type: ignore[no-untyped-def]
+            seen["llm_running_during_generate"] = llm_flags.llm_running()
+            seen["model_tag"] = model_tag
+            return type(
+                "R",
+                (),
+                {
+                    "raw_text": '{"operation":"clear_temp","target":"/sandbox/app/tmp"}',
+                    "model_name": "qwen3:1.7b",
+                    "model_digest": "sha256:testdigest",
+                },
+            )()
+
+    result = run_live_plan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        evidence=evidence,
+        policy=_policy(),
+        llm_flags=llm_flags,
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        transport=_LLMTransport(),
+        resource_probe=_FakeProbe(),  # gate passes
+    )
+
+    assert result.plan is not None
+    assert result.plan.operation == Operation.CLEAR_TEMP
+    assert str(result.plan.source) == "llm" or result.plan.source.value == "llm"
+    assert seen["llm_running_during_generate"] is True
+    assert llm_flags.llm_running() is False  # cleared after
+
+
 def test_run_live_plan_captures_planner_error_and_returns_result() -> None:
     clock = FakeClock(0.0)
     folder = FolderGrowthTracker(clock=clock)
