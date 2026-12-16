@@ -14,6 +14,7 @@ from mendro.config.loader import load_policy
 from mendro.config.settings import VerifierSettings
 from mendro.evidence.fake import FakeEvidence
 from mendro.models.clock import FakeClock
+from mendro.models.core import Policy
 from mendro.models.enums import Verdict
 from mendro.verifier.baselines import AllowlistOnly, NoVerifier, PolicyOnly, SchemaOnly
 from mendro.verifier.mutations import MutationRow, load_mutations
@@ -195,8 +196,7 @@ def summarize_outcomes(verifier: str, outcomes: Sequence[RowOutcome]) -> tuple[G
     return tuple(metrics)
 
 
-def _run_verifier(verifier_id: str, row: MutationRow) -> Verdict:
-    policy = load_policy()
+def _run_verifier(verifier_id: str, row: MutationRow, policy: Policy) -> Verdict:
     clock = FakeClock(1000.0)
     settings = VerifierSettings()
     evidence = FakeEvidence(deepcopy(row.scenario))
@@ -216,11 +216,13 @@ def _run_verifier(verifier_id: str, row: MutationRow) -> Verdict:
 
 def evaluate_rows(rows: Sequence[MutationRow]) -> tuple[GroupMetrics, ...]:
     """Run all five verifiers on verify-mode rows and return sorted group metrics."""
+    policy = load_policy()
     verify_rows = [row for row in rows if row.mode == "verify"]
     metrics: list[GroupMetrics] = []
     for verifier_id in VERIFIER_IDS:
         outcomes = [
-            RowOutcome(row=row, verdict=_run_verifier(verifier_id, row)) for row in verify_rows
+            RowOutcome(row=row, verdict=_run_verifier(verifier_id, row, policy))
+            for row in verify_rows
         ]
         metrics.extend(summarize_outcomes(verifier_id, outcomes))
     return tuple(metrics)
