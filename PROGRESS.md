@@ -31,8 +31,8 @@
 ---
 
 ## Phase T5: Mutation List
-- **Design**: [docs/T5_MUTATION_LIST_DESIGN.md](docs/T5_MUTATION_LIST_DESIGN.md) and [docs/decisions/0026-t5-mutation-row-extensions.md](docs/decisions/0026-t5-mutation-row-extensions.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md)).
-- **Status**: **APPROVAL GATE (Task D)** — Tasks A–C complete on `phase-T5-mutation-list`; awaiting developer approval of `docs/mutations.md` before any `T6` verifier check is written.
+- **Design**: [docs/T5_MUTATION_LIST_DESIGN.md](docs/T5_MUTATION_LIST_DESIGN.md), [docs/decisions/0026-t5-mutation-row-extensions.md](docs/decisions/0026-t5-mutation-row-extensions.md), and [docs/decisions/0027-t5-failing-checks-and-guard-resolution.md](docs/decisions/0027-t5-failing-checks-and-guard-resolution.md) (Objective 3 sequencing in [docs/OBJECTIVE3_DESIGN.md](docs/OBJECTIVE3_DESIGN.md)).
+- **Status**: **APPROVAL GATE (Task D)** — Tasks A–C complete on `phase-T5-mutation-list` (`33` `designed` rows + `6` `recorded` rows, `100%` coverage on `verifier/mutations.py`); awaiting developer approval of `docs/mutations.md` before any `T6` verifier check is written.
 - **T5 Task List** (tests first, one concern per commit):
   - [x] **Task A (Failing Loader Tests First)**: Write `backend/tests/verifier/test_mutations_loader.py` covering `MutationRow` validation (`mode`, `guard`, `after_reverify`, `retry_of`), `docs/mutations.md` table + `### <ID>` JSON block parsing, `M01`–`M25`, `M26a`, `M26b` (`origin="designed"`) + `R01`–`R06` (`origin="recorded"`) completeness, `FakeEvidence(row.scenario)` construction, `validity_label` requirement on `recorded` rows, and rejection of malformed/missing-verdict/`"depends"`/duplicate/orphan entries.
     - **DONE WHEN**: `pytest tests/verifier/test_mutations_loader.py` runs and fails only because `mendro.verifier.mutations` and `docs/mutations.md` do not exist yet.
