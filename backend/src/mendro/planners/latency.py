@@ -365,6 +365,7 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
             started_here = True
 
         if during_run is None and collector_service is not None:
+
             def during_run() -> None:
                 tick = getattr(collector_service, "tick", None)
                 if callable(tick):

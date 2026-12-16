@@ -113,10 +113,14 @@ def test_main_writes_jsonl_and_uses_shared_llm_flag_in_same_process(
 
     rc = main(
         [
-            "--model-tag", "qwen2.5:7b",
-            "--runs", "1",
-            "--output", "evaluation/v3/latency.jsonl",
-            "--db-path", str(db_path),
+            "--model-tag",
+            "qwen2.5:7b",
+            "--runs",
+            "1",
+            "--output",
+            "evaluation/v3/latency.jsonl",
+            "--db-path",
+            str(db_path),
         ],
         _policy=_policy(),
         _transport=_TickingTransport(),
@@ -174,10 +178,14 @@ def test_main_no_fault_mode_reports_detection_levels_for_llm_samples(
 
     rc = main(
         [
-            "--model-tag", "qwen2.5:7b",
-            "--runs", "1",
-            "--output", "evaluation/v3/latency.jsonl",
-            "--db-path", str(db_path),
+            "--model-tag",
+            "qwen2.5:7b",
+            "--runs",
+            "1",
+            "--output",
+            "evaluation/v3/latency.jsonl",
+            "--db-path",
+            str(db_path),
             "--no-fault",
         ],
         _policy=_policy(),
