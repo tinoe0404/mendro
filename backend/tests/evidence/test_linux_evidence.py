@@ -105,6 +105,21 @@ def test_path_info_reports_symlink_on_unresolved_path(tmp_path: Path) -> None:
     info = source.path_info(str(link))
     assert info["is_symlink"] is True
     assert info["exists"] is True
+    assert info["path"] == str(real.resolve())
+
+
+def test_path_info_rejects_symlink_whose_resolved_target_is_outside_scope(
+    tmp_path: Path,
+) -> None:
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"secret")
+    link = allowed / "link.txt"
+    link.symlink_to(outside)
+    source = _source(tmp_path, scope_roots=[str(allowed)])
+    with pytest.raises(EvidenceError, match="outside scope"):
+        source.path_info(str(link))
 
 
 def test_path_info_returns_bounded_non_symlink_following_directory_walk_inside_scope_root(
