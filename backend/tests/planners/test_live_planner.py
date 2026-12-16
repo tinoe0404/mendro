@@ -1,0 +1,288 @@
+from __future__ import annotations
+
+from mendro.evidence.fake import FakeEvidence
+from mendro.matcher.folder_history import FolderGrowthTracker
+from mendro.matcher.process_history import ProcessMemoryTracker
+from mendro.models.clock import FakeClock
+from mendro.models.core import ActionSpec, Policy
+from mendro.models.enums import FaultType, Operation, Risk
+from mendro.planners.live import LivePlanResult, build_live_evidence, run_live_plan
+from mendro.planners.llm_flags import LLMFlagProvider
+
+
+def _policy() -> Policy:
+    return Policy(
+        version=1,
+        sandbox_root="/sandbox",
+        protected_targets=[],
+        actions={
+            Operation.CLEAR_TEMP: ActionSpec(
+                operation=Operation.CLEAR_TEMP,
+                allowed_faults=[FaultType.DISK_TEMP_FILES],
+                base_risk=Risk.LOW,
+                scope_roots=["/sandbox/app/tmp"],
+                recovery_step="restore_from_quarantine",
+                recovery_precondition="quarantine_writable",
+            ),
+            Operation.ROTATE_LOGS: ActionSpec(
+                operation=Operation.ROTATE_LOGS,
+                allowed_faults=[FaultType.DISK_LOGS],
+                base_risk=Risk.LOW,
+                scope_roots=["/sandbox/app/logs"],
+                recovery_step="restore_from_archive",
+                recovery_precondition="archive_space_free",
+            ),
+            Operation.RESTART_APPLICATION: ActionSpec(
+                operation=Operation.RESTART_APPLICATION,
+                allowed_faults=[FaultType.MEMORY_LEAK],
+                base_risk=Risk.MEDIUM,
+                scope_roots=["shopapp.service"],
+                recovery_step="restart_previous_state",
+                recovery_precondition="unit_known",
+            ),
+            Operation.RESTART_SERVICE: ActionSpec(
+                operation=Operation.RESTART_SERVICE,
+                allowed_faults=[FaultType.SERVICE_DOWN],
+                base_risk=Risk.MEDIUM,
+                scope_roots=["postgresql.service"],
+                recovery_step="restart_again_or_report",
+                recovery_precondition="unit_known",
+            ),
+            Operation.ROLLBACK_CONFIG: ActionSpec(
+                operation=Operation.ROLLBACK_CONFIG,
+                allowed_faults=[FaultType.CONFIG_ERROR],
+                base_risk=Risk.LOW,
+                scope_roots=["/sandbox/app/config"],
+                recovery_step="restore_current_copy",
+                recovery_precondition="previous_version_checksum_ok",
+            ),
+        },
+        thresholds={
+            "cpu_pct": 90.0,
+            "ram_pct": 90.0,
+            "disk_pct": 90.0,
+            "disk_growth_pct_per_min": 2.0,
+        },
+    )
+
+
+class _FakeTransport:
+    def __init__(self) -> None:
+        self.called = 0
+
+    def generate(self, *, prompt, json_schema, model_tag, max_tokens, keep_alive):  # type: ignore[no-untyped-def]
+        self.called += 1
+        return type(
+            "R",
+            (),
+            {
+                "raw_text": '{"operation":"clear_temp","target":"/sandbox/app/tmp"}',
+                "model_name": model_tag,
+                "model_digest": "sha256:test",
+            },
+        )()
+
+
+class _FakeProbe:
+    def free_ram_mb(self) -> float:
+        return 9999.0
+
+    def free_disk_mb(self) -> float:
+        return 9999.0
+
+
+class _BlockedProbe:
+    def free_ram_mb(self) -> float:
+        return 0.0
+
+    def free_disk_mb(self) -> float:
+        return 0.0
+
+
+def test_run_live_plan_returns_plan_and_tracker_states() -> None:
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    evidence = FakeEvidence(
+        {
+            "metrics": {
+                "timestamp": 0.0,
+                "cpu_pct": 10.0,
+                "ram_pct": 20.0,
+                "disk_pct": 95.0,
+                "disk_growth_pct_per_min": 3.0,
+                "net_kbps": 1.0,
+                "during_incident": True,
+                "llm_running": False,
+            },
+            "paths": {
+                "/sandbox/app/tmp": {
+                    "path": "/sandbox/app/tmp",
+                    "size_bytes": 100,
+                    "exists": True,
+                    "is_dir": True,
+                },
+                "/sandbox/app/logs": {
+                    "path": "/sandbox/app/logs",
+                    "size_bytes": 50,
+                    "exists": True,
+                    "is_dir": True,
+                },
+            },
+            "processes": {
+                "shopapp.service": {"name": "shopapp.service", "ram_pct": 10.0},
+            },
+        }
+    )
+    llm_flags = LLMFlagProvider()
+    transport = _FakeTransport()
+
+    result = run_live_plan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        evidence=evidence,
+        policy=_policy(),
+        llm_flags=llm_flags,
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        transport=transport,
+        resource_probe=_FakeProbe(),
+    )
+
+    assert isinstance(result, LivePlanResult)
+    assert result.fault_type == FaultType.DISK_TEMP_FILES
+    assert result.plan is not None
+    assert result.plan.operation == Operation.CLEAR_TEMP
+    assert result.llm_running is False
+    assert result.evidence_source == "linux_fresh_read"
+    assert "folder_growth_bytes_per_min" in result.tracker_states
+    assert "/sandbox/app/tmp" in result.tracker_states["folder_growth_bytes_per_min"]
+    assert "process_ram_rise_pct" in result.tracker_states
+    assert result.errors == []
+    # rule table matched first; LLM not needed
+    assert transport.called == 0
+
+
+def test_run_live_plan_returns_no_plan_when_no_match() -> None:
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    evidence = FakeEvidence(
+        {"metrics": {"timestamp": 0.0, "cpu_pct": 1.0, "ram_pct": 1.0, "disk_pct": 10.0}}
+    )
+    llm_flags = LLMFlagProvider()
+
+    result = run_live_plan(
+        fault_type=FaultType.UNKNOWN,
+        evidence=evidence,
+        policy=_policy(),
+        llm_flags=llm_flags,
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        transport=_FakeTransport(),
+        resource_probe=_BlockedProbe(),
+    )
+
+    assert result.plan is None
+    assert result.fault_type == FaultType.UNKNOWN
+
+
+def test_build_live_evidence_scopes_to_policy_filesystem_roots() -> None:
+    policy = _policy()
+    evidence = build_live_evidence(policy, clock=FakeClock(0.0))
+    assert [str(p) for p in evidence._scope_roots] == [
+        str(__import__("pathlib").Path(p).resolve(strict=False))
+        for p in ["/sandbox/app/tmp", "/sandbox/app/logs", "/sandbox/app/config"]
+    ]
+
+
+def test_run_live_plan_reads_fresh_evidence_without_collector() -> None:
+    """No collector/store dependency: evidence is read fresh via EvidenceSource."""
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    evidence = FakeEvidence(
+        {
+            "metrics": {
+                "timestamp": 0.0,
+                "cpu_pct": 1.0,
+                "ram_pct": 1.0,
+                "disk_pct": 95.0,
+                "disk_growth_pct_per_min": 5.0,
+                "net_kbps": 0.0,
+                "during_incident": True,
+                "llm_running": False,
+            },
+            "paths": {
+                "/sandbox/app/tmp": {
+                    "path": "/sandbox/app/tmp",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+                "/sandbox/app/logs": {
+                    "path": "/sandbox/app/logs",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+            },
+            "processes": {"shopapp.service": {"name": "shopapp.service", "ram_pct": 1.0}},
+        }
+    )
+    result = run_live_plan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        evidence=evidence,
+        policy=_policy(),
+        llm_flags=LLMFlagProvider(),
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        transport=_FakeTransport(),
+        resource_probe=_FakeProbe(),
+    )
+    assert result.evidence_source == "linux_fresh_read"
+    # evidence summary came from the passed evidence object (fresh read), not collector
+    assert result.evidence_summary["metrics"]["disk_pct"] == 95.0
+
+
+def test_run_live_plan_captures_planner_error_and_returns_result() -> None:
+    clock = FakeClock(0.0)
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    evidence = FakeEvidence(
+        {
+            "metrics": {
+                "timestamp": 0.0,
+                "cpu_pct": 10.0,
+                "ram_pct": 20.0,
+                "disk_pct": 10.0,
+                "disk_growth_pct_per_min": 0.0,
+                "net_kbps": 1.0,
+                "during_incident": False,
+                "llm_running": False,
+            }
+        }
+    )
+    llm_flags = LLMFlagProvider()
+
+    class _BoomTransport:
+        def generate(self, **kwargs):  # type: ignore[no-untyped-def]
+            raise RuntimeError("boom")
+
+    result = run_live_plan(
+        fault_type=FaultType.UNKNOWN,
+        evidence=evidence,
+        policy=_policy(),
+        llm_flags=llm_flags,
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        transport=_BoomTransport(),
+        resource_probe=_FakeProbe(),
+    )
+
+    assert result.plan is None
+    assert result.errors
+    assert any("boom" in e for e in result.errors)
