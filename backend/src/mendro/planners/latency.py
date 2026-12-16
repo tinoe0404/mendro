@@ -411,9 +411,11 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 1
     finally:
-        stack = kwargs.get("_stack")
-        if stack is not None:
-            stack.close()
+        cleanup_stack: Any = kwargs.get("_stack")
+        if cleanup_stack is not None:
+            close = getattr(cleanup_stack, "close", None)
+            if callable(close):
+                close()
         if collector_service is not None and started_here:
             with contextlib.suppress(Exception):
                 collector_service.stop()
