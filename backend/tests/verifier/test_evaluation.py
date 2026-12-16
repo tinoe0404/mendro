@@ -234,6 +234,23 @@ def test_evaluate_rows_has_55_groups_and_excludes_guard_rows() -> None:
     assert rule_based.deferred_expected_rows == 2
 
 
+def test_evaluate_rows_loads_policy_once_per_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    import mendro.verifier.evaluation as evaluation_module
+
+    calls = 0
+    real_load_policy = evaluation_module.load_policy
+
+    def counting_load_policy() -> Any:
+        nonlocal calls
+        calls += 1
+        return real_load_policy()
+
+    monkeypatch.setattr(evaluation_module, "load_policy", counting_load_policy)
+    metrics = evaluate_rows(ROWS)
+    assert len(metrics) == 55
+    assert calls == 1
+
+
 def test_csv_format_order_rounding_label_and_no_recovery_column(
     tmp_path: Path,
 ) -> None:
