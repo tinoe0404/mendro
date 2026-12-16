@@ -6,7 +6,12 @@ from mendro.matcher.process_history import ProcessMemoryTracker
 from mendro.models.clock import FakeClock
 from mendro.models.core import ActionSpec, Policy
 from mendro.models.enums import FaultType, Operation, Risk
-from mendro.planners.live import LivePlanResult, build_live_evidence, run_live_plan
+from mendro.planners.live import (
+    LiveMetricsSampler,
+    LivePlanResult,
+    build_live_evidence,
+    run_live_plan,
+)
 from mendro.planners.llm_flags import LLMFlagProvider
 
 
@@ -295,6 +300,115 @@ def test_run_live_plan_warmup_samples_feed_trackers_and_compute_growth() -> None
     growth = result.tracker_states["folder_growth_bytes_per_min"]["/sandbox/app/tmp"]
     assert growth != "unknown"
     assert growth > 0
+
+
+def test_live_metrics_sampler_uses_reader_and_rate_calculators() -> None:
+    from mendro.collector.fakes import FakeReader, make_reading
+
+    clock = FakeClock(100.0)
+    readings = [
+        make_reading(cpu_pct=10.0, ram_pct=20.0, disk_pct=50.0, net_bytes_total=1000),
+        make_reading(cpu_pct=30.0, ram_pct=40.0, disk_pct=52.0, net_bytes_total=2000),
+        make_reading(cpu_pct=30.0, ram_pct=40.0, disk_pct=54.0, net_bytes_total=3000),
+    ]
+    reader = FakeReader(readings)
+    sampler = LiveMetricsSampler(
+        reader=reader,
+        clock=clock,
+        growth_window_s=120.0,
+    )
+
+    sampler.prime()  # primes reader + seeds baseline (no Sample)
+    clock.advance(30.0)
+    sampler.sample()
+    clock.advance(30.0)
+    s2 = sampler.sample()
+
+    assert s2.cpu_pct == 30.0
+    assert s2.ram_pct == 40.0
+    assert s2.disk_pct == 54.0
+    assert s2.net_kbps > 0.0  # computed from counter delta, not invented
+    assert s2.disk_growth_pct_per_min > 0.0  # computed from disk growth, not invented
+    assert s2.during_incident is False
+    assert s2.llm_running is False
+    assert sampler.latest().timestamp == s2.timestamp
+
+
+def test_run_live_plan_warmup_samples_metrics_sampler_no_invented_values() -> None:
+    from mendro.collector.fakes import FakeReader, make_reading
+
+    clock = FakeClock(100.0)
+    readings = [
+        make_reading(cpu_pct=10.0, ram_pct=20.0, disk_pct=50.0, net_bytes_total=1000),  # prime seed
+        make_reading(cpu_pct=30.0, ram_pct=40.0, disk_pct=52.0, net_bytes_total=2000),  # sample 1
+        make_reading(cpu_pct=35.0, ram_pct=45.0, disk_pct=55.0, net_bytes_total=4000),  # sample 2
+    ]
+    reader = FakeReader(readings)
+    sampler = LiveMetricsSampler(reader=reader, clock=clock, growth_window_s=120.0)
+
+    folder = FolderGrowthTracker(clock=clock)
+    process = ProcessMemoryTracker(clock=clock)
+    evidence = FakeEvidence(
+        {
+            "paths": {
+                "/sandbox/app/tmp": {
+                    "path": "/sandbox/app/tmp",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+                "/sandbox/app/logs": {
+                    "path": "/sandbox/app/logs",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+            },
+            "processes": {"shopapp.service": {"name": "shopapp.service", "ram_pct": 1.0}},
+        }
+    )
+
+    # evidence.metrics() will be provided by sampler via wrapper
+    class _EvidenceWithMetrics:
+        def metrics(self):  # type: ignore[no-untyped-def]
+            return sampler.latest()
+
+        def path_info(self, path: str):  # type: ignore[no-untyped-def]
+            return evidence.path_info(path)
+
+        def process_info(self, name: str):  # type: ignore[no-untyped-def]
+            return evidence.process_info(name)
+
+    sleeps: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock.advance(seconds)
+
+    result = run_live_plan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        evidence=_EvidenceWithMetrics(),  # type: ignore[arg-type]
+        policy=_policy(),
+        llm_flags=LLMFlagProvider(),
+        folder_tracker=folder,
+        process_tracker=process,
+        clock=clock,
+        transport=_FakeTransport(),
+        resource_probe=_FakeProbe(),
+        warmup_samples=2,
+        warmup_interval_s=30.0,
+        sleep_fn=fake_sleep,
+        metrics_sampler=sampler,
+    )
+
+    assert sleeps == [30.0, 30.0]  # initial delta + interval
+    metrics = result.evidence_summary["metrics"]
+    assert metrics["cpu_pct"] == 35.0
+    assert metrics["ram_pct"] == 45.0
+    assert metrics["disk_pct"] == 55.0
+    assert metrics["net_kbps"] > 0.0
+    # growth computed from real samples, not invented zero
+    assert metrics["disk_growth_pct_per_min"] > 0.0
 
 
 def test_run_live_plan_captures_planner_error_and_returns_result() -> None:

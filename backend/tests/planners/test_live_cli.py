@@ -146,9 +146,7 @@ def test_main_returns_0_and_json_for_plan(
     def fake_run_live_plan(**kwargs: Any) -> LivePlanResult:
         return result
 
-    def fake_build_live_evidence(
-        policy: object, *, clock: object = None, disk_path: str = "/"
-    ) -> FakeEvidence:
+    def fake_build_live_evidence(policy: object, **kw: object) -> FakeEvidence:
         return _fake_evidence()
 
     def fake_load_policy(path: object = None) -> Policy:

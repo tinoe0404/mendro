@@ -19,7 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from mendro.config.loader import load_policy
 from mendro.config.settings import LLMSettings, MatcherSettings
-from mendro.evidence.base import EvidenceError
 from mendro.evidence.linux import LinuxEvidenceSource
 from mendro.matcher.folder_history import FolderGrowthTracker
 from mendro.matcher.live_feed import LiveTrackerFeed, _scope_roots_for_operations
@@ -68,6 +67,77 @@ class LivePlanResult(BaseModel):
     llm_running: bool
     timings_ms: dict[str, float]
     errors: list[str] = Field(default_factory=list)
+
+
+class LiveMetricsSampler:
+    """Produces real Samples using a RawReader + collector rate calculators.
+
+    Reuses PsutilReader (default) and the same rate calculators as the collector.
+    No invented values: rates/growth come from observed deltas.
+    """
+
+    def __init__(
+        self,
+        *,
+        reader: Any,
+        clock: Clock,
+        growth_window_s: float = 120.0,
+        flags: Any = None,
+    ) -> None:
+        from mendro.collector.ports import NullFlags
+        from mendro.collector.rates import DiskGrowthTracker, RateCalculator
+
+        self._reader = reader
+        self._clock = clock
+        self._flags = flags or NullFlags()
+        self._growth = DiskGrowthTracker(window_s=growth_window_s)
+        self._rates = RateCalculator()
+        self._latest: Sample | None = None
+        self._primed = False
+
+    def prime(self) -> None:
+        """Prime reader and seed rate baselines (no Sample produced)."""
+        from mendro.collector.rates import DiskGrowthTracker, RateCalculator
+
+        self._growth = DiskGrowthTracker(window_s=self._growth._window_s)
+        self._rates = RateCalculator()
+        self._latest = None
+        self._primed = False
+        self._reader.prime()
+        raw = self._reader.read()
+        ts = self._clock.now()
+        self._rates.update(ts, raw.net_bytes_total)
+        self._growth.update(ts, raw.disk_pct)
+        self._primed = True
+
+    def sample(self) -> Sample:
+        """Read fresh metrics and compute a real Sample."""
+        if not self._primed:
+            raise RuntimeError("prime() must be called first")
+        raw = self._reader.read()
+        ts = self._clock.now()
+        net_kbps = self._rates.update(ts, raw.net_bytes_total)
+        disk_growth = self._growth.update(ts, raw.disk_pct)
+        sample = Sample(
+            timestamp=ts,
+            cpu_pct=raw.cpu_pct,
+            ram_pct=raw.ram_pct,
+            disk_pct=raw.disk_pct,
+            disk_growth_pct_per_min=disk_growth,
+            net_kbps=net_kbps,
+            during_incident=self._flags.during_incident(),
+            llm_running=self._flags.llm_running(),
+        )
+        self._latest = sample
+        return sample
+
+    def latest(self) -> Sample:
+        if self._latest is None:
+            raise RuntimeError("no sample available")
+        return self._latest
+
+    def __call__(self) -> Sample:
+        return self.latest()
 
 
 class SystemResourceProbe:
@@ -176,69 +246,38 @@ def _tracker_states(
     }
 
 
-def _read_mem_pct() -> float:
-    total = None
-    available = None
-    try:
-        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
-            if line.startswith("MemTotal:"):
-                total = float(line.split()[1])
-            elif line.startswith("MemAvailable:"):
-                available = float(line.split()[1])
-    except Exception as exc:
-        raise EvidenceError(f"cannot read /proc/meminfo: {exc}") from exc
-    if total is None or available is None or total <= 0:
-        raise EvidenceError("MemTotal/MemAvailable missing in /proc/meminfo")
-    return max(0.0, min(100.0, ((total - available) / total) * 100.0))
+def build_live_metrics_sampler(
+    *,
+    clock: Clock,
+    disk_path: str = "/",
+    growth_window_s: float = 120.0,
+) -> LiveMetricsSampler:
+    """Build a real metrics sampler using PsutilReader + collector rate calculators."""
+    from mendro.collector.own_processes import OwnProcessSet
+    from mendro.collector.reader import PsutilReader
 
-
-def _read_disk_pct(path: str = "/") -> float:
-    try:
-        usage = shutil.disk_usage(path)
-    except Exception as exc:
-        raise EvidenceError(f"cannot read disk usage for {path}: {exc}") from exc
-    total = usage.total
-    if total <= 0:
-        raise EvidenceError(f"invalid disk total for {path}")
-    return max(0.0, min(100.0, ((total - usage.free) / total) * 100.0))
-
-
-class LinuxMetricsProvider:
-    """Fresh metrics provider for live planning (no collector memory).
-
-    Provides current RAM/disk pct from /proc + filesystem stats. CPU/net/growth
-    are reported as 0.0 because this command does not keep a sample history.
-    """
-
-    def __init__(self, *, clock: Clock, disk_path: str = "/") -> None:
-        self._clock = clock
-        self._disk_path = disk_path
-
-    def __call__(self) -> Sample:
-        return Sample(
-            timestamp=self._clock.now(),
-            cpu_pct=0.0,
-            ram_pct=_read_mem_pct(),
-            disk_pct=_read_disk_pct(self._disk_path),
-            disk_growth_pct_per_min=0.0,
-            net_kbps=0.0,
-            during_incident=False,
-            llm_running=False,
-        )
+    reader = PsutilReader(disk_path=disk_path, own=OwnProcessSet())
+    return LiveMetricsSampler(reader=reader, clock=clock, growth_window_s=growth_window_s)
 
 
 def build_live_evidence(
-    policy: Policy, *, clock: Clock | None = None, disk_path: str = "/"
+    policy: Policy,
+    *,
+    clock: Clock | None = None,
+    disk_path: str = "/",
+    metrics_provider: Any = None,
 ) -> LinuxEvidenceSource:
     """Build LinuxEvidenceSource scoped to policy filesystem roots.
 
-    Reads fresh evidence itself (no reliance on collector memory). Metrics are
-    best-effort point-in-time Linux readings; growth/cpu/net are not derived here.
+    Reads fresh evidence itself (no reliance on collector memory). When no
+    metrics_provider is supplied, uses PsutilReader + collector rate calculators
+    (no invented values).
     """
     clk = clock or SystemClock()
+    provider = metrics_provider or build_live_metrics_sampler(clock=clk, disk_path=disk_path)
     total_ram_bytes = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
     return LinuxEvidenceSource(
-        metrics_provider=LinuxMetricsProvider(clock=clk, disk_path=disk_path),
+        metrics_provider=provider,
         total_ram_bytes=total_ram_bytes,
         scope_roots=list(_policy_scope_roots(policy)),
     )
@@ -291,6 +330,7 @@ def run_live_plan(
     warmup_samples: int = 1,
     warmup_interval_s: float = DEFAULT_WARMUP_INTERVAL_S,
     sleep_fn: Any = None,
+    metrics_sampler: LiveMetricsSampler | None = None,
 ) -> LivePlanResult:
     """Run one live planning pass. Reads fresh evidence; never executes.
 
@@ -317,10 +357,17 @@ def run_live_plan(
     )
 
     t0 = time.perf_counter()
+    if metrics_sampler is not None:
+        metrics_sampler.prime()
     for i in range(warmup_samples):
-        feed.sample_once()
-        if i < warmup_samples - 1:
+        if i > 0:
             sleep(warmup_interval_s)
+        elif metrics_sampler is not None:
+            # ensure a real time delta after prime() seed
+            sleep(warmup_interval_s)
+        if metrics_sampler is not None:
+            metrics_sampler.sample()
+        feed.sample_once()
     timings_ms["feed_ms"] = round((time.perf_counter() - t0) * 1000, 3)
 
     t1 = time.perf_counter()
@@ -446,12 +493,13 @@ def main(
 
     try:
         policy = load_policy_fn(args.policy)
-        evidence = build_live_evidence_fn(policy, clock=clock)
+        metrics_sampler = build_live_metrics_sampler(clock=clock)
+        evidence = build_live_evidence_fn(policy, clock=clock, metrics_provider=metrics_sampler)
         folder_tracker = FolderGrowthTracker(clock=clock)
         process_tracker = ProcessMemoryTracker(clock=clock)
 
-        # Read fresh evidence (no collector memory). Warmup samples feed trackers so
-        # growth can be computed live; default 2 samples @ 30s gives a first rate.
+        # Read fresh evidence (no collector memory). Warmup samples feed trackers and
+        # metrics sampler so growth/rates are computed live (no invented values).
         result = run_live_plan_fn(
             fault_type=fault_type,
             evidence=evidence,
@@ -462,6 +510,7 @@ def main(
             clock=clock,
             warmup_samples=args.warmup_samples,
             warmup_interval_s=args.warmup_interval_s,
+            metrics_sampler=metrics_sampler,
         )
 
         if record_path is not None:
