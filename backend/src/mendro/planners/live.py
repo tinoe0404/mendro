@@ -98,6 +98,8 @@ class LiveMetricsSampler:
         self._rates = RateCalculator()
         self._latest: Sample | None = None
         self._primed = False
+        self._growth_samples: int = 0
+        self._last_growth_pct_per_min: float | None = None
 
     def prime(self) -> None:
         """Prime reader and seed rate baselines (no Sample produced)."""
@@ -107,6 +109,8 @@ class LiveMetricsSampler:
         self._rates = RateCalculator()
         self._latest = None
         self._primed = False
+        self._growth_samples = 0
+        self._last_growth_pct_per_min = None
         self._reader.prime()
         raw = self._reader.read()
         ts = self._clock.now()
@@ -122,6 +126,9 @@ class LiveMetricsSampler:
         ts = self._clock.now()
         net_kbps = self._rates.update(ts, raw.net_bytes_total)
         disk_growth = self._growth.update(ts, raw.disk_pct)
+        self._growth_samples += 1
+        # growth requires >=2 samples after prime (seed + 2 samples = 3 points)
+        self._last_growth_pct_per_min = disk_growth if self._growth_samples >= 2 else None
         sample = Sample(
             timestamp=ts,
             cpu_pct=raw.cpu_pct,
@@ -134,6 +141,10 @@ class LiveMetricsSampler:
         )
         self._latest = sample
         return sample
+
+    def growth_pct_per_min(self) -> float | None:
+        """Return disk growth rate, or None when not enough samples exist."""
+        return self._last_growth_pct_per_min
 
     def latest(self) -> Sample:
         if self._latest is None:

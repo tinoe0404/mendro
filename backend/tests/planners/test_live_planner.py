@@ -354,6 +354,24 @@ def test_live_metrics_sampler_uses_reader_and_rate_calculators() -> None:
     assert sampler.latest().timestamp == s2.timestamp
 
 
+def test_live_metrics_sampler_growth_absent_after_prime_plus_one_reading() -> None:
+    from mendro.collector.fakes import FakeReader, make_reading
+
+    clock = FakeClock(100.0)
+    readings = [
+        make_reading(cpu_pct=10.0, ram_pct=20.0, disk_pct=50.0, net_bytes_total=1000),  # prime
+        make_reading(cpu_pct=30.0, ram_pct=40.0, disk_pct=52.0, net_bytes_total=2000),  # first
+    ]
+    reader = FakeReader(readings)
+    sampler = LiveMetricsSampler(reader=reader, clock=clock, growth_window_s=120.0)
+
+    sampler.prime()
+    clock.advance(30.0)
+    sampler.sample()
+
+    assert sampler.growth_pct_per_min() is None
+
+
 def test_run_live_plan_warmup_samples_metrics_sampler_no_invented_values() -> None:
     from mendro.collector.fakes import FakeReader, make_reading
 

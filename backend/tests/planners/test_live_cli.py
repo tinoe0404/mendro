@@ -310,6 +310,33 @@ def test_main_writes_llm_record_to_recorded_plans(
     assert payload["plan"]["source"] == "llm"
 
 
+def test_main_rejects_rule_record_under_recorded_plans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/recorded_plans").mkdir(parents=True)
+    plan = FixPlan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        operation=Operation.CLEAR_TEMP,
+        target="/sandbox/app/tmp",
+        source="rule",
+        confidence=1.0,
+    )
+    result = _result(plan=plan, plan_source="rule")
+
+    rc = main(
+        ["--fault", "disk_temp_files", "--record", "evaluation/recorded_plans/plan.jsonl"],
+        _run_live_plan=lambda **kwargs: result,
+        _build_live_evidence=lambda policy, **kw: _fake_evidence(),
+        _load_policy=lambda path=None: _policy(),
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 2
+    out = json.loads(capsys.readouterr().out)
+    assert "error" in out
+
+
 def test_main_rejects_llm_record_under_v3_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
