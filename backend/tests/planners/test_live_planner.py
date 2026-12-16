@@ -166,6 +166,9 @@ def test_run_live_plan_returns_plan_and_tracker_states() -> None:
     assert result.errors == []
     # rule table matched first; LLM not needed
     assert transport.called == 0
+    assert result.plan_source == "rule"
+    assert result.model_name is None
+    assert result.model_digest is None
 
 
 def test_run_live_plan_returns_no_plan_when_no_match() -> None:
@@ -479,6 +482,9 @@ def test_run_live_plan_falls_back_to_llm_when_rule_table_misses() -> None:
     assert str(result.plan.source) == "llm" or result.plan.source.value == "llm"
     assert seen["llm_running_during_generate"] is True
     assert llm_flags.llm_running() is False  # cleared after
+    assert result.plan_source == "llm"
+    assert result.model_name == "qwen3:1.7b"
+    assert result.model_digest == "sha256:testdigest"
 
 
 def test_run_live_plan_captures_planner_error_and_returns_result() -> None:

@@ -67,6 +67,10 @@ class LivePlanResult(BaseModel):
     llm_running: bool
     timings_ms: dict[str, float]
     errors: list[str] = Field(default_factory=list)
+    plan_source: str | None = None
+    model_name: str | None = None
+    model_digest: str | None = None
+    rag_enabled: bool = False
 
 
 class LiveMetricsSampler:
@@ -375,12 +379,27 @@ def run_live_plan(
     timings_ms["evidence_summary_ms"] = round((time.perf_counter() - t1) * 1000, 3)
     errors.extend(evidence_errors)
 
+    class _CapturingTransport:
+        def __init__(self, inner: OllamaTransport) -> None:
+            self.inner = inner
+            self.last_model_name: str | None = None
+            self.last_model_digest: str | None = None
+
+        def generate(self, **kwargs: Any) -> Any:
+            result = self.inner.generate(**kwargs)
+            self.last_model_name = getattr(result, "model_name", None)
+            self.last_model_digest = getattr(result, "model_digest", None)
+            return result
+
+    base_transport = transport or HttpOllamaTransport(settings or LLMSettings())
+    capturing = _CapturingTransport(base_transport)
+
     planner = build_live_planner_chain(
         policy=policy,
         folder_tracker=folder_tracker,
         process_tracker=process_tracker,
         llm_flags=llm_flags,
-        transport=transport or HttpOllamaTransport(settings or LLMSettings()),
+        transport=capturing,
         resource_probe=resource_probe or SystemResourceProbe(),
         settings=settings,
     )
@@ -393,6 +412,10 @@ def run_live_plan(
         errors.append(f"planner: {exc}")
     timings_ms["plan_ms"] = round((time.perf_counter() - t2) * 1000, 3)
 
+    plan_source = plan.source.value if plan is not None else None
+    model_name = capturing.last_model_name if plan_source == "llm" else None
+    model_digest = capturing.last_model_digest if plan_source == "llm" else None
+
     return LivePlanResult(
         fault_type=fault_type,
         plan=plan,
@@ -404,15 +427,24 @@ def run_live_plan(
         llm_running=llm_flags.llm_running(),
         timings_ms=timings_ms,
         errors=errors,
+        plan_source=plan_source,
+        model_name=model_name,
+        model_digest=model_digest,
+        rag_enabled=False,
     )
 
 
-def _validate_record_path(record: Path) -> Path:
+def _validate_record_path(record: Path, *, plan_source: str | None = None) -> Path:
     resolved = record.resolve()
     cwd = Path.cwd().resolve()
-    allowed = [(cwd / root).resolve() for root in ALLOWED_RECORD_ROOTS]
+    allowed_roots = ALLOWED_RECORD_ROOTS
+    if plan_source == "llm":
+        allowed_roots = (Path("evaluation/recorded_plans"),)
+    elif plan_source == "rule":
+        allowed_roots = (Path("evaluation/v3"),)
+    allowed = [(cwd / root).resolve() for root in allowed_roots]
     if not any(resolved.is_relative_to(root) for root in allowed):
-        roots = ", ".join(str(r) for r in ALLOWED_RECORD_ROOTS)
+        roots = ", ".join(str(r) for r in allowed_roots)
         raise ValueError(f"--record must be under one of: {roots}")
     if resolved.suffix != ".jsonl":
         raise ValueError("--record must end with .jsonl")
@@ -422,12 +454,14 @@ def _validate_record_path(record: Path) -> Path:
 def _write_record(result: LivePlanResult, record_path: Path) -> None:
     if result.plan is None:
         return
+    source = result.plan_source or result.plan.source.value
+    _validate_record_path(record_path, plan_source=source)
     writer = PlanRecorderWriter()
     entry = RecordedPlanEntry(
         plan=result.plan,
         origin="recorded",
-        model_name="live-planner",
-        model_digest=None,
+        model_name=result.model_name or source,
+        model_digest=result.model_digest,
         backend="local",
         prompt=None,
         prompt_ref=None,
@@ -436,6 +470,7 @@ def _write_record(result: LivePlanResult, record_path: Path) -> None:
             "evidence_source": result.evidence_source,
             "tracker_states": result.tracker_states,
             "llm_running": result.llm_running,
+            "plan_source": source,
         },
         timestamp=time.time(),
         platform="linux",
@@ -514,7 +549,11 @@ def main(
         )
 
         if record_path is not None:
-            _write_record(result, record_path)
+            try:
+                _write_record(result, record_path)
+            except ValueError as exc:
+                print(json.dumps({"error": str(exc), "fault_type": args.fault}), flush=True)
+                return 2
 
         print(result.model_dump_json(indent=2), flush=True)
         if result.errors and result.plan is None:
