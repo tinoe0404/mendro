@@ -15,6 +15,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Protocol
 
+import httpx
 from pydantic import BaseModel, ConfigDict
 
 from mendro.config.loader import load_policy
@@ -65,13 +66,7 @@ class _ClockLike(Protocol):
 
 
 def _is_timeout(exc: BaseException) -> bool:
-    if isinstance(exc, TimeoutError):
-        return True
-    name = type(exc).__name__.lower()
-    if "timeout" in name:
-        return True
-    msg = str(exc).lower()
-    return "timeout" in msg or "timed out" in msg
+    return isinstance(exc, (TimeoutError, httpx.TimeoutException))
 
 
 def _probe_evidence() -> FakeEvidence:

@@ -64,6 +64,18 @@ class _TimeoutTransport:
         raise TimeoutError("timed out")
 
 
+class _MessageTimeoutTransport:
+    def generate(self, **kwargs):  # type: ignore[no-untyped-def]
+        raise RuntimeError("timed out connecting to model")
+
+
+class _HttpxTimeoutTransport:
+    def generate(self, **kwargs):  # type: ignore[no-untyped-def]
+        import httpx
+
+        raise httpx.ReadTimeout("read timed out")
+
+
 def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     flags = LLMFlagProvider()
     transport = _FakeTransport()
@@ -105,3 +117,28 @@ def test_run_latency_probe_records_timeout_distinctly() -> None:
     assert result.runs[0].accepted is False
     assert result.runs[0].timed_out is True
     assert result.runs[0].rejected_reason is not None
+
+
+def test_run_latency_probe_timeout_detection_by_exception_type_only() -> None:
+    flags = LLMFlagProvider()
+    result = run_latency_probe(
+        model_tag="qwen2.5:7b",
+        runs=1,
+        policy=_policy(),
+        llm_flags=flags,
+        transport=_MessageTimeoutTransport(),
+        resource_probe=_FakeProbe(),
+    )
+    assert result.runs[0].timed_out is False
+    assert result.runs[0].rejected_reason is not None
+    assert "timeout" not in (result.runs[0].rejected_reason or "").split(":", 1)[0]
+
+    result2 = run_latency_probe(
+        model_tag="qwen2.5:7b",
+        runs=1,
+        policy=_policy(),
+        llm_flags=flags,
+        transport=_HttpxTimeoutTransport(),
+        resource_probe=_FakeProbe(),
+    )
+    assert result2.runs[0].timed_out is True
