@@ -363,7 +363,7 @@ def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str
         "stored_samples are read-only fields from metric_sample (stored during_incident/"
         "detection_level). posthoc_reevaluated_samples are post-hoc re-evaluation only "
         "(not live detector path, not proof). Fresh Detector with policy limits/no scorer; "
-        "D13 bypass applies."
+        "D13 bypass applies. Post-hoc detection covers only the latest 10,000 rows."
     )
     if inconclusive:
         note += " Inconclusive: no llm_running samples were stored."

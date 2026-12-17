@@ -278,6 +278,7 @@ def test_main_no_fault_mode_reports_detection_levels_for_llm_samples(
         # post-hoc re-evaluation only; not the live detector path and not proof
         assert "levels" in levels
         assert levels["is_live_detector_path"] is False
+        assert "10,000" in levels["note"]
         # stored fields come from read-only metric_sample query
         assert "stored_samples" in levels
         assert len(levels["stored_samples"]) >= 1
