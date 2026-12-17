@@ -371,6 +371,7 @@ def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str
         )
     inconclusive = len(stored_samples) == 0
     note = (
+        "Flag visibility only; detection not tested. "
         "stored_samples are read-only fields from metric_sample (stored during_incident/"
         "detection_level). posthoc_reevaluated_samples are post-hoc re-evaluation only "
         "(not live detector path, not proof). Fresh Detector with policy limits/no scorer; "
