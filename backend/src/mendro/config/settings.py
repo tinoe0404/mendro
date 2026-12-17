@@ -277,6 +277,8 @@ class LLMSettings(BaseModel):
     # Mac placeholder until V3: headroom for Ollama model blobs + OS/log space.
     min_free_disk_mb: int = Field(default=8192)
     rag_top_k: int = Field(default=3)
+    # H4 latency probe: keep model loaded across warm runs (positive; 0 would unload).
+    probe_keep_alive: str = Field(default="10m")
     cloud_enabled: bool = Field(default=False)
 
     @model_validator(mode="after")
@@ -306,6 +308,14 @@ class LLMSettings(BaseModel):
             raise ValueError("min_free_disk_mb must be non-negative")
         if self.rag_top_k < 1:
             raise ValueError("rag_top_k must be at least 1")
+        if isinstance(self.probe_keep_alive, str):
+            if not self.probe_keep_alive.strip() or self.probe_keep_alive.strip() == "0":
+                raise ValueError("probe_keep_alive must be a positive keep_alive value")
+        elif isinstance(self.probe_keep_alive, int):
+            if self.probe_keep_alive <= 0:
+                raise ValueError("probe_keep_alive must be a positive keep_alive value")
+        else:
+            raise ValueError("probe_keep_alive must be a str or int")
         return self
 
 

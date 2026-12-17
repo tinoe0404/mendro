@@ -138,7 +138,7 @@ def _run_once(
                 json_schema=fix_plan_json_schema(),
                 model_tag=model_tag,
                 max_tokens=settings.max_tokens,
-                keep_alive=0,
+                keep_alive=settings.probe_keep_alive,
             )
         inference_ms = (time.perf_counter() - t2) * 1000
         model_digest = result.model_digest

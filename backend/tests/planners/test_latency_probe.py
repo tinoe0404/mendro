@@ -34,9 +34,11 @@ class _FakeTransport:
     def __init__(self) -> None:
         self.calls = 0
         self.unloads: list[str] = []
+        self.keep_alives: list[object] = []
 
     def generate(self, *, prompt, json_schema, model_tag, max_tokens, keep_alive):  # type: ignore[no-untyped-def]
         self.calls += 1
+        self.keep_alives.append(keep_alive)
         return type(
             "R",
             (),
@@ -101,6 +103,8 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert result.summary["median_warm_total_ms"] is not None
     assert "rule_7b" in result.summary
     assert transport.unloads == ["qwen2.5:7b"]
+    # unload once before cold run only; all runs use positive keep_alive (named setting)
+    assert transport.keep_alives == ["10m", "10m", "10m"]
 
 
 def test_run_latency_probe_records_timeout_distinctly() -> None:
