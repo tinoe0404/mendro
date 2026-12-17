@@ -725,59 +725,170 @@ No command: paste latency summary and state which rule outcome applied.
 
 ---
 
-## Part 6 — Evidence bundle (labelled `VM output`)
+## Part 6 — H5 evidence bundle (paste back after Parts 0–6)
 
-### Step 6.1 — Sample count
-- **Where:** VM
-- **Why:** Show data volume.
-- **Command:**
-```bash
-sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample;"
-```
-- **Expected output:** Integer.
-- **If it fails:** Stop and paste the output to chat.
+One numbered section. For every item below, run the exact command and paste the output in chat labelled **`VM output, pasted by developer`**. Do not paste secrets. Do not execute FixPlans.
 
-### Step 6.2 — llm_running count
-- **Where:** VM
-- **Why:** Show LLM activity was observed.
-- **Command:**
-```bash
-sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
-```
-- **Expected output:** Integer.
-- **If it fails:** Stop and paste the output to chat.
+1. **Repo/branch commit (after Part 0)**
+   - Command:
+   ```bash
+   cd ~/mendro && git rev-parse --short HEAD && git branch --show-current
+   ```
+   - Paste as: `VM output, pasted by developer`.
 
-### Step 6.3 — llm_running detection/incident rows
-- **Where:** VM
-- **Why:** Evidence for no false detection during LLM load.
-- **Command:**
-```bash
-sqlite3 ~/mendro/.local/mendro.db "SELECT ts, detection_level, anomaly_score, llm_running, during_incident FROM metric_sample WHERE llm_running=1 ORDER BY ts DESC LIMIT 50;"
-```
-- **Expected output:** Rows for review.
-- **If it fails:** Stop and paste the output to chat.
+2. **VM identity + disk (after Part 0)**
+   - Command:
+   ```bash
+   uname -a && echo "---" && df -h /
+   ```
+   - Paste as: `VM output, pasted by developer`.
 
-### Step 6.4 — List artifacts
-- **Where:** VM
-- **Why:** Confirm files exist.
-- **Command:**
-```bash
-find ~/mendro/evaluation/v3 -maxdepth 2 -type f | sort
-```
-- **Expected output:** Artifact file list.
-- **If it fails:** Stop and paste the output to chat.
+3. **cgroup v2 check (after Part 0)**
+   - Command:
+   ```bash
+   stat -fc %T /sys/fs/cgroup
+   ```
+   - Paste as: `VM output, pasted by developer`.
 
-### Step 6.5 — Paste bundle
-- **Where:** VM/Mac
-- **Why:** One complete evidence package.
-- **Command:**
-```text
-Paste: git rev-parse --short HEAD, outputs of 6.1-6.4, relevant evaluation/v3/*.log tails, H3 plan JSON, H4 latency rows. Label all "VM output, pasted by developer".
-```
-- **Expected output:** Complete bundle in chat.
-- **If it fails:** Stop and paste the output to chat.
+4. **Ollama/models present (after Part 1)**
+   - Command:
+   ```bash
+   ollama list
+   ```
+   - Paste as: `VM output, pasted by developer`.
 
----
+5. **Python/venv sanity (after Part 1)**
+   - Command:
+   ```bash
+   cd ~/mendro && .venv/bin/python -c "import mendro, sys; print(sys.version.split()[0])"
+   ```
+   - Paste as: `VM output, pasted by developer`.
+
+6. **Baseline sample count (after Part 2)**
+   - Command:
+   ```bash
+   sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample;"
+   ```
+   - Paste as: `VM output, pasted by developer`.
+
+7. **Baseline detection-level distribution (after Part 2)**
+   - Command:
+   ```bash
+   sqlite3 ~/mendro/.local/mendro.db "SELECT detection_level, COUNT(*) FROM metric_sample GROUP BY detection_level ORDER BY detection_level;"
+   ```
+   - Paste as: `VM output, pasted by developer`.
+
+8. **No-fault pre-check result (Part 3, Step 3.0)**
+   - Command:
+   ```bash
+   pgrep -af "testbed.faults" || echo NO_ACTIVE_FAULT_PROCESSES
+   ```
+   - Paste as: `VM output, pasted by developer`.
+
+9. **H4 no-fault probe output file (Part 3)**
+   - Command:
+   ```bash
+   cd ~/mendro && tail -n 5 evaluation/v3/latency_7b_nofault.jsonl
+   ```
+   - Paste as: `VM output, pasted by developer`.
+
+10. **H4 no-fault llm_running count in scratch DB (Part 3)**
+    - Command:
+    ```bash
+    sqlite3 ~/mendro/.local/h4_latency_7b.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+11. **H4 no-fault stored columns for llm_running samples (Part 3; flag visibility only, detection not tested)**
+    - Command:
+    ```bash
+    sqlite3 ~/mendro/.local/h4_latency_7b.db "SELECT ts, detection_level, anomaly_score, llm_running, during_incident FROM metric_sample WHERE llm_running=1 ORDER BY ts DESC LIMIT 50;"
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+12. **H3 live plan output — disk_temp_files (Part 4)**
+    - Command:
+    ```bash
+    cd ~/mendro && cat evaluation/v3/live_disk_temp_files.json
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+13. **H3 live plan output — disk_logs (Part 4)**
+    - Command:
+    ```bash
+    cd ~/mendro && cat evaluation/v3/live_disk_logs.json
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+14. **H3 live plan output — memory_leak (Part 4)**
+    - Command:
+    ```bash
+    cd ~/mendro && cat evaluation/v3/live_memory_leak.json
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+15. **H3 live plan output — service_down (Part 4)**
+    - Command:
+    ```bash
+    cd ~/mendro && cat evaluation/v3/live_service_down.json
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+16. **H3 live plan output — config_error (Part 4)**
+    - Command:
+    ```bash
+    cd ~/mendro && cat evaluation/v3/live_config_error.json
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+17. **H3 live plan output — unknown (Part 4; only step expected to exercise LLM path)**
+    - Command:
+    ```bash
+    cd ~/mendro && cat evaluation/v3/live_unknown.json
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+18. **H4 latency 7B rows/summary (Part 5)**
+    - Command:
+    ```bash
+    cd ~/mendro && tail -n 6 evaluation/v3/latency_7b.jsonl
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+19. **H4 latency 3B rows/summary (Part 5, only if fallback was run)**
+    - Command:
+    ```bash
+    cd ~/mendro && if [ -f evaluation/v3/latency_3b.jsonl ]; then tail -n 6 evaluation/v3/latency_3b.jsonl; else echo "NO_3B_FALLBACK_RUN"; fi
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+20. **Artifact list (Part 6)**
+    - Command:
+    ```bash
+    find ~/mendro/evaluation/v3 -maxdepth 2 -type f | sort
+    ```
+    - Paste as: `VM output, pasted by developer`.
+
+21. **Final model decision (Part 5)**
+    - Command:
+    ```bash
+    echo "STATE RULE OUTCOME: 7B passes | 7B fails 3B passes | neither passes escalate"
+    ```
+    - Paste the chosen outcome as: `VM output, pasted by developer` (manual statement allowed with this label).
+
+### V3 done-when checklist (pass / fail / inconclusive)
+
+| Criterion | Pass | Fail | Inconclusive | Evidence item(s) |
+|---|---|---|---|---|
+| H1-H4 approved, implemented with tests first, and `make check` passes (Mac) |  |  |  | Commit list + Mac make check output |
+| Minimal read-only `LinuxEvidenceSource` works in VM for required methods |  |  |  | 12-17 (errors/evidence_summary) |
+| `FolderGrowthTracker`/`ProcessMemoryTracker` fed from live read-only observations; rates not fabricated |  |  |  | 12-17 (`tracker_states`) |
+| Rule table / planner chain produces correct plans for exercised real faults (no execution) |  |  |  | 12-16 |
+| LLM latency measured for `qwen2.5:7b` and fallback candidate if required by rule; model choice follows pre-written rule and is recorded |  |  |  | 18,19,21 |
+| No-fault LLM-load run shows no false detection/confirmation caused by `llm_running` (Part 3 is flag visibility only; detection not tested) |  |  |  | 8-11 (expected inconclusive unless separate detector-on run is provided) |
+| Evidence bundle (commands, outputs, JSONL artifacts, latency summary) captured and reviewed |  |  |  | 1-21 |
+| VM steps/outputs reported separately as `VM output` |  |  |  | 1-21 |
+| Developer approves V3 closure; Objective 2 can then be marked done and V4 can begin |  |  |  | Developer decision |
 
 ## Part 7 — Rollback and cleanup
 
