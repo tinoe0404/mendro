@@ -49,8 +49,9 @@ class _FakeTransport:
             },
         )()
 
-    def unload(self, model_tag: str) -> None:
+    def unload(self, model_tag: str) -> bool:
         self.unloads.append(model_tag)
+        return True
 
 
 class _FakeProbe:
@@ -105,6 +106,8 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert transport.unloads == ["qwen2.5:7b"]
     # unload once before cold run only; all runs use positive keep_alive (named setting)
     assert transport.keep_alives == ["10m", "10m", "10m"]
+    assert result.summary["unload"]["attempted"] is True
+    assert result.summary["unload"]["ok"] is True
 
 
 def test_run_latency_probe_records_timeout_distinctly() -> None:

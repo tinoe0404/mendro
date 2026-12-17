@@ -219,8 +219,15 @@ def run_latency_probe(
     all_runs: list[LatencyRun] = []
     # Unload model before cold run so the cold measurement is actually cold.
     unload = getattr(transport, "unload", None)
+    unload_result: dict[str, Any] = {"attempted": False, "ok": None, "error": None}
     if callable(unload):
-        unload(model_tag)
+        unload_result["attempted"] = True
+        try:
+            ok = unload(model_tag)
+            unload_result["ok"] = bool(ok) if ok is not None else None
+        except Exception as exc:  # noqa: BLE001 - probe must record unload failures
+            unload_result["ok"] = False
+            unload_result["error"] = str(exc)
     # one cold run reported separately, then N warm runs
     for i in range(runs + 1):
         kind = "cold" if i == 0 else "warm"
@@ -239,6 +246,7 @@ def run_latency_probe(
         )
     summary = _summary(all_runs, model_tag)
     summary["read_timeout_s"] = cfg.read_timeout_s
+    summary["unload"] = unload_result
     return LatencyProbeResult(model_tag=model_tag, runs=all_runs, summary=summary)
 
 
