@@ -163,3 +163,4 @@ These are not implemented in `T6` and must be honoured later:
 | Five target faults formal supervisor confirmation (`ENGINEERING.md` §16) | Developer / Supervisor | Before `V7` |
 | **`V4` task:** measure and replace the fixture-fitted Check 2 thresholds (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0`) through a new decision record | Developer + VM run | `V4` (before `V4` is accepted) |
 | Remote dashboard host & login method (`ENGINEERING.md` §16) | Developer | `V6` |
+| No-fault detection/confirmation under `llm_running` not proven in V3 (Part 3 was flag visibility only; no detector ran) | Developer + VM run | `V4`/`V7` must run the real detector path with `llm_running` samples and confirm no false detection/confirmation |

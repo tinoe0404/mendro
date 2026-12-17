@@ -300,6 +300,7 @@ This keeps the mutation dataset honest while growing real LLM coverage.
 | A7 | `LLMSettings.read_timeout_s=30.0` equals the 30 s decision threshold | A run just over 30 s may time out instead of producing a measured latency | H4 records timeout/error distinctly; report limitation; no silent settings change. |
 | A8 | `config_error` / `memory_leak` live fault evidence for planning may need process/service mapping details | Real VM fault behaviour differs by process name | Exercise all five faults; if a case is blocked by missing harness mapping, record as blocked with output |
 | A9 | H5 manual vs scripted evidence bundle | Affects repeatability | Manual checklist acceptable for V3 if commands are exact; script optional |
+| A10 | No-fault detection/confirmation under `llm_running` not proven in V3 | Part 3/H4 probe proves `llm_running` flag visibility (stored samples) only; it runs no detector | Treat as open. V4/V7 must run the real detector path with `llm_running` samples and confirm no false detection/confirmation. |
 
 ---
 
@@ -326,7 +327,7 @@ V3 is done when:
 - `FolderGrowthTracker` and `ProcessMemoryTracker` are fed from live read-only observations and produce non-fabricated rates on the VM.
 - Rule table / planner chain produces correct plans for the exercised real faults (no execution).
 - LLM latency is measured for `qwen2.5:7b` and fallback candidate if required by rule; model choice follows the pre-written rule and is recorded.
-- A no-fault LLM-load run shows no false detection/confirmation caused by `llm_running`.
+- A no-fault LLM-load run shows `llm_running` flag visibility (Part 3 probe); false detection/confirmation is **not proven** in V3 (open item A10). V4/V7 must run the real detector with `llm_running` samples.
 - Evidence bundle (commands, outputs, JSONL artifacts, latency summary) is captured and reviewed.
 - VM steps/outputs are reported separately as `VM output`.
 - Developer approves V3 closure; Objective 2 can then be marked done and V4 can begin.

@@ -366,7 +366,7 @@ H4 probe runs in the same process as its own collector (`CollectorService` + sha
 - **Why:** No-fault run must not overlap an injected fault.
 - **Command:**
 ```bash
-pgrep -af "testbed.faults" || echo NO_ACTIVE_FAULT_PROCESSES
+pgrep -af "[t]estbed.faults" || echo NO_ACTIVE_FAULT_PROCESSES
 ```
 - **Expected output:** `NO_ACTIVE_FAULT_PROCESSES` (no matching process). If any `testbed.faults` process is shown, a fault may be active.
 - **If it fails:** Stop and paste the output to chat.
@@ -781,7 +781,7 @@ One numbered section. For every item below, run the exact command and paste the 
 8. **No-fault pre-check result (Part 3, Step 3.0)**
    - Command:
    ```bash
-   pgrep -af "testbed.faults" || echo NO_ACTIVE_FAULT_PROCESSES
+   pgrep -af "[t]estbed.faults" || echo NO_ACTIVE_FAULT_PROCESSES
    ```
    - Paste as: `VM output, pasted by developer`.
 
@@ -870,11 +870,8 @@ One numbered section. For every item below, run the exact command and paste the 
     - Paste as: `VM output, pasted by developer`.
 
 21. **Final model decision (Part 5)**
-    - Command:
-    ```bash
-    echo "STATE RULE OUTCOME: 7B passes | 7B fails 3B passes | neither passes escalate"
-    ```
-    - Paste the chosen outcome as: `VM output, pasted by developer` (manual statement allowed with this label).
+    - Action (no command): paste the `model_latency_rule` JSON object from item 18 (and item 19 if fallback was run), then state the outcome in words: `7B passes`, `7B fails 3B passes`, or `neither passes escalate`.
+    - Paste as: `VM output, pasted by developer` (manual statement allowed with this label).
 
 ### V3 done-when checklist (pass / fail / inconclusive)
 
