@@ -180,17 +180,22 @@ def _summary(runs: list[LatencyRun], model_tag: str) -> dict[str, Any]:
     under_30s = warm_median is not None and warm_median < 30_000.0
     no_gate_refusals = len(gate_refusals) == 0
     no_timeouts = len(timeouts) == 0
+    inconclusive = len(timeouts) > 0
+    note = (
+        "Pre-committed rule: 7B if median warm total under 30 s with no gate refusals "
+        "or timeouts. This line applies the rule; it does not choose for the developer."
+    )
+    if inconclusive:
+        note += " Result is inconclusive because at least one timeout occurred."
     rule_7b = {
         "model_tag": model_tag,
         "median_warm_total_ms": warm_median,
         "median_warm_under_30s": under_30s,
         "no_gate_refusals": no_gate_refusals,
         "no_timeouts": no_timeouts,
+        "inconclusive": inconclusive,
         "passes_7b_rule": bool(under_30s and no_gate_refusals and no_timeouts),
-        "note": (
-            "Pre-committed rule: 7B if median warm total under 30 s with no gate refusals "
-            "or timeouts. This line applies the rule; it does not choose for the developer."
-        ),
+        "note": note,
     }
     return {
         "median_warm_total_ms": warm_median,
@@ -273,6 +278,8 @@ def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str
     Not the live detector path and not proof of live behavior. Uses a fresh
     Detector with policy limits only (no trained scorer).
     """
+    import sqlite3
+
     from mendro.config.settings import DetectorSettings
     from mendro.detector.detector import Detector
     from mendro.detector.limits import FixedLimits
@@ -292,6 +299,29 @@ def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str
         samples = [s for s in repo.latest(10_000) if s.llm_running]
     samples.sort(key=lambda s: s.timestamp)
 
+    # Read-only query for stored fields (real detector path fields stored in DB).
+    stored_samples: list[dict[str, Any]] = []
+    con = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True)
+    try:
+        rows = con.execute(
+            """
+            SELECT ts, during_incident, detection_level
+            FROM metric_sample
+            WHERE llm_running = 1
+            ORDER BY ts ASC
+            """
+        ).fetchall()
+        for ts, during_incident, detection_level in rows:
+            stored_samples.append(
+                {
+                    "timestamp": float(ts),
+                    "stored_during_incident": bool(during_incident),
+                    "stored_detection_level": detection_level,
+                }
+            )
+    finally:
+        con.close()
+
     levels: dict[str, int] = {}
     details: list[dict[str, Any]] = []
     for sample in samples:
@@ -309,11 +339,14 @@ def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str
     return {
         "is_live_detector_path": False,
         "llm_running_samples": len(samples),
+        "stored_samples": stored_samples,
         "levels": levels,
-        "samples": details,
+        "posthoc_reevaluated_samples": details,
         "note": (
-            "Post-hoc re-evaluation only (not live detector path, not proof). "
-            "Fresh Detector with policy limits/no scorer; D13 bypass applies."
+            "stored_samples are read-only fields from metric_sample (stored during_incident/"
+            "detection_level). posthoc_reevaluated_samples are post-hoc re-evaluation only "
+            "(not live detector path, not proof). Fresh Detector with policy limits/no scorer; "
+            "D13 bypass applies."
         ),
     }
 

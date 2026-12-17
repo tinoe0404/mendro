@@ -126,6 +126,9 @@ def test_run_latency_probe_records_timeout_distinctly() -> None:
     assert result.runs[0].accepted is False
     assert result.runs[0].timed_out is True
     assert result.runs[0].rejected_reason is not None
+    assert result.summary["rule_7b"]["passes_7b_rule"] is False
+    assert result.summary["rule_7b"]["inconclusive"] is True
+    assert "inconclusive" in result.summary["rule_7b"]["note"].lower()
 
 
 def test_run_latency_probe_timeout_detection_by_exception_type_only() -> None:
