@@ -218,6 +218,10 @@ def _summary(runs: list[LatencyRun], model_tag: str) -> dict[str, Any]:
         "notes": [
             "cold = first run only",
             "LocalLLMRecorder is not exercised by this probe",
+            (
+                "duration depends on model load and inference; "
+                "cold run can be much slower than warm runs"
+            ),
         ],
         "model_latency_rule": model_latency_rule,
     }
