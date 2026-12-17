@@ -198,6 +198,12 @@ def _summary(runs: list[LatencyRun], model_tag: str) -> dict[str, Any]:
         "timeouts": len(timeouts),
         "timeout_count": len(timeouts),
         "read_timeout_s": None,
+        "prompt_mode": "minimal_no_rag",
+        "prompt_note": (
+            "Probe uses a fixed minimal prompt with no RAG entries. "
+            "Real planner prompts may be larger/slower when RAG entries are included; "
+            "apply the 7B rule as a latency signal, not a full-production upper bound."
+        ),
         "rule_7b": rule_7b,
     }
 

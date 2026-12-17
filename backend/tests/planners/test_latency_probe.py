@@ -103,6 +103,8 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert flags.llm_running() is False
     assert result.summary["median_warm_total_ms"] is not None
     assert "rule_7b" in result.summary
+    assert result.summary["prompt_mode"] == "minimal_no_rag"
+    assert "no RAG" in result.summary["prompt_note"]
     assert transport.unloads == ["qwen2.5:7b"]
     # unload once before cold run only; all runs use positive keep_alive (named setting)
     assert transport.keep_alives == ["10m", "10m", "10m"]
