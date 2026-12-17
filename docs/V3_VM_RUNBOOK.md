@@ -19,11 +19,9 @@ Simple numbered copy-paste checklist for a non-expert. **One command per code bl
 - Fault CLI real duration flag: `python -m testbed.faults <fault> run --mode accelerated --duration-s <N>` (real `--duration-s`, range 1..3600; no `--max-duration` flag exists).
 - Model tags: `qwen2.5:7b` (primary), `qwen2.5:3b` (pre-chosen 3-4B fallback), `nomic-embed-text` (embedding).
 
-**BLOCKED commands:** V3 live-planning and latency-measurement CLI commands do not exist yet. Steps needing them are marked **BLOCKED (H1-H4)**. Do not invent commands.
+**H4 same-process rule:** `llm_running` is an in-process `threading.Event` (`LLMFlagProvider`). The H4 probe starts its own collector in the same process (shared flag) and writes to a scratch DB passed by `--db-path`. Do not point `--db-path` at `/var/lib/mendro/mendro.db`.
 
-**H4 same-process rule:** `llm_running` is an in-process `threading.Event` (`LLMFlagProvider`). Any H4/LLM-load probe must run in the same process as the collector, or `llm_running=1` will not appear in collected samples.
-
-**Tracker warm-up:** the first usable folder-growth/process-memory rate appears about 60 s after start (needs >=2 samples), so `unknown` in the first minute is expected.
+**Tracker warm-up:** the first usable folder-growth/process-memory rate appears about 60 s after start (needs >=2 samples), so `unknown` in the first minute is expected. H3 live planning does a warm-up by default (`--warmup-samples 2 --warmup-interval-s 30`, about 60 s total).
 
 ---
 
@@ -361,77 +359,67 @@ sqlite3 ~/mendro/.local/mendro.db "SELECT detection_level, COUNT(*) FROM metric_
 
 ## Part 3 — LLM-load-only run with no fault (must show no false incident)
 
-**BLOCKED (H4):** `llm_running` is an in-process Event. The probe must run in the same process as the collector. No approved same-process H4 probe command exists yet. Do not run a separate Ollama client and expect `llm_running=1` in `metric_sample`.
+H4 probe runs in the same process as its own collector (`CollectorService` + shared `LLMFlagProvider`) and writes to the scratch DB passed by `--db-path`. Do not point `--db-path` at `/var/lib/mendro/mendro.db`.
 
-### Step 3.1 — Start collector in tmux (session 1)
-- **Where:** VM (SSH session 1 / tmux)
-- **Why:** Keep collector running while probe runs in same-process harness.
+### Step 3.0 — Pre-check: no fault active
+- **Where:** VM
+- **Why:** No-fault run must not overlap an injected fault.
 - **Command:**
 ```bash
-tmux new-session -d -s v3 'cd ~/mendro && env PYTHONPATH=backend/src .venv/bin/python -m mendro.run --db-path .local/mendro.db --disk-path /sandbox --heartbeat-s 30 2>&1 | tee evaluation/v3/part3_agent.log'
+cd ~/mendro && make fault-stop
 ```
-- **Expected output:** tmux session `v3` starts.
+- **Expected output:** Fault stop completes (or reports no active fault). No fault should be active after this.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 3.2 — Confirm collector is running
+### Step 3.1 — Reset baseline state
 - **Where:** VM
-- **Why:** Ensure baseline collector is active before probe.
+- **Why:** Clean sandbox before the no-fault probe.
 - **Command:**
 ```bash
-tmux ls
+cd ~/mendro && make reset
 ```
-- **Expected output:** `v3` session listed.
+- **Expected output:** Reset completes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 3.3 — Run same-process LLM-load probe (no fault)
+### Step 3.2 — Run same-process H4 no-fault probe (starts own collector)
 - **Where:** VM
-- **Why:** Trigger LLM load in same process as collector.
+- **Why:** Trigger LLM load in same process as collector; record llm_running samples with no fault active.
 - **Command:**
-```text
-BLOCKED (H4): run the approved H4 same-process probe command. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.latency --model-tag qwen2.5:7b --runs 3 --output evaluation/v3/latency_7b_nofault.jsonl --db-path .local/h4_latency_7b.db --no-fault
 ```
-- **Expected output:** H4 probe completes and records llm_running samples.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON printed; `evaluation/v3/latency_7b_nofault.jsonl` written. Summary includes `llm_running_samples_stored` and `no_fault_posthoc_reevaluation`; if `llm_running_samples_stored` is 0 the no-fault result is inconclusive.
+- **If it fails:** Stop and paste the output to chat. Do not point `--db-path` at `/var/lib/mendro/mendro.db`.
 
-### Step 3.4 — Check llm_running sample count during probe window
+### Step 3.3 — Check llm_running sample count in probe scratch DB
 - **Where:** VM
 - **Why:** Prove collector saw `llm_running=1`.
 - **Command:**
 ```bash
-sqlite3 ~/mendro/.local/mendro.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
+sqlite3 ~/mendro/.local/h4_latency_7b.db "SELECT COUNT(*) FROM metric_sample WHERE llm_running=1;"
 ```
-- **Expected output:** Integer > 0 after an approved probe run.
+- **Expected output:** Integer > 0. If 0, the no-fault evidence is inconclusive (probe collector interval is 1s by default).
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 3.5 — Check detection/incident evidence for llm_running samples
+### Step 3.4 — Check detection/incident evidence for llm_running samples
 - **Where:** VM
 - **Why:** `llm_running=1` alone is insufficient; must show no false detection/confirmation.
 - **Command:**
 ```bash
-sqlite3 ~/mendro/.local/mendro.db "SELECT ts, detection_level, anomaly_score, llm_running, during_incident FROM metric_sample WHERE llm_running=1 ORDER BY ts DESC LIMIT 50;"
+sqlite3 ~/mendro/.local/h4_latency_7b.db "SELECT ts, detection_level, anomaly_score, llm_running, during_incident FROM metric_sample WHERE llm_running=1 ORDER BY ts DESC LIMIT 50;"
 ```
 - **Expected output:** Rows show `llm_running=1` samples; review `detection_level`/`during_incident` for false incident confirmation. Paste output.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 3.6 — Stop the tmux collector
-- **Where:** VM
-- **Why:** End Part 3 cleanly.
-- **Command:**
-```bash
-tmux kill-session -t v3
-```
-- **Expected output:** Session ends.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
 
 ## Part 4 — Five faults, one at a time (plan only; no execution)
 
-**BLOCKED (H1, H2, H3):** no live planning command exists. Do not use `python -m mendro.planners` for live faults (it requires FakeEvidence JSON `--scenario`). Each fault uses the real make target; planning command is blocked until H3.
+H3 uses `python -m mendro.planners.live` (reads fresh evidence itself; no collector memory required). Do not use `python -m mendro.planners` (that command requires FakeEvidence JSON `--scenario`).
 
 Before each fault: confirm clean baseline (`make reset`) and no stray fault.
 
-For each fault: inject -> wait/check effect (max 5 minutes) -> run approved H3 planning command -> copy output -> `make fault-stop` -> `make reset`.
+For each fault: inject -> wait/check effect (max 5 minutes) -> run H3 live planning command -> copy output -> `make fault-stop` -> `make reset`. Warm-up takes ~60s by default (`--warmup-samples 2 --warmup-interval-s 30`); "unknown" growth in the first minute is expected.
 
 ### Step 4.0 — Clean baseline before fault sequence
 - **Where:** VM
@@ -463,15 +451,15 @@ df -h /sandbox
 - **Expected output:** `/sandbox` usage rising.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.3 — Live planning (temp) — BLOCKED
+### Step 4.3 — Live planning (temp)
 - **Where:** VM
-- **Why:** Capture plan for disk_temp_files.
+- **Why:** Capture plan for disk_temp_files. Warm-up takes ~60s by default (`--warmup-samples 2 --warmup-interval-s 30`); "unknown" growth in the first minute is expected.
 - **Command:**
-```text
-BLOCKED (H3): run approved live planning command for fault_type=disk_temp_files. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.live --fault disk_temp_files | tee evaluation/v3/live_disk_temp_files.json
 ```
-- **Expected output:** Plan/no-plan JSON recorded under evaluation/v3/.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON with `fault_type`, `plan`/`null`, `evidence_summary`, `tracker_states`, `timings`, `errors`. Exit 0 = plan, 3 = no plan.
+- **If it fails:** Stop and paste the output to chat (exit 2 = invalid input, exit 1 = error).
 
 ### Step 4.4 — Stop and reset (temp)
 - **Where:** VM
@@ -503,15 +491,15 @@ df -h /sandbox
 - **Expected output:** `/sandbox` usage rising.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.7 — Live planning (logs) — BLOCKED
+### Step 4.7 — Live planning (logs)
 - **Where:** VM
-- **Why:** Capture plan for disk_logs.
+- **Why:** Capture plan for disk_logs. Warm-up takes ~60s by default.
 - **Command:**
-```text
-BLOCKED (H3): run approved live planning command for fault_type=disk_logs. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.live --fault disk_logs | tee evaluation/v3/live_disk_logs.json
 ```
-- **Expected output:** Plan/no-plan JSON recorded.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON with `fault_type`, `plan`/`null`, `evidence_summary`, `tracker_states`, `timings`, `errors`. Exit 0 = plan, 3 = no plan.
+- **If it fails:** Stop and paste the output to chat (exit 2 = invalid input, exit 1 = error).
 
 ### Step 4.8 — Stop and reset (logs)
 - **Where:** VM
@@ -543,15 +531,15 @@ free -m
 - **Expected output:** Memory usage changes.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.11 — Live planning (memory_leak) — BLOCKED
+### Step 4.11 — Live planning (memory_leak)
 - **Where:** VM
-- **Why:** Capture plan for memory_leak.
+- **Why:** Capture plan for memory_leak. Warm-up takes ~60s by default.
 - **Command:**
-```text
-BLOCKED (H3): run approved live planning command for fault_type=memory_leak. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.live --fault memory_leak | tee evaluation/v3/live_memory_leak.json
 ```
-- **Expected output:** Plan/no-plan JSON recorded.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON with `fault_type`, `plan`/`null`, `evidence_summary`, `tracker_states`, `timings`, `errors`. Exit 0 = plan, 3 = no plan.
+- **If it fails:** Stop and paste the output to chat (exit 2 = invalid input, exit 1 = error).
 
 ### Step 4.12 — Stop and reset (memory)
 - **Where:** VM
@@ -583,15 +571,15 @@ systemctl is-active postgresql || true
 - **Expected output:** `inactive` or `failed`.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.15 — Live planning (service_down) — BLOCKED
+### Step 4.15 — Live planning (service_down)
 - **Where:** VM
-- **Why:** Capture plan for service_down.
+- **Why:** Capture plan for service_down. Warm-up takes ~60s by default.
 - **Command:**
-```text
-BLOCKED (H3): run approved live planning command for fault_type=service_down. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.live --fault service_down | tee evaluation/v3/live_service_down.json
 ```
-- **Expected output:** Plan/no-plan JSON recorded.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON with `fault_type`, `plan`/`null`, `evidence_summary`, `tracker_states`, `timings`, `errors`. Exit 0 = plan, 3 = no plan.
+- **If it fails:** Stop and paste the output to chat (exit 2 = invalid input, exit 1 = error).
 
 ### Step 4.16 — Stop and reset (service down)
 - **Where:** VM
@@ -623,15 +611,15 @@ ls -la /sandbox/app/config
 - **Expected output:** Faulted config state visible.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.19 — Live planning (config_error) — BLOCKED
+### Step 4.19 — Live planning (config_error)
 - **Where:** VM
-- **Why:** Capture plan for config_error.
+- **Why:** Capture plan for config_error. Warm-up takes ~60s by default.
 - **Command:**
-```text
-BLOCKED (H3): run approved live planning command for fault_type=config_error. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.live --fault config_error | tee evaluation/v3/live_config_error.json
 ```
-- **Expected output:** Plan/no-plan JSON recorded.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON with `fault_type`, `plan`/`null`, `evidence_summary`, `tracker_states`, `timings`, `errors`. Exit 0 = plan, 3 = no plan.
+- **If it fails:** Stop and paste the output to chat (exit 2 = invalid input, exit 1 = error).
 
 ### Step 4.20 — Stop and reset (config error)
 - **Where:** VM
@@ -645,13 +633,13 @@ cd ~/mendro && make fault-stop && make reset
 
 ### Step 4.21 — Unknown-fault planning probe (no injection)
 - **Where:** VM
-- **Why:** Exercise `unknown` path (matcher inference / planner handling) without claiming a fault.
+- **Why:** Exercise `unknown` path (matcher inference / planner handling) without claiming a fault. Warm-up takes ~60s by default.
 - **Command:**
-```text
-BLOCKED (H3): run approved live planning command for fault_type=unknown. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.live --fault unknown | tee evaluation/v3/live_unknown.json
 ```
-- **Expected output:** Plan/no-plan output recorded; no execution.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON with `fault_type` `unknown`, `plan`/`null`, `evidence_summary`, `tracker_states`, `timings`, `errors`. Exit 0 = plan, 3 = no plan.
+- **If it fails:** Stop and paste the output to chat (exit 2 = invalid input, exit 1 = error).
 
 ### Step 4.22 — Optional bounded fault run (real `--duration-s`, no Makefile target)
 - **Where:** VM
@@ -683,23 +671,23 @@ cd ~/mendro && git log --oneline -1 -- docs/V3_LIVE_PLANNING_DESIGN.md docs/V3_V
 
 ### Step 5.2 — Measure `qwen2.5:7b` (same-process H4)
 - **Where:** VM
-- **Why:** Primary candidate.
+- **Why:** Primary candidate. Probe starts its own collector in the same process.
 - **Command:**
-```text
-BLOCKED (H4): run approved same-process latency measurement for model_tag=qwen2.5:7b. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.latency --model-tag qwen2.5:7b --runs 3 --output evaluation/v3/latency_7b.jsonl --db-path .local/h4_latency_7b.db
 ```
-- **Expected output:** JSONL/CSV with cold+warm rows.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** JSON printed; `evaluation/v3/latency_7b.jsonl` written with 1 cold + 3 warm rows + summary. Summary includes `model_latency_rule` (with `model_tag`), `timeout_count`, `llm_running_samples_stored`, `cold_run_definition=first_run_only`, and `local_llm_recorder_exercised=false`.
+- **If it fails:** Stop and paste the output to chat. Do not point `--db-path` at `/var/lib/mendro/mendro.db`.
 
 ### Step 5.3 — Measure `qwen2.5:3b` only if rule requires fallback
 - **Where:** VM
-- **Why:** Pre-chosen fallback.
+- **Why:** Pre-chosen fallback. Run only if the 7B rule outcome requires fallback.
 - **Command:**
-```text
-BLOCKED (H4): run approved same-process latency measurement for model_tag=qwen2.5:3b. Command does not exist yet.
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.latency --model-tag qwen2.5:3b --runs 3 --output evaluation/v3/latency_3b.jsonl --db-path .local/h4_latency_3b.db
 ```
-- **Expected output:** Same format as 5.2.
-- **If it fails:** Stop and paste the output to chat.
+- **Expected output:** Same format as 5.2, with `model_tag` `qwen2.5:3b`.
+- **If it fails:** Stop and paste the output to chat. Do not point `--db-path` at `/var/lib/mendro/mendro.db`.
 
 ### Step 5.4 — Record decision
 - **Where:** VM/Mac
