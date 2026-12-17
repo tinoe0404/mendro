@@ -84,6 +84,43 @@ def test_main_refuses_main_db_path(
     assert "db-path" in capsys.readouterr().out.lower()
 
 
+def test_main_runtime_value_error_exits_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+
+    class _BadCollector:
+        _started = False
+
+        def start(self) -> None:
+            raise ValueError("boom")
+
+        def stop(self) -> None:
+            return None
+
+    rc = main(
+        [
+            "--model-tag",
+            "qwen2.5:7b",
+            "--runs",
+            "1",
+            "--output",
+            "evaluation/v3/latency.jsonl",
+            "--db-path",
+            str(tmp_path / "scratch.db"),
+        ],
+        _policy=_policy(),
+        _transport=_FakeTransport(),
+        _resource_probe=_FakeProbe(),
+        _llm_flags=LLMFlagProvider(),
+        _collector_service=_BadCollector(),
+    )
+    assert rc == 1
+    err = json.loads(capsys.readouterr().out)
+    assert "boom" in err["error"]
+
+
 def test_main_refuses_output_outside_evaluation_v3(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

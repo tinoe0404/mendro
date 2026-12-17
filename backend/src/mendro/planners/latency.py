@@ -395,6 +395,8 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
 
     try:
         output = _validate_output_path(args.output)
+        if args.runs < 1:
+            raise ValueError("runs must be >= 1")
     except ValueError as exc:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 2
@@ -492,9 +494,6 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
         )
         print(probe_result.model_dump_json(indent=2), flush=True)
         return 0
-    except ValueError as exc:
-        print(json.dumps({"error": str(exc)}), flush=True)
-        return 2
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"error": str(exc)}), flush=True)
         return 1
