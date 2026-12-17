@@ -386,13 +386,6 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
             collector_service.start()
             started_here = True
 
-        if during_run is None and collector_service is not None:
-
-            def during_run() -> None:
-                tick = getattr(collector_service, "tick", None)
-                if callable(tick):
-                    tick()
-
         probe_result = run_latency_probe(
             model_tag=args.model_tag,
             runs=args.runs,
