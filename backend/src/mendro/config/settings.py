@@ -308,14 +308,9 @@ class LLMSettings(BaseModel):
             raise ValueError("min_free_disk_mb must be non-negative")
         if self.rag_top_k < 1:
             raise ValueError("rag_top_k must be at least 1")
-        if isinstance(self.probe_keep_alive, str):
-            if not self.probe_keep_alive.strip() or self.probe_keep_alive.strip() == "0":
-                raise ValueError("probe_keep_alive must be a positive keep_alive value")
-        elif isinstance(self.probe_keep_alive, int):
-            if self.probe_keep_alive <= 0:
-                raise ValueError("probe_keep_alive must be a positive keep_alive value")
-        else:
-            raise ValueError("probe_keep_alive must be a str or int")
+        keep_alive = self.probe_keep_alive.strip()
+        if not keep_alive or keep_alive == "0":
+            raise ValueError("probe_keep_alive must be a positive keep_alive value")
         return self
 
 
