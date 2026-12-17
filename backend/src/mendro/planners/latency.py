@@ -191,14 +191,14 @@ def _summary(runs: list[LatencyRun], model_tag: str) -> dict[str, Any]:
     )
     if inconclusive:
         note += " Result is inconclusive because at least one timeout occurred."
-    rule_7b = {
+    model_latency_rule = {
         "model_tag": model_tag,
         "median_warm_total_ms": warm_median,
         "median_warm_under_30s": under_30s,
         "no_gate_refusals": no_gate_refusals,
         "no_timeouts": no_timeouts,
         "inconclusive": inconclusive,
-        "passes_7b_rule": bool(under_30s and no_gate_refusals and no_timeouts),
+        "passes_rule": bool(under_30s and no_gate_refusals and no_timeouts),
         "note": note,
     }
     return {
@@ -211,9 +211,15 @@ def _summary(runs: list[LatencyRun], model_tag: str) -> dict[str, Any]:
         "prompt_note": (
             "Probe uses a fixed minimal prompt with no RAG entries. "
             "Real planner prompts may be larger/slower when RAG entries are included; "
-            "apply the 7B rule as a latency signal, not a full-production upper bound."
+            "apply the latency rule as a signal, not a full-production upper bound."
         ),
-        "rule_7b": rule_7b,
+        "cold_run_definition": "first_run_only",
+        "local_llm_recorder_exercised": False,
+        "notes": [
+            "cold = first run only",
+            "LocalLLMRecorder is not exercised by this probe",
+        ],
+        "model_latency_rule": model_latency_rule,
     }
 
 

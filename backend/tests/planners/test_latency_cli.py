@@ -158,7 +158,9 @@ def test_main_scheduler_path_stores_llm_running_sample_during_generate(
         out = (tmp_path / "evaluation/v3/latency.jsonl").read_text().strip().splitlines()
         assert len(out) == 3  # cold + 1 warm + summary
         summary = json.loads(out[-1])["summary"]
-        assert "rule_7b" in summary
+        assert "model_latency_rule" in summary
+        assert summary["cold_run_definition"] == "first_run_only"
+        assert summary["local_llm_recorder_exercised"] is False
 
         samples = store.latest(200)
         assert any(s.llm_running for s in samples)

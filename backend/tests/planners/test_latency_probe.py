@@ -102,7 +102,11 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert all(r.llm_running_during_run is True for r in result.runs)
     assert flags.llm_running() is False
     assert result.summary["median_warm_total_ms"] is not None
-    assert "rule_7b" in result.summary
+    assert "rule_7b" not in result.summary
+    rule = result.summary["model_latency_rule"]
+    assert rule["model_tag"] == "qwen2.5:7b"
+    assert result.summary["cold_run_definition"] == "first_run_only"
+    assert result.summary["local_llm_recorder_exercised"] is False
     assert result.summary["prompt_mode"] == "minimal_no_rag"
     assert "no RAG" in result.summary["prompt_note"]
     assert transport.unloads == ["qwen2.5:7b"]
@@ -126,9 +130,10 @@ def test_run_latency_probe_records_timeout_distinctly() -> None:
     assert result.runs[0].accepted is False
     assert result.runs[0].timed_out is True
     assert result.runs[0].rejected_reason is not None
-    assert result.summary["rule_7b"]["passes_7b_rule"] is False
-    assert result.summary["rule_7b"]["inconclusive"] is True
-    assert "inconclusive" in result.summary["rule_7b"]["note"].lower()
+    rule = result.summary["model_latency_rule"]
+    assert rule["passes_rule"] is False
+    assert rule["inconclusive"] is True
+    assert "inconclusive" in rule["note"].lower()
 
 
 def test_run_latency_probe_timeout_detection_by_exception_type_only() -> None:
