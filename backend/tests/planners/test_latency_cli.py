@@ -231,9 +231,11 @@ def test_main_no_fault_mode_reports_detection_levels_for_llm_samples(
         lines = (tmp_path / "evaluation/v3/latency.jsonl").read_text().strip().splitlines()
         records = [json.loads(line) for line in lines]
         summary = records[-1]["summary"]
+        assert summary["llm_running_samples_stored"] >= 1
         assert "no_fault_posthoc_reevaluation" in summary
         levels = summary["no_fault_posthoc_reevaluation"]
         assert levels["llm_running_samples"] >= 1
+        assert levels["inconclusive"] is False
         # post-hoc re-evaluation only; not the live detector path and not proof
         assert "levels" in levels
         assert levels["is_live_detector_path"] is False
@@ -247,3 +249,69 @@ def test_main_no_fault_mode_reports_detection_levels_for_llm_samples(
     finally:
         collector.stop()
         store.close()
+
+
+def test_main_no_fault_inconclusive_when_no_llm_running_samples_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "evaluation/v3").mkdir(parents=True)
+    db_path = tmp_path / "scratch.db"
+
+    llm_flags = LLMFlagProvider()
+    clock = FakeClock(1000.0)
+    reader = FakeReader([make_reading() for _ in range(50)])
+    store = SqliteSampleRepository(db_path=db_path)
+    settings = CollectorSettings(
+        interval_s=3600.0, growth_window_s=10800.0, retention_days=1, prune_interval_s=3600.0
+    )
+    collector = CollectorService(
+        collector=Collector.from_settings(settings, reader, clock, llm_flags),
+        store=store,
+        clock=clock,
+        settings=settings,
+    )
+
+    class _NoTickTransport:
+        def generate(self, *, prompt, json_schema, model_tag, max_tokens, keep_alive):  # type: ignore[no-untyped-def]
+            # No scheduler tick happens during generate.
+            return type(
+                "R",
+                (),
+                {
+                    "raw_text": '{"operation":"clear_temp","target":"/sandbox/app/tmp"}',
+                    "model_name": model_tag,
+                    "model_digest": "sha256:digest",
+                },
+            )()
+
+    rc = main(
+        [
+            "--model-tag",
+            "qwen2.5:7b",
+            "--runs",
+            "1",
+            "--output",
+            "evaluation/v3/latency.jsonl",
+            "--db-path",
+            str(db_path),
+            "--no-fault",
+        ],
+        _policy=_policy(),
+        _transport=_NoTickTransport(),
+        _resource_probe=_FakeProbe(),
+        _llm_flags=llm_flags,
+        _collector_service=collector,
+        _clock=clock,
+    )
+    assert rc == 0
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "evaluation/v3/latency.jsonl").read_text().strip().splitlines()
+    ]
+    summary = records[-1]["summary"]
+    assert summary["llm_running_samples_stored"] == 0
+    levels = summary["no_fault_posthoc_reevaluation"]
+    assert levels["inconclusive"] is True
+    assert "inconclusive" in levels["note"].lower()
+    store.close()

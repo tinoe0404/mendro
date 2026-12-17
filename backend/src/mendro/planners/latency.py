@@ -35,6 +35,10 @@ from mendro.planners.resource_gate import ResourceGate, ResourceProbe
 
 ALLOWED_OUTPUT_ROOT = Path("evaluation/v3")
 
+# 1s gives the collector several chances to store llm_running samples during a
+# short inference window; the default 5s interval can miss it entirely.
+PROBE_COLLECTOR_INTERVAL_S: float = 1.0
+
 
 class LatencyRun(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -272,6 +276,18 @@ def _validate_output_path(path: Path) -> Path:
     return resolved
 
 
+def _count_llm_running_samples(db_path: Path) -> int:
+    """Read-only count of stored llm_running samples."""
+    import sqlite3
+
+    con = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True)
+    try:
+        row = con.execute("SELECT COUNT(*) FROM metric_sample WHERE llm_running = 1").fetchone()
+        return int(row[0]) if row else 0
+    finally:
+        con.close()
+
+
 def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str, Any]:
     """Post-hoc detector re-evaluation of stored llm_running samples.
 
@@ -336,18 +352,23 @@ def _no_fault_posthoc_reevaluation(*, db_path: Path, policy: Policy) -> dict[str
                 "score": det.score,
             }
         )
+    inconclusive = len(stored_samples) == 0
+    note = (
+        "stored_samples are read-only fields from metric_sample (stored during_incident/"
+        "detection_level). posthoc_reevaluated_samples are post-hoc re-evaluation only "
+        "(not live detector path, not proof). Fresh Detector with policy limits/no scorer; "
+        "D13 bypass applies."
+    )
+    if inconclusive:
+        note += " Inconclusive: no llm_running samples were stored."
     return {
         "is_live_detector_path": False,
         "llm_running_samples": len(samples),
         "stored_samples": stored_samples,
         "levels": levels,
         "posthoc_reevaluated_samples": details,
-        "note": (
-            "stored_samples are read-only fields from metric_sample (stored during_incident/"
-            "detection_level). posthoc_reevaluated_samples are post-hoc re-evaluation only "
-            "(not live detector path, not proof). Fresh Detector with policy limits/no scorer; "
-            "D13 bypass applies."
-        ),
+        "inconclusive": inconclusive,
+        "note": note,
     }
 
 
@@ -398,7 +419,11 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
             from mendro.storage.sample_repository import SqliteSampleRepository
 
             clock = clock or SystemClock()
-            settings = CollectorSettings(db_path=str(args.db_path), otel_enabled=False)
+            settings = CollectorSettings(
+                db_path=str(args.db_path),
+                otel_enabled=False,
+                interval_s=PROBE_COLLECTOR_INTERVAL_S,
+            )
             stack = ExitStack()
             repo = stack.enter_context(SqliteSampleRepository(db_path=args.db_path))
             reader = PsutilReader(disk_path=settings.disk_path, own=OwnProcessSet())
@@ -432,6 +457,8 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
         if started_here:
             collector_service.stop()
 
+        llm_running_samples_stored = _count_llm_running_samples(Path(args.db_path))
+
         no_fault_detection_levels = None
         if args.no_fault:
             no_fault_detection_levels = _no_fault_posthoc_reevaluation(
@@ -439,6 +466,8 @@ def main(argv: list[str] | None = None, **kwargs: Any) -> int:
             )
 
         summary = dict(probe_result.summary)
+        summary["llm_running_samples_stored"] = llm_running_samples_stored
+        summary["probe_collector_interval_s"] = PROBE_COLLECTOR_INTERVAL_S
         if no_fault_detection_levels is not None:
             summary["no_fault_posthoc_reevaluation"] = no_fault_detection_levels
         probe_result = LatencyProbeResult(
