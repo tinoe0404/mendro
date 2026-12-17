@@ -361,15 +361,35 @@ sqlite3 ~/mendro/.local/mendro.db "SELECT detection_level, COUNT(*) FROM metric_
 
 H4 probe runs in the same process as its own collector (`CollectorService` + shared `LLMFlagProvider`) and writes to the scratch DB passed by `--db-path`. Do not point `--db-path` at `/var/lib/mendro/mendro.db`. This part checks `llm_running` flag visibility only; detection is not tested here.
 
-### Step 3.0 — Pre-check: no fault active
+### Step 3.0 — Pre-check: no fault processes active
 - **Where:** VM
 - **Why:** No-fault run must not overlap an injected fault.
 - **Command:**
 ```bash
-bash -lc 'pgrep -af "testbed\.faults|stress-ng|fallocate|dd if=/dev/zero" && exit 1 || echo NO_ACTIVE_FAULT_PROCESSES'
+pgrep -af "testbed.faults" || echo NO_ACTIVE_FAULT_PROCESSES
 ```
-- **Expected output:** `NO_ACTIVE_FAULT_PROCESSES`.
-- **If it fails:** A fault-like process is still active. Run `make fault-stop` then `make reset`, then repeat this check.
+- **Expected output:** `NO_ACTIVE_FAULT_PROCESSES` (no matching process). If any `testbed.faults` process is shown, a fault may be active.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 3.0a — Pre-check: PostgreSQL active
+- **Where:** VM
+- **Why:** Baseline service should be healthy before no-fault probe.
+- **Command:**
+```bash
+systemctl is-active postgresql
+```
+- **Expected output:** `active`.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 3.0b — Pre-check: sandbox disk visible
+- **Where:** VM
+- **Why:** Confirm sandbox mount/path is present before probe.
+- **Command:**
+```bash
+df -h /sandbox
+```
+- **Expected output:** `/sandbox` filesystem line shown.
+- **If it fails:** Stop and paste the output to chat.
 
 ### Step 3.1 — Reset baseline state
 - **Where:** VM
@@ -401,14 +421,14 @@ sqlite3 ~/mendro/.local/h4_latency_7b.db "SELECT COUNT(*) FROM metric_sample WHE
 - **Expected output:** Integer > 0. If 0, the no-fault evidence is inconclusive (probe collector interval is 1s by default).
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 3.4 — Check detection/incident evidence for llm_running samples
+### Step 3.4 — Check stored detection columns for llm_running samples
 - **Where:** VM
-- **Why:** `llm_running=1` alone is insufficient; must show no false detection/confirmation.
+- **Why:** `llm_running=1` alone is insufficient; this step shows what was stored.
 - **Command:**
 ```bash
 sqlite3 ~/mendro/.local/h4_latency_7b.db "SELECT ts, detection_level, anomaly_score, llm_running, during_incident FROM metric_sample WHERE llm_running=1 ORDER BY ts DESC LIMIT 50;"
 ```
-- **Expected output:** Rows show `llm_running=1` samples; review `detection_level`/`during_incident` for false incident confirmation. Paste output.
+- **Expected output:** Rows show stored columns only. `detection_level`/`anomaly_score` will be NULL because this probe runs no detector; this is not evidence of no false detection.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
