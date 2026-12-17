@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 from statistics import median
-from typing import Any, Protocol
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict
@@ -59,10 +59,6 @@ class LatencyProbeResult(BaseModel):
     model_tag: str
     runs: list[LatencyRun]
     summary: dict[str, Any]
-
-
-class _ClockLike(Protocol):
-    def now(self) -> float: ...
 
 
 def _is_timeout(exc: BaseException) -> bool:
@@ -156,8 +152,6 @@ def _run_once(
     except Exception as exc:  # noqa: BLE001 - probe must record failures
         timed_out = _is_timeout(exc)
         rejected_reason = f"timeout:{exc}" if timed_out else f"error:{exc}"
-        if prompt_ms == 0.0 and gate_ms > 0.0:
-            pass
     finally:
         total_ms = (time.perf_counter() - t_total) * 1000
 
