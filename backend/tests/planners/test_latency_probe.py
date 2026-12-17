@@ -109,8 +109,9 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert result.summary["local_llm_recorder_exercised"] is False
     assert result.summary["prompt_mode"] == "minimal_no_rag"
     assert "no RAG" in result.summary["prompt_note"]
-    assert transport.unloads == ["qwen2.5:7b"]
-    # unload once before cold run only; all runs use positive keep_alive (named setting)
+    # unload once before cold run and once at probe end
+    assert transport.unloads == ["qwen2.5:7b", "qwen2.5:7b"]
+    # all runs use positive keep_alive (named setting)
     assert transport.keep_alives == ["10m", "10m", "10m"]
     assert result.summary["unload"]["attempted"] is True
     assert result.summary["unload"]["ok"] is True

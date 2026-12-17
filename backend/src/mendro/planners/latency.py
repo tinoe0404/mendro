@@ -265,9 +265,20 @@ def run_latency_probe(
                 settings=cfg,
             )
         )
+    # Unload model at probe end to leave the VM in a clean state.
+    unload_end: dict[str, Any] = {"attempted": False, "ok": None, "error": None}
+    if callable(unload):
+        unload_end["attempted"] = True
+        try:
+            ok = unload(model_tag)
+            unload_end["ok"] = bool(ok) if ok is not None else None
+        except Exception as exc:  # noqa: BLE001 - probe must record unload failures
+            unload_end["ok"] = False
+            unload_end["error"] = str(exc)
     summary = _summary(all_runs, model_tag)
     summary["read_timeout_s"] = cfg.read_timeout_s
     summary["unload"] = unload_result
+    summary["unload_end"] = unload_end
     return LatencyProbeResult(model_tag=model_tag, runs=all_runs, summary=summary)
 
 
