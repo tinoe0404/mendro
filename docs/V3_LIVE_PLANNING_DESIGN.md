@@ -188,7 +188,7 @@ No command below exists today. Do not invent commands. Each task requires tests 
 The model-size choice follows this rule (this rule is committed in docs before any measurement):
 
 1. Run `qwen2.5:7b` first.
-2. For each fault type used in the measurement, perform 1 cold/load run (reported separately) and at least 3 warm runs.
+2. For one representative fault type (`disk_temp_files`, the H4 probe's fixed case), perform 1 cold/load run (reported separately) and at least 3 warm runs. (Amended 2026-12-22: the implemented H4 probe measures this one representative fault type, not every fault type; per-fault measurement would be a separate decision.)
 3. Compute median warm total planning latency for `qwen2.5:7b`.
 4. **Choose `qwen2.5:7b`** if median warm total planning latency is < 30 seconds **and** there are no resource-gate refusals and no Ollama timeout/error on warm runs.
 5. **Otherwise measure `qwen2.5:3b`** with the same procedure.
@@ -202,6 +202,8 @@ The choice is recorded in a decision record with the raw numbers. No code defaul
 ### 8.3 Measurement fields
 
 Per run: timestamp, model tag, model digest (if available), fault type, cold/warm, prompt/build ms, resource-gate ms, transport/inference ms, validation ms, total ms, accepted/rejected, error (if any), `llm_running` observed.
+
+Amended 2026-12-22: `fault_type` is recorded on every run/summary row; the current H4 probe uses one representative fault type (`disk_temp_files`) as fixed in code/design §8.2.
 
 ---
 

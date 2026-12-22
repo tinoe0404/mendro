@@ -97,6 +97,7 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert result.runs[0].kind == "cold"
     assert result.runs[1].kind == "warm"
     assert result.runs[2].kind == "warm"
+    assert all(r.fault_type == "disk_temp_files" for r in result.runs)
     assert all(r.accepted for r in result.runs)
     assert all(r.model_digest == "sha256:digest" for r in result.runs)
     assert all(r.llm_running_during_run is True for r in result.runs)
@@ -105,6 +106,7 @@ def test_run_latency_probe_reports_cold_then_warm_runs() -> None:
     assert "rule_7b" not in result.summary
     rule = result.summary["model_latency_rule"]
     assert rule["model_tag"] == "qwen2.5:7b"
+    assert result.summary["fault_type_measured"] == "disk_temp_files"
     assert result.summary["cold_run_definition"] == "first_run_only"
     assert result.summary["local_llm_recorder_exercised"] is False
     assert result.summary["prompt_mode"] == "minimal_no_rag"

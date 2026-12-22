@@ -40,10 +40,14 @@ ALLOWED_OUTPUT_ROOT = Path("evaluation/v3")
 PROBE_COLLECTOR_INTERVAL_S: float = 1.0
 
 
+MEASURED_FAULT_TYPE = FaultType.DISK_TEMP_FILES
+
+
 class LatencyRun(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     kind: str  # "cold" | "warm"
+    fault_type: str
     model_tag: str
     model_digest: str | None = None
     prompt_ms: float
@@ -112,6 +116,7 @@ def _run_once(
         if not gate.allowed:
             return LatencyRun(
                 kind=kind,
+                fault_type=MEASURED_FAULT_TYPE.value,
                 model_tag=model_tag,
                 model_digest=None,
                 prompt_ms=prompt_ms,
@@ -127,7 +132,7 @@ def _run_once(
 
         t1 = time.perf_counter()
         prompt, _summary = build_structured_prompt(
-            FaultType.DISK_TEMP_FILES,
+            MEASURED_FAULT_TYPE,
             _probe_evidence(),
             policy,
             rag_entries=[],
@@ -148,9 +153,7 @@ def _run_once(
         model_digest = result.model_digest
 
         t3 = time.perf_counter()
-        validate_untrusted_plan(
-            result.raw_text, fault_type=FaultType.DISK_TEMP_FILES, policy=policy
-        )
+        validate_untrusted_plan(result.raw_text, fault_type=MEASURED_FAULT_TYPE, policy=policy)
         validate_ms = (time.perf_counter() - t3) * 1000
         accepted = True
     except Exception as exc:  # noqa: BLE001 - probe must record failures
@@ -161,6 +164,7 @@ def _run_once(
 
     return LatencyRun(
         kind=kind,
+        fault_type=MEASURED_FAULT_TYPE.value,
         model_tag=model_tag,
         model_digest=model_digest,
         prompt_ms=round(prompt_ms, 3),
@@ -207,6 +211,7 @@ def _summary(runs: list[LatencyRun], model_tag: str) -> dict[str, Any]:
         "timeouts": len(timeouts),
         "timeout_count": len(timeouts),
         "read_timeout_s": None,
+        "fault_type_measured": MEASURED_FAULT_TYPE.value,
         "prompt_mode": "minimal_no_rag",
         "prompt_note": (
             "Probe uses a fixed minimal prompt with no RAG entries. "
