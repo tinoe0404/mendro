@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from mendro.evidence.fake import FakeEvidence
 from mendro.matcher.folder_history import FolderGrowthTracker
 from mendro.matcher.process_history import ProcessMemoryTracker
@@ -572,3 +574,63 @@ def test_run_live_plan_captures_planner_error_and_returns_result() -> None:
     assert result.plan is None
     assert result.errors
     assert any("boom" in e for e in result.errors)
+
+
+def test_run_live_plan_resource_probe_free_disk_stays_on_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import mendro.planners.live as live_mod
+
+    captured: dict[str, object] = {}
+
+    class _CaptureProbe:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            captured["args"] = args
+            captured["kwargs"] = dict(kwargs)
+
+        def free_ram_mb(self) -> float:
+            return 9999.0
+
+        def free_disk_mb(self) -> float:
+            return 9999.0
+
+    monkeypatch.setattr(live_mod, "SystemResourceProbe", _CaptureProbe)
+    clock = FakeClock(0.0)
+    evidence = FakeEvidence(
+        {
+            "metrics": {
+                "timestamp": 0.0,
+                "cpu_pct": 1.0,
+                "ram_pct": 1.0,
+                "disk_pct": 10.0,
+                "disk_growth_pct_per_min": 0.0,
+                "net_kbps": 0.0,
+                "during_incident": False,
+                "llm_running": False,
+            }
+        }
+    )
+    run_live_plan(
+        fault_type=FaultType.UNKNOWN,
+        evidence=evidence,
+        policy=_policy(),
+        llm_flags=LLMFlagProvider(),
+        folder_tracker=FolderGrowthTracker(clock=clock),
+        process_tracker=ProcessMemoryTracker(clock=clock),
+        clock=clock,
+        transport=_FakeTransport(),
+        resource_probe=None,
+    )
+    assert captured["args"] == ()
+    kwargs = captured["kwargs"]
+    assert isinstance(kwargs, dict)
+    assert kwargs.get("disk_path", "/") == "/"
+
+
+def test_system_resource_probe_free_disk_defaults_to_root() -> None:
+    from pathlib import Path
+
+    from mendro.planners.live import SystemResourceProbe
+
+    probe = SystemResourceProbe()
+    assert probe._disk_path == Path("/")

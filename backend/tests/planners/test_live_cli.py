@@ -389,3 +389,35 @@ def test_main_returns_1_on_error_result(
     assert rc == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["errors"] == ["planner: boom"]
+
+
+def test_main_passes_disk_path_to_metrics_sampler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import mendro.planners.live as live_mod
+
+    captured: dict[str, Any] = {}
+
+    def fake_build_metrics_sampler(*, clock: Any, disk_path: str = "/") -> Any:
+        captured["disk_path"] = disk_path
+        return object()
+
+    monkeypatch.setattr(live_mod, "build_live_metrics_sampler", fake_build_metrics_sampler)
+    plan = FixPlan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        operation=Operation.CLEAR_TEMP,
+        target="/sandbox/app/tmp",
+        source="rule",
+        confidence=1.0,
+    )
+    result = _result(plan=plan, plan_source="rule")
+    rc = main(
+        ["--fault", "disk_temp_files", "--disk-path", "/sandbox"],
+        _run_live_plan=lambda **kwargs: result,
+        _build_live_evidence=lambda policy, **kw: _fake_evidence(),
+        _load_policy=lambda path=None: _policy(),
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 0
+    assert captured["disk_path"] == "/sandbox"

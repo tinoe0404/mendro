@@ -519,6 +519,11 @@ def main(
     parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--policy", type=Path, default=None)
     parser.add_argument(
+        "--disk-path",
+        default="/",
+        help="Filesystem whose usage feeds the metrics sampler (resource gate stays on /).",
+    )
+    parser.add_argument(
         "--warmup-samples",
         type=int,
         default=DEFAULT_WARMUP_SAMPLES,
@@ -554,7 +559,7 @@ def main(
 
     try:
         policy = load_policy_fn(args.policy)
-        metrics_sampler = build_live_metrics_sampler(clock=clock)
+        metrics_sampler = build_live_metrics_sampler(clock=clock, disk_path=args.disk_path)
         evidence = build_live_evidence_fn(policy, clock=clock, metrics_provider=metrics_sampler)
         folder_tracker = FolderGrowthTracker(clock=clock)
         process_tracker = ProcessMemoryTracker(clock=clock)
