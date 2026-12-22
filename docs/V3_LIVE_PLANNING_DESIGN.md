@@ -190,9 +190,9 @@ The model-size choice follows this rule (this rule is committed in docs before a
 1. Run `qwen2.5:7b` first.
 2. For one representative fault type (`disk_temp_files`, the H4 probe's fixed case), perform 1 cold/load run (reported separately) and at least 3 warm runs. (Amended 2026-12-22: the implemented H4 probe measures this one representative fault type, not every fault type; per-fault measurement would be a separate decision.)
 3. Compute median warm total planning latency for `qwen2.5:7b`.
-4. **Choose `qwen2.5:7b`** if median warm total planning latency is < 30 seconds **and** there are no resource-gate refusals and no Ollama timeout/error on warm runs.
+4. **Choose `qwen2.5:7b`** if median warm total planning latency is < 30 seconds **and** there are no resource-gate refusals and no Ollama timeout/error on warm runs **and** every cold run for that model finishes under 30 s with no timeout/error. (Amended 2026-12-22, before any measurement: because `LocalLLMRecorder` unloads after each plan (`keep_alive=0`), cold-start latency applies to every planner invocation, so a model passes only when the existing warm rule passes AND every cold run finishes under 30 s with no timeout/error. Cold runs are those in the Part 3 and Part 5 outputs; Part 5 only for `qwen2.5:3b`.)
 5. **Otherwise measure `qwen2.5:3b`** with the same procedure.
-6. **Choose `qwen2.5:3b`** if its median warm total planning latency is < 30 seconds and it has no resource-gate refusals/timeouts on warm runs.
+6. **Choose `qwen2.5:3b`** if its median warm total planning latency is < 30 seconds and it has no resource-gate refusals/timeouts on warm runs and every cold run for that model finishes under 30 s with no timeout/error (same cold-run condition as step 4).
 7. If neither candidate meets the rule, do not guess a default: record measurements and escalate as a developer decision.
 
 **Timeout note:** `LLMSettings.read_timeout_s` is `30.0` seconds (real default in `config/settings.py`), which is the same as the 30 s decision threshold. A run that would be "just over 30 s" may appear as a timeout/error instead of a slow measured value. H4 must record timeout/error distinctly and the runbook must report this limitation; do not silently change `read_timeout_s`.

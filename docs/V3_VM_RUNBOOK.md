@@ -709,7 +709,9 @@ cd ~/mendro && PYTHONPATH=. .venv/bin/python -m testbed.faults disk_temp_files r
 
 ## Part 5 — Latency measurement and model-size decision (by written rule)
 
-**Rule (committed before measurement):** choose `qwen2.5:7b` if median warm total planning latency is < 30 seconds and there are no resource-gate refusals/timeouts on warm runs; otherwise measure `qwen2.5:3b` with the same procedure and choose it only if it passes the same rule. If neither passes, stop and escalate with numbers.
+**Rule (committed before measurement):** choose `qwen2.5:7b` if median warm total planning latency is < 30 seconds and there are no resource-gate refusals/timeouts on warm runs **and** every cold run for that model finishes under 30 s with no timeout/error; otherwise measure `qwen2.5:3b` with the same procedure and choose it only if it passes the same rule. If neither passes, stop and escalate with numbers. (Amended 2026-12-22, before any measurement: because `LocalLLMRecorder` unloads after each plan (`keep_alive=0`), cold-start latency applies to every planner invocation; cold runs are those in the Part 3 and Part 5 outputs, Part 5 only for `qwen2.5:3b`.)
+
+**model_latency_rule note:** `model_latency_rule` in the latency JSON covers the warm part of the rule only (median warm total / no warm refusals/timeouts). The cold-run condition above is checked manually from the cold run rows in the Part 3 and Part 5 outputs.
 
 **Timeout note:** `LLMSettings.read_timeout_s` is `30.0`s (real default) which equals the 30s rule threshold. A just-over-30s run may appear as timeout/error, not a measured slow value. H4 must record timeout/error distinctly.
 
@@ -772,7 +774,7 @@ cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.latenc
 ```text
 No command: paste latency summary and state which rule outcome applied.
 ```
-- **Expected output:** `7B passes` / `7B fails, 3B passes` / `neither passes; escalate`.
+- **Expected output:** `7B passes` / `7B fails, 3B passes` / `neither passes; escalate`. State both parts: (a) warm rule from `model_latency_rule` (covers warm part only) and (b) cold-run check from the cold rows in Part 3 and Part 5 outputs (Part 5 only for `qwen2.5:3b`) — every cold run must finish under 30 s with no timeout/error.
 - **If it fails:** Stop and paste the output to chat.
 
 ---
