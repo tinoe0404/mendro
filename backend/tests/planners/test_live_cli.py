@@ -421,3 +421,42 @@ def test_main_passes_disk_path_to_metrics_sampler(
     )
     assert rc == 0
     assert captured["disk_path"] == "/sandbox"
+
+
+def test_main_rejects_warmup_samples_below_2_exit_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rc = main(
+        ["--fault", "disk_temp_files", "--warmup-samples", "1"],
+        _run_live_plan=lambda **kwargs: _result(plan=None),
+        _build_live_evidence=lambda policy, **kw: _fake_evidence(),
+        _load_policy=lambda path=None: _policy(),
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 2
+    err = json.loads(capsys.readouterr().out)["error"]
+    assert "warmup" in err.lower()
+
+
+def test_main_rejects_nonpositive_warmup_interval_exit_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rc = main(
+        [
+            "--fault",
+            "disk_temp_files",
+            "--warmup-samples",
+            "2",
+            "--warmup-interval-s",
+            "0",
+        ],
+        _run_live_plan=lambda **kwargs: _result(plan=None),
+        _build_live_evidence=lambda policy, **kw: _fake_evidence(),
+        _load_policy=lambda path=None: _policy(),
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 2
+    err = json.loads(capsys.readouterr().out)["error"]
+    assert "warmup" in err.lower()

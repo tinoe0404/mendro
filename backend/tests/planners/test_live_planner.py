@@ -634,3 +634,83 @@ def test_system_resource_probe_free_disk_defaults_to_root() -> None:
 
     probe = SystemResourceProbe()
     assert probe._disk_path == Path("/")
+
+
+def test_live_metrics_sampler_growth_absent_when_long_interval_evicts_points() -> None:
+    from mendro.collector.fakes import FakeReader, make_reading
+
+    clock = FakeClock(0.0)
+    readings = [
+        make_reading(cpu_pct=10.0, ram_pct=20.0, disk_pct=50.0, net_bytes_total=1000),
+        make_reading(cpu_pct=30.0, ram_pct=40.0, disk_pct=52.0, net_bytes_total=2000),
+        make_reading(cpu_pct=35.0, ram_pct=45.0, disk_pct=55.0, net_bytes_total=3000),
+    ]
+    sampler = LiveMetricsSampler(reader=FakeReader(readings), clock=clock, growth_window_s=120.0)
+    sampler.prime()
+    clock.advance(75.0)
+    sampler.sample()
+    clock.advance(75.0)
+    sampler.sample()
+    # window 120s < interval 75s: the prime seed is evicted; no real 3-point slope
+    assert sampler.growth_pct_per_min() is None
+
+
+def test_run_live_plan_long_interval_evidence_summary_disk_growth_null() -> None:
+    from mendro.collector.fakes import FakeReader, make_reading
+
+    clock = FakeClock(0.0)
+    readings = [
+        make_reading(cpu_pct=10.0, ram_pct=20.0, disk_pct=50.0, net_bytes_total=1000),
+        make_reading(cpu_pct=30.0, ram_pct=40.0, disk_pct=52.0, net_bytes_total=2000),
+        make_reading(cpu_pct=35.0, ram_pct=45.0, disk_pct=55.0, net_bytes_total=3000),
+    ]
+    sampler = LiveMetricsSampler(reader=FakeReader(readings), clock=clock, growth_window_s=120.0)
+    base = FakeEvidence(
+        {
+            "paths": {
+                "/sandbox/app/tmp": {
+                    "path": "/sandbox/app/tmp",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+                "/sandbox/app/logs": {
+                    "path": "/sandbox/app/logs",
+                    "size_bytes": 1,
+                    "exists": True,
+                    "is_dir": True,
+                },
+            },
+            "processes": {"shopapp.service": {"name": "shopapp.service", "ram_pct": 1.0}},
+        }
+    )
+
+    class _EvidenceWithMetrics:
+        def metrics(self):  # type: ignore[no-untyped-def]
+            return sampler.latest()
+
+        def path_info(self, path: str):  # type: ignore[no-untyped-def]
+            return base.path_info(path)
+
+        def process_info(self, name: str):  # type: ignore[no-untyped-def]
+            return base.process_info(name)
+
+    def fake_sleep(seconds: float) -> None:
+        clock.advance(seconds)
+
+    result = run_live_plan(
+        fault_type=FaultType.DISK_TEMP_FILES,
+        evidence=_EvidenceWithMetrics(),  # type: ignore[arg-type]
+        policy=_policy(),
+        llm_flags=LLMFlagProvider(),
+        folder_tracker=FolderGrowthTracker(clock=clock),
+        process_tracker=ProcessMemoryTracker(clock=clock),
+        clock=clock,
+        transport=_FakeTransport(),
+        resource_probe=_FakeProbe(),
+        warmup_samples=2,
+        warmup_interval_s=75.0,
+        sleep_fn=fake_sleep,
+        metrics_sampler=sampler,
+    )
+    assert result.evidence_summary["metrics"]["disk_growth_pct_per_min"] is None

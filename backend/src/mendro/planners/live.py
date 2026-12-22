@@ -48,6 +48,8 @@ EVIDENCE_SOURCE = "linux_fresh_read"  # no collector memory/state; reads via Lin
 DEFAULT_WARMUP_SAMPLES: int = 2
 # 30s interval => ~60s total warmup, matching tracker warm-up / runbook guidance.
 DEFAULT_WARMUP_INTERVAL_S: float = 30.0
+# Disk growth needs >=3 points inside the sliding window for a real slope.
+GROWTH_MIN_POINTS: int = 3
 
 
 class _LLMFlags(Protocol):
@@ -94,22 +96,22 @@ class LiveMetricsSampler:
         self._reader = reader
         self._clock = clock
         self._flags = flags or NullFlags()
-        self._growth = DiskGrowthTracker(window_s=growth_window_s)
+        self._growth = DiskGrowthTracker(window_s=growth_window_s, min_points=GROWTH_MIN_POINTS)
         self._rates = RateCalculator()
         self._latest: Sample | None = None
         self._primed = False
-        self._growth_samples: int = 0
         self._last_growth_pct_per_min: float | None = None
 
     def prime(self) -> None:
         """Prime reader and seed rate baselines (no Sample produced)."""
         from mendro.collector.rates import DiskGrowthTracker, RateCalculator
 
-        self._growth = DiskGrowthTracker(window_s=self._growth._window_s)
+        self._growth = DiskGrowthTracker(
+            window_s=self._growth._window_s, min_points=GROWTH_MIN_POINTS
+        )
         self._rates = RateCalculator()
         self._latest = None
         self._primed = False
-        self._growth_samples = 0
         self._last_growth_pct_per_min = None
         self._reader.prime()
         raw = self._reader.read()
@@ -126,9 +128,11 @@ class LiveMetricsSampler:
         ts = self._clock.now()
         net_kbps = self._rates.update(ts, raw.net_bytes_total)
         disk_growth = self._growth.update(ts, raw.disk_pct)
-        self._growth_samples += 1
-        # growth requires >=2 samples after prime (seed + 2 samples = 3 points)
-        self._last_growth_pct_per_min = disk_growth if self._growth_samples >= 2 else None
+        # A real rate needs >=3 points still inside the sliding window; fewer
+        # points (e.g. long intervals evicting the seed) mean unknown, not zero.
+        self._last_growth_pct_per_min = (
+            disk_growth if self._growth.point_count >= GROWTH_MIN_POINTS else None
+        )
         sample = Sample(
             timestamp=ts,
             cpu_pct=raw.cpu_pct,
@@ -215,6 +219,8 @@ def _evidence_summary(
     evidence: EvidenceSource,
     folder_paths: tuple[str, ...],
     process_names: tuple[str, ...],
+    *,
+    metrics_sampler: LiveMetricsSampler | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     errors: list[str] = []
     summary: dict[str, Any] = {
@@ -226,6 +232,9 @@ def _evidence_summary(
     try:
         metrics = evidence.metrics()
         summary["metrics"] = metrics.model_dump(mode="json")
+        if metrics_sampler is not None:
+            # No real 3-point slope inside the window => null, never fabricated 0.0.
+            summary["metrics"]["disk_growth_pct_per_min"] = metrics_sampler.growth_pct_per_min()
     except Exception as exc:
         errors.append(f"metrics: {exc}")
 
@@ -371,8 +380,8 @@ def run_live_plan(
     sleep = sleep_fn or time.sleep
     if warmup_samples < 1:
         raise ValueError("warmup_samples must be >= 1")
-    if warmup_interval_s < 0:
-        raise ValueError("warmup_interval_s must be >= 0")
+    if warmup_interval_s <= 0:
+        raise ValueError("warmup_interval_s must be > 0")
     timings_ms: dict[str, float] = {}
     errors: list[str] = []
 
@@ -401,7 +410,9 @@ def run_live_plan(
     timings_ms["feed_ms"] = round((time.perf_counter() - t0) * 1000, 3)
 
     t1 = time.perf_counter()
-    evidence_summary, evidence_errors = _evidence_summary(evidence, folder_paths, process_names)
+    evidence_summary, evidence_errors = _evidence_summary(
+        evidence, folder_paths, process_names, metrics_sampler=metrics_sampler
+    )
     timings_ms["evidence_summary_ms"] = round((time.perf_counter() - t1) * 1000, 3)
     errors.extend(evidence_errors)
 
@@ -539,6 +550,15 @@ def main(
 
     try:
         fault_type = FaultType(args.fault)
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}), flush=True)
+        return 2
+
+    try:
+        if args.warmup_samples < 2:
+            raise ValueError("--warmup-samples must be >= 2")
+        if args.warmup_interval_s <= 0:
+            raise ValueError("--warmup-interval-s must be > 0")
     except ValueError as exc:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 2
