@@ -25,7 +25,51 @@ Simple numbered copy-paste checklist for a non-expert. **One command per code bl
 
 ---
 
-## Part 0 — Prerequisites (snapshot, code, checks)
+## One-Page Checklist (in order)
+
+| Step | Where | What | Wait |
+|---|---|---|---|
+| **M.1–M.2** | Mac | Check branch, push `phase-V3-live-planning` to GitHub | — |
+| **0.1–0.2** | Mac / UTM | Check Mac disk; power off VM, take snapshot `before-v3` | ~1 min |
+| **0.3–0.11** | VM | Boot/SSH, check disk/`cgroup2fs`/`sqlite3`/services/`/sandbox`/`.venv`, pull branch, `make check` | **~6 min** (`make check`) |
+| **1.1–1.10** | VM / UTM | Review & install Ollama, check loopback `11434`, pull `7b`+`3b`+`nomic-embed-text`, power off & snapshot `ollama-ready` | **Several min** (model pulls) |
+| **2.1–2.7** | VM | Boot/SSH, confirm services & `/sandbox`, prep `.local/` & `evaluation/v3/`, run `mendro.run` baseline, check DB | **10 min** (baseline) |
+| **STOP 1** | Mac / Chat | **Paste Part 2 outputs for review before continuing** | — |
+| **3.0–3.4** | VM | Pre-checks, `make reset`, clean `h4_nofault.db`, run H4 no-fault probe, check `llm_running=1` rows | Cold + 3 warm runs |
+| **4.0–4.4** | VM | `make reset`, `fault-temp`, check `df -h`, `planners.live` (`disk_temp_files`), `fault-stop && reset` | Up to 5m + ~60s |
+| **4.5–4.8** | VM | `fault-logs`, check `df -h`, `planners.live` (`disk_logs`), `fault-stop && reset` | Up to 5m + ~60s |
+| **4.9–4.12** | VM | `fault-memory` -> **`planners.live` (`memory_leak`) immediately** -> `free -m` -> `fault-stop && reset` | **~11 min** (warmup) |
+| **4.13–4.16** | VM | `fault-db`, check `postgresql`, `planners.live` (`service_down`), `fault-stop && reset` | ~60s |
+| **4.17–4.20** | VM | `fault-config`, check `/sandbox/app/config`, `planners.live` (`config_error`), `fault-stop && reset` | ~60s |
+| **4.21** | VM | `planners.live` (`unknown`, no fault injected) | ~60s |
+| **5.1–5.4** | VM | Confirm rule commit, clean probe DB, `latency_7b` (+ `latency_3b` only if 7B fails `<30s` rule), record decision | Cold + 3 warm runs (×2 if 3B) |
+| **6.1–6.21** | VM | Collect Part 6 evidence bundle (`items 1–21`) | — |
+| **7.1–7.5** | VM / UTM | `fault-stop`, `make reset`, stop `mendro-agent`, `sudo poweroff`, take snapshot `v3-done` | ~1 min |
+| **STOP 2** | Mac / Chat | **Paste Part 6 bundle + filled V3 Report template for review** | — |
+
+---
+
+## Part 0 — Mac Push & VM Prerequisites
+
+### Step M.1 — Confirm local branch and commit on Mac
+- **Where:** Mac
+- **Why:** Confirm you are pushing the right `phase-V3-live-planning` commit.
+- **Command:**
+```bash
+git status -sb && git rev-parse --short HEAD
+```
+- **Expected output:** `## phase-V3-live-planning...` and short commit hash (only `.DS_Store` untracked if any).
+- **If it fails:** Stop and paste the output to chat.
+
+### Step M.2 — Push `phase-V3-live-planning` from Mac
+- **Where:** Mac
+- **Why:** The VM pulls from GitHub; unpushed local commits will not be in the VM.
+- **Command:**
+```bash
+git push -u origin phase-V3-live-planning
+```
+- **Expected output:** Branch pushed to `origin/phase-V3-live-planning`.
+- **If it fails:** Stop and paste the output to chat.
 
 ### Step 0.1 — Check Mac disk space
 - **Where:** Mac
@@ -97,14 +141,24 @@ sudo systemctl stop mendro-agent.service || true
 - **Expected output:** No error; service stopped or not running.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 0.6 — Confirm shopload is running
+### Step 0.6 — Confirm baseline services are running
 - **Where:** VM
-- **Why:** Baseline load should be present for realistic planning signals.
+- **Why:** Baseline load, shop app, and PostgreSQL must be active.
 - **Command:**
 ```bash
-sudo systemctl is-active shopload.service
+sudo systemctl is-active shopload.service shopapp.service postgresql.service
 ```
-- **Expected output:** `active`.
+- **Expected output:** Three `active` lines.
+- **If it fails:** Stop and paste the output to chat.
+
+### Step 0.6b — Confirm `/sandbox` is mounted
+- **Where:** VM
+- **Why:** `make reset`, fault scripts, and `mendro.run` require `/sandbox` to be mounted.
+- **Command:**
+```bash
+findmnt /sandbox
+```
+- **Expected output:** `/sandbox` listed as a mounted ext4 filesystem.
 - **If it fails:** Stop and paste the output to chat.
 
 ### Step 0.7 — Go to repo
@@ -146,6 +200,16 @@ git pull --ff-only
 ```
 - **Expected output:** Up to date / fast-forward.
 - **If it fails:** Stop and paste the output to chat. **Push needs developer approval** before remote updates exist.
+
+### Step 0.10b — Confirm `.venv` exists in VM
+- **Where:** VM
+- **Why:** `make check`, `make reset`, and all `mendro` commands use `.venv/bin/python`.
+- **Command:**
+```bash
+[ -x .venv/bin/python ] && echo VENV_OK || echo VENV_MISSING
+```
+- **Expected output:** `VENV_OK`. (If `VENV_MISSING`, run `make setup` first and install `testbed/requirements.txt` if needed.)
+- **If it fails:** Stop and paste the output to chat.
 
 ### Step 0.11 — Run checks in VM
 - **Where:** VM
@@ -377,6 +441,12 @@ sqlite3 ~/mendro/.local/mendro.db "SELECT detection_level, COUNT(*) FROM metric_
 
 ---
 
+## STOP POINT 1 — Paste Part 2 Output for Review
+
+Stop here and paste the outputs of **Part 0 (`make check`)**, **Part 1 (`ollama list`, `ss -ltnp | grep 11434`)**, and **Part 2 (Steps 2.5, 2.6, 2.7)** into chat labelled **`VM output, pasted by developer`**. Wait for review before starting Part 3.
+
+---
+
 ## Part 3 — LLM-load-only run with no fault (flag visibility only; detection not tested)
 
 H4 probe runs in the same process as its own collector (`CollectorService` + shared `LLMFlagProvider`) and writes to the scratch DB passed by `--db-path`. Do not point `--db-path` at `/var/lib/mendro/mendro.db`. This part checks `llm_running` flag visibility only; detection is not tested here.
@@ -469,9 +539,11 @@ H3 uses `python -m mendro.planners.live` (reads fresh evidence itself; no collec
 
 Before each fault: confirm clean baseline (`make reset`) and no stray fault.
 
-For each fault: inject -> wait/check effect (max 5 minutes) -> run H3 live planning command -> copy output -> `make fault-stop` -> `make reset`. All H3 commands pass `--disk-path /sandbox` so disk evidence matches the fault mount. Warm-up takes ~60s by default (`--warmup-samples 2 --warmup-interval-s 30`); "unknown" growth in the first minute is expected. Exception: `memory_leak` (Step 4.11) starts right after injection with `--warmup-samples 9 --warmup-interval-s 75` (~11 min wall clock).
+For each fault: inject -> wait/check effect (max 5 minutes) -> run H3 live planning command -> `make fault-stop` -> `make reset`. All H3 commands pass `--disk-path /sandbox` so disk evidence matches the fault mount. Warm-up takes ~60s by default (`--warmup-samples 2 --warmup-interval-s 30`); "unknown" growth in the first minute is expected. **Exception (`memory_leak`):** start the planner **immediately** after injection with `--warmup-samples 9 --warmup-interval-s 75` (~11 min), then check `free -m` afterwards.
 
-**Rule-table source requirement:** the five known fault plans (Steps 4.3, 4.7, 4.11, 4.15, 4.19) pass only with `plan_source` = `rule`. A plan with another source, or `plan: null`, fails that fault step.
+**Note on `| tee`:** Piping to `tee` masks the planner's exit code (`0` = plan, `3` = no plan). Judge pass/fail from the printed JSON (`"plan_source": "rule"`).
+
+**Rule-table source requirement:** the five known fault plans (Steps 4.3, 4.7, 4.10, 4.15, 4.19) pass only with `plan_source` = `rule`. A plan with another source, or `plan: null`, fails that fault step.
 
 **Note:** only the `unknown` step (4.21) is expected to exercise the LLM path; known fault types should be handled by the rule table/gate path.
 
@@ -575,25 +647,25 @@ cd ~/mendro && make fault-memory
 - **Expected output:** Fault starts.
 - **If it fails:** Stop and paste the output to chat.
 
-### Step 4.10 — Wait/check effect (memory)
+### Step 4.10 — Live planning (memory_leak, start immediately)
 - **Where:** VM
-- **Why:** Confirm memory pressure (max 5 min wait window).
-- **Command:**
-```bash
-free -m
-```
-- **Expected output:** Memory usage changes.
-- **If it fails:** Stop and paste the output to chat.
-
-### Step 4.11 — Live planning (memory_leak)
-- **Where:** VM
-- **Why:** Capture plan for memory_leak. Start the planner immediately after Step 4.9 injection (before running Step 4.10); warm-up is `--warmup-samples 9 --warmup-interval-s 75` (~11 min) so the memory-rise window covers the fault ramp.
+- **Why:** Capture plan for `memory_leak`. Must start right after Step 4.9 so the ~11 min warm-up (`--warmup-samples 9 --warmup-interval-s 75`) covers the memory ramp.
 - **Command:**
 ```bash
 cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.planners.live --disk-path /sandbox --fault memory_leak --warmup-samples 9 --warmup-interval-s 75 | tee evaluation/v3/live_memory_leak.json
 ```
-- **Expected output:** JSON with `fault_type`, `plan`/`null`, `evidence_summary`, `tracker_states`, `timings_ms`, `errors`, `plan_source`. For this fault step a pass requires `plan_source` = `rule`. Exit 0 = plan, 3 = no plan.
+- **Expected output:** JSON with `"fault_type": "memory_leak"` and `"plan_source": "rule"`.
 - **If it fails:** Stop and paste the output to chat (exit 2 = invalid input, exit 1 = error).
+
+### Step 4.11 — Check memory state after planner
+- **Where:** VM
+- **Why:** Confirm memory pressure was present before stopping the fault.
+- **Command:**
+```bash
+free -m
+```
+- **Expected output:** Memory usage output shown.
+- **If it fails:** Stop and paste the output to chat.
 
 ### Step 4.12 — Stop and reset (memory)
 - **Where:** VM
@@ -992,3 +1064,49 @@ If good: take UTM snapshot "v3-done". If odd: restore "before-v3" or "ollama-rea
 ```
 - **Expected output:** Snapshot action complete.
 - **If it fails:** Stop and paste the output to chat.
+
+---
+
+## STOP POINT 2 — Paste Part 6 Bundle and V3 Report for Review
+
+Paste all **Part 6 items (1–21)** labelled **`VM output, pasted by developer`** together with the completed **V3 Report Template** below.
+
+---
+
+## V3 Report Template (fill in and paste back)
+
+```text
+# V3 Report (VM output, pasted by developer)
+
+Commit hash (VM):
+Branch (VM):
+
+Part results (PASS / FAIL / INCONCLUSIVE):
+- Part 0 (Prerequisites & make check):
+- Part 1 (Ollama & models):
+- Part 2 (Baseline no-fault):
+- Part 3 (H4 no-fault llm_running probe):
+- Part 4 (Five faults + unknown live planning):
+  - disk_temp_files:
+  - disk_logs:
+  - memory_leak:
+  - service_down:
+  - config_error:
+  - unknown:
+- Part 5 (Latency & model-size decision):
+- Part 6 (Evidence bundle):
+- Part 7 (Cleanup & snapshot):
+
+Key outputs summary:
+- Baseline metric_sample count (Part 2):
+- llm_running=1 sample count (Part 3):
+- Model-size result (7B passes / 7B fails, 3B passes / neither passes):
+  - 7B cold / median warm total (s):
+  - 3B cold / median warm total (s, if run):
+
+Problems encountered:
+-
+
+Anything done differently from the runbook:
+-
+```
