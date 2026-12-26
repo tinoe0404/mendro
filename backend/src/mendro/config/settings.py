@@ -26,6 +26,11 @@ class CollectorSettings(BaseModel):
     prune_interval_s: float = Field(default=3600.0)
     own_process_names: tuple[str, ...] = Field(default=())
     otel_enabled: bool = Field(default=True)
+    # Run read-only tracker feed every N collector ticks (default 6 = 30s at 5s)
+    # so a bounded directory walk cannot delay collection. After LLM runs,
+    # llm_running-gated skips mean growth may remain "unknown" until enough
+    # post-LLM samples accrue.
+    tracker_feed_every_n_ticks: int = Field(default=6)
 
     @model_validator(mode="after")
     def validate_rules(self) -> "CollectorSettings":
@@ -40,6 +45,8 @@ class CollectorSettings(BaseModel):
             raise ValueError("retention_days must be at least 1")
         if self.prune_interval_s <= 0:
             raise ValueError("prune_interval_s must be greater than 0")
+        if self.tracker_feed_every_n_ticks < 1:
+            raise ValueError("tracker_feed_every_n_ticks must be at least 1")
         return self
 
     @property
@@ -270,6 +277,8 @@ class LLMSettings(BaseModel):
     # Mac placeholder until V3: headroom for Ollama model blobs + OS/log space.
     min_free_disk_mb: int = Field(default=8192)
     rag_top_k: int = Field(default=3)
+    # H4 latency probe: keep model loaded across warm runs (positive; 0 would unload).
+    probe_keep_alive: str = Field(default="10m")
     cloud_enabled: bool = Field(default=False)
 
     @model_validator(mode="after")
@@ -299,6 +308,9 @@ class LLMSettings(BaseModel):
             raise ValueError("min_free_disk_mb must be non-negative")
         if self.rag_top_k < 1:
             raise ValueError("rag_top_k must be at least 1")
+        keep_alive = self.probe_keep_alive.strip()
+        if not keep_alive or keep_alive == "0":
+            raise ValueError("probe_keep_alive must be a positive keep_alive value")
         return self
 
 

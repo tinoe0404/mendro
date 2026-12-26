@@ -18,9 +18,20 @@ from mendro.detector.detector import Detector
 from mendro.detector.flags import DetectorFlags
 from mendro.detector.service import DetectorService
 from mendro.detector.step import DetectionStep
-from mendro.main import Pipeline, build_collector_service, build_pipeline, thresholds_from_policy
+from mendro.evidence.linux import LinuxEvidenceSource
+from mendro.main import (
+    CompositeFlagProvider,
+    Pipeline,
+    build_collector_service,
+    build_pipeline,
+    build_tracker_feed,
+    thresholds_from_policy,
+)
+from mendro.matcher.live_feed import LiveTrackerFeed
 from mendro.models.clock import FakeClock
-from mendro.models.core import Policy
+from mendro.models.core import ActionSpec, Policy
+from mendro.models.enums import FaultType, Operation, Risk
+from mendro.planners.llm_flags import LLMFlagProvider
 from mendro.storage.sample_repository import SqliteSampleRepository, StorageError
 
 
@@ -307,3 +318,117 @@ def test_composite_flag_provider_combines_incident_and_llm() -> None:
 
     assert composite.during_incident() is True
     assert composite.llm_running() is False
+
+
+def _test_policy() -> Policy:
+    return Policy(
+        version=1,
+        sandbox_root="/sandbox",
+        protected_targets=[],
+        actions={
+            Operation.CLEAR_TEMP: ActionSpec(
+                operation=Operation.CLEAR_TEMP,
+                allowed_faults=[FaultType.DISK_TEMP_FILES],
+                base_risk=Risk.LOW,
+                scope_roots=["/sandbox/app/tmp"],
+                recovery_step="restore_from_quarantine",
+                recovery_precondition="quarantine_writable",
+            ),
+            Operation.ROTATE_LOGS: ActionSpec(
+                operation=Operation.ROTATE_LOGS,
+                allowed_faults=[FaultType.DISK_LOGS],
+                base_risk=Risk.LOW,
+                scope_roots=["/sandbox/app/logs"],
+                recovery_step="restore_from_archive",
+                recovery_precondition="archive_space_free",
+            ),
+            Operation.RESTART_APPLICATION: ActionSpec(
+                operation=Operation.RESTART_APPLICATION,
+                allowed_faults=[FaultType.MEMORY_LEAK],
+                base_risk=Risk.MEDIUM,
+                scope_roots=["shopapp.service"],
+                recovery_step="restart_previous_state",
+                recovery_precondition="unit_known",
+            ),
+            Operation.RESTART_SERVICE: ActionSpec(
+                operation=Operation.RESTART_SERVICE,
+                allowed_faults=[FaultType.SERVICE_DOWN],
+                base_risk=Risk.MEDIUM,
+                scope_roots=["postgresql.service"],
+                recovery_step="restart_again_or_report",
+                recovery_precondition="unit_known",
+            ),
+            Operation.ROLLBACK_CONFIG: ActionSpec(
+                operation=Operation.ROLLBACK_CONFIG,
+                allowed_faults=[FaultType.CONFIG_ERROR],
+                base_risk=Risk.LOW,
+                scope_roots=["/sandbox/app/config"],
+                recovery_step="restore_current_copy",
+                recovery_precondition="previous_version_checksum_ok",
+            ),
+        },
+        thresholds={
+            "cpu_pct": 90.0,
+            "ram_pct": 90.0,
+            "disk_pct": 90.0,
+            "disk_growth_pct_per_min": 2.0,
+        },
+    )
+
+
+def test_build_tracker_feed_uses_policy_scope_roots_and_shared_llm_flag() -> None:
+    policy = _test_policy()
+    clock = FakeClock(0.0)
+    llm_flags = LLMFlagProvider()
+
+    feed = build_tracker_feed(policy=policy, clock=clock, llm_flags=llm_flags)
+
+    assert isinstance(feed, LiveTrackerFeed)
+    # evidence is LinuxEvidenceSource with policy scope roots
+    assert isinstance(feed._evidence, LinuxEvidenceSource)
+    assert [str(p) for p in feed._evidence._scope_roots] == [
+        str(Path("/sandbox/app/tmp").resolve(strict=False)),
+        str(Path("/sandbox/app/logs").resolve(strict=False)),
+        str(Path("/sandbox/app/config").resolve(strict=False)),
+    ]
+    # same flag object drives feed
+    assert feed._llm_flags is llm_flags
+
+
+def test_build_pipeline_wires_shared_llm_flag_into_collector_and_tracker_feed(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "test_pipeline_feed.db"
+    col_settings = CollectorSettings(otel_enabled=False, db_path=str(db_file))
+    det_settings = DetectorSettings()
+    policy = _test_policy()
+    llm_flags = LLMFlagProvider()
+    clock = FakeClock(1000.0)
+
+    with contextlib.ExitStack() as stack:
+        pipeline = build_pipeline(
+            collector_settings=col_settings,
+            detector_settings=det_settings,
+            thresholds=_TEST_THRESHOLDS,
+            stack=stack,
+            clock=clock,
+            llm_flags=llm_flags,
+            policy=policy,
+        )
+
+        # collector sees the same llm flag via composite
+        flags = pipeline.collector_service._collector._flags
+        assert isinstance(flags, CompositeFlagProvider)
+        assert flags.llm_flags is llm_flags  # same object the recorder would use
+        assert flags.llm_running() is False
+        llm_flags.set_running(True)
+        assert flags.llm_running() is True
+        assert flags.during_incident() is False
+        llm_flags.set_running(False)
+
+        # tracker feed wired and uses same flag and same clock
+        feed = pipeline.collector_service._tracker_feed
+        assert isinstance(feed, LiveTrackerFeed)
+        assert feed._llm_flags is llm_flags
+        assert feed._clock is clock
+        assert isinstance(feed._evidence, LinuxEvidenceSource)

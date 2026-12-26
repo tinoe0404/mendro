@@ -19,7 +19,7 @@ from apscheduler.schedulers.background import (  # type: ignore[import-untyped] 
 from pydantic import BaseModel, ConfigDict, Field
 
 from mendro.collector.collector import Collector
-from mendro.collector.ports import SampleExporter, SamplePruner, SampleStore
+from mendro.collector.ports import SampleExporter, SamplePruner, SampleStore, TrackerFeed
 from mendro.config.settings import CollectorSettings
 from mendro.models.clock import Clock
 from mendro.models.core import Sample
@@ -84,6 +84,7 @@ class CollectorService:
         scheduler: Any = None,
         # Any: APScheduler's BaseScheduler has no type stubs, so we accept Any
         # to allow both real schedulers and test fakes without import-time errors.
+        tracker_feed: TrackerFeed | None = None,
     ) -> None:
         self._collector = collector
         self._store = store
@@ -92,6 +93,7 @@ class CollectorService:
         self._exporter = exporter
         self._pruner = pruner
         self._scheduler: Any = scheduler if scheduler is not None else BackgroundScheduler()
+        self._tracker_feed = tracker_feed
 
         # Step guards for failure isolation and threshold logging.
         self._guards: dict[str, StepGuard] = {
@@ -99,6 +101,7 @@ class CollectorService:
             "store": StepGuard("store", logger=logger),
             "export": StepGuard("export", logger=logger),
             "prune": StepGuard("prune", logger=logger),
+            "tracker_feed": StepGuard("tracker_feed", logger=logger),
         }
 
         # Mutable counters, guarded by _lock.
@@ -107,6 +110,7 @@ class CollectorService:
         self._stored: int = 0
         self._pruned_rows: int = 0
         self._last_success_at: float | None = None
+        self._collect_ticks: int = 0
 
         # Lifecycle flags (also guarded by _lock).
         self._started: bool = False
@@ -162,6 +166,19 @@ class CollectorService:
         if self._exporter is not None:
             exporter = self._exporter
             self._guarded("export", lambda: exporter.export(sample))
+
+        # --- Tracker feed (optional, read-only; never crashes the loop) ---
+        # Runs every N collect ticks so a slow walk cannot delay collection.
+        # After LLM runs, llm_running-gated skips mean growth may remain "unknown"
+        # until enough post-LLM samples accrue.
+        if self._tracker_feed is not None:
+            with self._lock:
+                collect_tick = self._collect_ticks
+                self._collect_ticks += 1
+            every_n = self._settings.tracker_feed_every_n_ticks
+            if collect_tick % every_n == 0:
+                feed = self._tracker_feed
+                self._guarded("tracker_feed", lambda: feed.sample_once())
 
         return sample
 
