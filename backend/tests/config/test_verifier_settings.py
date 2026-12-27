@@ -14,6 +14,7 @@ def test_verifier_settings_defaults() -> None:
     assert settings.min_usable_samples == 1
     assert settings.memory_leak_process_ram_pct == 80.0
     assert settings.config_error_cpu_pct == 90.0
+    assert settings.space_margin_bytes == 64 * 1024 * 1024
 
 
 def test_verifier_settings_is_attached_to_settings() -> None:
@@ -38,6 +39,7 @@ def test_verifier_settings_is_frozen() -> None:
         {"memory_leak_process_ram_pct": 100.1},
         {"config_error_cpu_pct": 0.0},
         {"config_error_cpu_pct": 100.1},
+        {"space_margin_bytes": -1},
     ],
 )
 def test_verifier_settings_rejects_invalid_values(overrides: dict[str, float]) -> None:

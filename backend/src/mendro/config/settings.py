@@ -97,6 +97,8 @@ class VerifierSettings(BaseModel):
     memory_leak_process_ram_pct: float = Field(default=80.0)
     # Fixture-fitted placeholder (M05/M14/M15/M30/R05 cpu_pct = 93.0): V4 must measure.
     config_error_cpu_pct: float = Field(default=90.0)
+    # 64 MiB headroom for manifest/.gz headers, SQLite audit writes, and FS metadata.
+    space_margin_bytes: int = Field(default=64 * 1024 * 1024)
 
     @model_validator(mode="after")
     def validate_rules(self) -> "VerifierSettings":
@@ -115,6 +117,8 @@ class VerifierSettings(BaseModel):
             raise ValueError("memory_leak_process_ram_pct must be in (0, 100]")
         if not 0 < self.config_error_cpu_pct <= 100:
             raise ValueError("config_error_cpu_pct must be in (0, 100]")
+        if self.space_margin_bytes < 0:
+            raise ValueError("space_margin_bytes must be non-negative")
         return self
 
 

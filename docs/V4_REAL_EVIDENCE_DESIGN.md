@@ -130,9 +130,9 @@ In `checks.py`, Check 5 (`check_risk_is_low`) queries `evidence.service_state(pl
 - Meanwhile, `shopload.service` connects to `shopapp.service` (`127.0.0.1:8000`) via **TCP** on local port `8000`.
 
 **Proposed `busy` signal in `LinuxEvidenceSource.service_state()`:**
-- **`shopapp.service`:** Count established TCP connections with **local port `8000`** (`conn.laddr.port == 8000` and `conn.status == psutil.CONN_ESTABLISHED` via `psutil.net_connections(kind="tcp")`). Measure this count using `LinuxEvidenceSource` itself under normal `shopload` load and during `memory_leak`, then set `VerifierSettings.busy_connection_threshold` strictly above normal `shopload` concurrency so normal traffic does not block `M03`/`R03`-style restarts.
-- **`postgresql.service`:** When `active_state != "active"` (stopped, i.e., `service_down`), set `busy = False` (no active sessions, safe to restart). When `active_state == "active"`, **omit `"busy"`** (no socket counting). Note that an active PostgreSQL would `FAIL` Check 2 (`PROBLEM_NOT_PRESENT`) anyway and return `UNKNOWN` (`RISK_UNKNOWN`) on Check 5.
-- **Failure semantics:** When `psutil.net_connections` fails (`AccessDenied` / `OSError`) for `shopapp.service`, omit `"busy"` -> Check 5 returns `UNKNOWN` (`RISK_UNKNOWN`) -> `DEFER` (matching `M17`).
+- **`shopapp.service`:** Count established TCP connections with **local port `8000`** (`state == 01` in `/proc/net/tcp` and `/proc/net/tcp6`) and return `"connections": conns` in `service_state()`. (`/proc/net/tcp{,6}` is used instead of `psutil.net_connections` because `import-linter` enforces `Psutil isolation` keeping `psutil` out of `mendro.evidence`, and `/proc` reads the exact same kernel socket table with zero extra dependencies or subprocesses.) When `busy_connection_threshold` is `None` (default before `Task E` calibration), `"busy"` is omitted; once calibrated in `Task E`, `"busy": conns >= busy_connection_threshold`.
+- **`postgresql.service`:** When `active_state in {"inactive", "failed"}` (stopped), set `busy = False` (no active sessions, safe to restart). Otherwise **omit `"busy"`** (no socket counting). Note that an active PostgreSQL would `FAIL` Check 2 (`PROBLEM_NOT_PRESENT`) anyway and return `UNKNOWN` (`RISK_UNKNOWN`) on Check 5.
+- **Failure semantics:** When `/proc/net/tcp{,6}` cannot be read (`OSError`) for `shopapp.service`, omit `"busy"` and `"connections"` -> Check 5 returns `UNKNOWN` (`RISK_UNKNOWN`) -> `DEFER` (matching `M17`).
 
 ---
 

@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from mendro.config.settings import VerifierSettings
 from mendro.evidence.base import EvidenceError, EvidenceTimeout
 from mendro.models.core import Sample
 from mendro.models.interfaces import EvidenceSource
@@ -40,14 +41,20 @@ WritableChecker = Callable[[Path], bool]
 _UNIT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.@-]*\.service$")
 
 
-def _default_tcp_port_connections(port: int) -> int:
+def _count_proc_net_tcp(
+    port: int,
+    proc_paths: Sequence[Path] = (Path("/proc/net/tcp"), Path("/proc/net/tcp6")),
+) -> int:
     """Count established TCP connections on *port* from /proc/net/tcp{,6}."""
     target_hex = f"{port:04X}"
     count = 0
-    for proc_path in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
-        if not proc_path.exists():
+    readable = 0
+    for proc_path in proc_paths:
+        try:
+            lines = proc_path.read_text(encoding="utf-8").splitlines()[1:]
+        except OSError:
             continue
-        lines = proc_path.read_text(encoding="utf-8").splitlines()[1:]
+        readable += 1
         for line in lines:
             parts = line.split()
             if len(parts) < 4:
@@ -55,7 +62,13 @@ def _default_tcp_port_connections(port: int) -> int:
             local_addr, state = parts[1], parts[3]
             if state == "01" and local_addr.rsplit(":", 1)[-1].upper() == target_hex:
                 count += 1
+    if readable == 0:
+        raise OSError("No /proc/net/tcp file readable")
     return count
+
+
+def _default_tcp_port_connections(port: int) -> int:
+    return _count_proc_net_tcp(port)
 
 
 def _default_free_bytes(path: Path) -> int:
@@ -162,12 +175,12 @@ class LinuxEvidenceSource(EvidenceSource):
         max_backup_checksum_bytes: int = 65536,
         max_dir_entries: int = 50000,
         max_dir_depth: int = 32,
-        dir_walk_deadline_s: float = 5.0,
+        dir_walk_deadline_s: float = 2.0,
         monotonic: Callable[[], float] = time.monotonic,
         quarantine_dir: Path | str = Path("/var/lib/mendro/quarantine"),
         archive_dir: Path | str = Path("/var/lib/mendro/archive"),
-        space_margin_bytes: int = 1024 * 1024,
-        busy_connection_threshold: int = 20,
+        space_margin_bytes: int | None = None,
+        busy_connection_threshold: int | None = None,
         tcp_port_connections: TcpPortConnections = _default_tcp_port_connections,
         free_bytes_provider: FreeBytesProvider = _default_free_bytes,
         writable_checker: WritableChecker = _default_writable_checker,
@@ -187,7 +200,11 @@ class LinuxEvidenceSource(EvidenceSource):
         self._monotonic = monotonic
         self._quarantine_dir = Path(quarantine_dir)
         self._archive_dir = Path(archive_dir)
-        self._space_margin_bytes = space_margin_bytes
+        self._space_margin_bytes = (
+            VerifierSettings().space_margin_bytes
+            if space_margin_bytes is None
+            else space_margin_bytes
+        )
         self._busy_connection_threshold = busy_connection_threshold
         self._tcp_port_connections = tcp_port_connections
         self._free_bytes_provider = free_bytes_provider
@@ -274,10 +291,12 @@ class LinuxEvidenceSource(EvidenceSource):
         if name == "shopapp.service":
             try:
                 conns = self._tcp_port_connections(8000)
-                state["busy"] = conns >= self._busy_connection_threshold
+                state["connections"] = conns
+                if self._busy_connection_threshold is not None:
+                    state["busy"] = conns >= self._busy_connection_threshold
             except (OSError, EvidenceError):
                 pass
-        elif name == "postgresql.service" and active_state != "active":
+        elif name == "postgresql.service" and active_state in {"inactive", "failed"}:
             state["busy"] = False
         return state
 
@@ -312,7 +331,7 @@ class LinuxEvidenceSource(EvidenceSource):
         except OSError as exc:
             raise EvidenceError(f"Cannot read path info: {path}: {exc}") from exc
         required_bytes = int(size_bytes) + self._space_margin_bytes
-        return {
+        info: dict[str, Any] = {
             "path": str(scoped),
             "exists": True,
             "is_dir": is_dir,
@@ -322,11 +341,16 @@ class LinuxEvidenceSource(EvidenceSource):
             "mode": stat.S_IMODE(st.st_mode),
             "uid": int(st.st_uid),
             "gid": int(st.st_gid),
-            "quarantine_writable": self._dest_ready(self._quarantine_dir, required_bytes),
-            "archive_space_free": self._dest_ready(self._archive_dir, required_bytes),
         }
+        quarantine_ready = self._dest_ready(self._quarantine_dir, required_bytes)
+        if quarantine_ready is not None:
+            info["quarantine_writable"] = quarantine_ready
+        archive_ready = self._dest_ready(self._archive_dir, required_bytes)
+        if archive_ready is not None:
+            info["archive_space_free"] = archive_ready
+        return info
 
-    def _dest_ready(self, dest_dir: Path, required_bytes: int) -> bool:
+    def _dest_ready(self, dest_dir: Path, required_bytes: int) -> bool | None:
         try:
             probe = dest_dir
             while not probe.exists():
@@ -337,7 +361,7 @@ class LinuxEvidenceSource(EvidenceSource):
                 return False
             return self._free_bytes_provider(probe) >= required_bytes
         except OSError:
-            return False
+            return None
 
     def _directory_size_bytes(self, root: Path) -> int:
         if not self._scope_roots:
