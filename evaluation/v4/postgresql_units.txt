@@ -1,0 +1,9 @@
+Type=oneshot
+Id=postgresql.service
+ActiveState=active
+SubState=exited
+
+Type=forking
+Id=postgresql@16-main.service
+ActiveState=active
+SubState=running
