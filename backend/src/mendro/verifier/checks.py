@@ -151,28 +151,39 @@ def _problem_is_real(
                 "Service state has no active_state",
                 ["service_state"],
             )
-        if active_state != "active":
+        if active_state in {"inactive", "failed"}:
             return _pass(2, f"{plan.target} is {active_state}", ["service_state"])
-        return _fail(
+        if active_state in {"active", "activating", "reloading", "deactivating"}:
+            return _fail(
+                2,
+                ReasonCode.PROBLEM_NOT_PRESENT,
+                f"{plan.target} is {active_state}",
+                ["service_state"],
+            )
+        return _unknown(
             2,
-            ReasonCode.PROBLEM_NOT_PRESENT,
-            f"{plan.target} is active",
+            ReasonCode.EVIDENCE_MISSING,
+            f"{plan.target} has unexpected active_state {active_state!r}",
             ["service_state"],
         )
 
     if plan.fault_type == FaultType.CONFIG_ERROR:
-        cpu_limit = settings.config_error_cpu_pct
-        if sample.cpu_pct >= cpu_limit:
-            return _pass(
+        info = evidence.config_info(plan.target.strip())
+        valid = info.get("valid")
+        if valid is False:
+            return _pass(2, f"config {plan.target} is invalid", ["config_info"])
+        if valid is True:
+            return _fail(
                 2,
-                f"cpu_pct {sample.cpu_pct} >= {cpu_limit}",
-                ["metrics"],
+                ReasonCode.PROBLEM_NOT_PRESENT,
+                f"config {plan.target} is valid",
+                ["config_info"],
             )
-        return _fail(
+        return _unknown(
             2,
-            ReasonCode.PROBLEM_NOT_PRESENT,
-            f"cpu_pct {sample.cpu_pct} < {cpu_limit}",
-            ["metrics"],
+            ReasonCode.EVIDENCE_MISSING,
+            f"config {plan.target} validity is unknown",
+            ["config_info"],
         )
 
     disk_limit = policy.thresholds["disk_pct"]

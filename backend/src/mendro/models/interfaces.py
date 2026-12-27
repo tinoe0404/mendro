@@ -30,6 +30,10 @@ class EvidenceSource(ABC):
     def process_info(self, name: str) -> dict[str, Any]:
         """Fetch memory and CPU metadata for a named application process."""
 
+    @abstractmethod
+    def config_info(self, path: str) -> dict[str, Any]:
+        """Fetch read-only configuration validity metadata for a config path."""
+
 
 class Planner(ABC):
     @abstractmethod

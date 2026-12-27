@@ -7,6 +7,7 @@ any fix action and does not run mutating commands.
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import re
 import shutil
@@ -16,6 +17,8 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
+
+import yaml
 
 from mendro.config.settings import VerifierSettings
 from mendro.evidence.base import EvidenceError, EvidenceTimeout
@@ -437,6 +440,52 @@ class LinuxEvidenceSource(EvidenceSource):
             return info
         info["checksum_matches"] = actual == expected
         return info
+
+    def config_info(self, path: str) -> dict[str, Any]:
+        target = self._ensure_in_scope(Path(path))
+        if target.is_dir():
+            target = target / "settings.yaml"
+        try:
+            st = target.stat()
+            if not stat.S_ISREG(st.st_mode):
+                raise EvidenceError(f"Config path is not a regular file: {target}")
+            if st.st_size > self._max_backup_checksum_bytes:
+                raise EvidenceError(f"Config file too large: {target}")
+            text = target.read_text(encoding="utf-8")
+        except EvidenceError:
+            raise
+        except OSError as exc:
+            raise EvidenceError(f"Cannot read config file: {target}: {exc}") from exc
+
+        try:
+            raw = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            return {"path": str(target), "valid": False, "errors": [f"YAML parse error: {exc}"]}
+
+        if not isinstance(raw, dict):
+            return {
+                "path": str(target),
+                "valid": False,
+                "errors": [f"Config must be a YAML mapping, got {type(raw).__name__}"],
+            }
+
+        errors: list[str] = []
+        for key in ("reload_interval_s", "report_interval_s"):
+            if key in raw:
+                val = raw[key]
+                if (
+                    isinstance(val, bool)
+                    or not isinstance(val, (int, float))
+                    or not math.isfinite(float(val))
+                    or float(val) <= 0.0
+                ):
+                    errors.append(f"{key} must be > 0")
+        if "background_workers" in raw:
+            workers = raw["background_workers"]
+            if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
+                errors.append("background_workers must be >= 1")
+
+        return {"path": str(target), "valid": len(errors) == 0, "errors": errors}
 
     def process_info(self, name: str) -> dict[str, Any]:
         self._validate_unit_name(name)

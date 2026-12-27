@@ -13,7 +13,7 @@ def test_verifier_settings_defaults() -> None:
     assert settings.sample_window_n == 1
     assert settings.min_usable_samples == 1
     assert settings.memory_leak_process_ram_pct == 80.0
-    assert settings.config_error_cpu_pct == 90.0
+    assert not hasattr(settings, "config_error_cpu_pct")
     assert settings.space_margin_bytes == 64 * 1024 * 1024
 
 
@@ -37,8 +37,6 @@ def test_verifier_settings_is_frozen() -> None:
         {"min_usable_samples": 2, "sample_window_n": 1},
         {"memory_leak_process_ram_pct": 0.0},
         {"memory_leak_process_ram_pct": 100.1},
-        {"config_error_cpu_pct": 0.0},
-        {"config_error_cpu_pct": 100.1},
         {"space_margin_bytes": -1},
     ],
 )

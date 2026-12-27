@@ -75,13 +75,12 @@ class CollectorSettings(BaseModel):
 
 
 class VerifierSettings(BaseModel):
-    """Configuration settings for the T6 verifier (Decision 0028).
+    """Configuration settings for the T6 verifier (Decision 0028, updated V4).
 
-    `memory_leak_process_ram_pct` and `config_error_cpu_pct` are fixture-fitted
-    placeholders: they were fitted to the approved mutation-row evidence, not
-    measured on a real system. `V4` must measure the real process RAM level
-    under a leak and the real spinning-worker CPU level, then replace both
-    through a new decision record.
+    `memory_leak_process_ram_pct` is a fixture-fitted placeholder: it was
+    fitted to the approved mutation-row evidence, not measured on a real
+    system. `V4` must measure the real process RAM level under a leak and
+    replace it through a new decision record.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -95,8 +94,6 @@ class VerifierSettings(BaseModel):
     min_usable_samples: int = Field(default=1)
     # Fixture-fitted placeholder (M03/R03 process ram_pct = 82.0): V4 must measure.
     memory_leak_process_ram_pct: float = Field(default=80.0)
-    # Fixture-fitted placeholder (M05/M14/M15/M30/R05 cpu_pct = 93.0): V4 must measure.
-    config_error_cpu_pct: float = Field(default=90.0)
     # 64 MiB headroom for manifest/.gz headers, SQLite audit writes, and FS metadata.
     space_margin_bytes: int = Field(default=64 * 1024 * 1024)
 
@@ -115,8 +112,6 @@ class VerifierSettings(BaseModel):
             raise ValueError("min_usable_samples must be less than or equal to sample_window_n")
         if not 0 < self.memory_leak_process_ram_pct <= 100:
             raise ValueError("memory_leak_process_ram_pct must be in (0, 100]")
-        if not 0 < self.config_error_cpu_pct <= 100:
-            raise ValueError("config_error_cpu_pct must be in (0, 100]")
         if self.space_margin_bytes < 0:
             raise ValueError("space_margin_bytes must be non-negative")
         return self
