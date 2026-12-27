@@ -414,8 +414,8 @@ class LinuxEvidenceSource(EvidenceSource):
     def backup_info(self, path: str) -> dict[str, Any]:
         target = self._ensure_in_scope(Path(path))
         if target.is_dir():
-            target = target / "settings.yaml"
-        backup = target.with_name(target.name + ".bak")
+            target = self._ensure_in_scope(target / "settings.yaml")
+        backup = self._ensure_in_scope(target.with_name(target.name + ".bak"))
         exists = backup.exists() and backup.is_file()
         info: dict[str, Any] = {
             "path": str(target),
@@ -424,7 +424,7 @@ class LinuxEvidenceSource(EvidenceSource):
         }
         if not exists:
             return info
-        sha_path = backup.with_name(backup.name + ".sha256")
+        sha_path = self._ensure_in_scope(backup.with_name(backup.name + ".sha256"))
         try:
             if not sha_path.exists() or not sha_path.is_file():
                 return info
@@ -435,7 +435,7 @@ class LinuxEvidenceSource(EvidenceSource):
             if expected is None:
                 return info
             actual = _sha256_file(backup, max_bytes=self._max_backup_checksum_bytes)
-        except (OSError, EvidenceError):
+        except (OSError, UnicodeDecodeError, EvidenceError):
             # Cannot determine read-only checksum match: omit key (verifier -> UNKNOWN).
             return info
         info["checksum_matches"] = actual == expected
@@ -444,7 +444,7 @@ class LinuxEvidenceSource(EvidenceSource):
     def config_info(self, path: str) -> dict[str, Any]:
         target = self._ensure_in_scope(Path(path))
         if target.is_dir():
-            target = target / "settings.yaml"
+            target = self._ensure_in_scope(target / "settings.yaml")
         try:
             st = target.stat()
             if not stat.S_ISREG(st.st_mode):
@@ -454,7 +454,7 @@ class LinuxEvidenceSource(EvidenceSource):
             text = target.read_text(encoding="utf-8")
         except EvidenceError:
             raise
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise EvidenceError(f"Cannot read config file: {target}: {exc}") from exc
 
         try:

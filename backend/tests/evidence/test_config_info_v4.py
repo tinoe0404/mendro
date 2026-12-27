@@ -118,6 +118,73 @@ def test_linux_config_info_malformed_yaml_is_invalid_and_unreadable_or_oob_raise
         small_source.config_info(str(cfg))
 
 
+def test_linux_config_info_empty_and_missing_keys_match_app_config(tmp_path: Path) -> None:
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    cfg = cfg_dir / "settings.yaml"
+    source = _linux_source(tmp_path, scope_roots=[str(cfg_dir)])
+
+    # Empty mapping {} uses AppConfig defaults -> valid
+    cfg.write_text("{}\n", encoding="utf-8")
+    assert source.config_info(str(cfg))["valid"] is True
+
+    # Each key omitted individually -> valid
+    for content in (
+        "background_workers: 1\nreport_interval_s: 60.0\n",
+        "reload_interval_s: 5.0\nreport_interval_s: 60.0\n",
+        "reload_interval_s: 5.0\nbackground_workers: 1\n",
+    ):
+        cfg.write_text(content, encoding="utf-8")
+        assert source.config_info(str(cfg))["valid"] is True
+
+
+def test_linux_config_info_unicode_decode_error_raises_evidence_error(tmp_path: Path) -> None:
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    cfg = cfg_dir / "settings.yaml"
+    cfg.write_bytes(b"\xff\xfe\xfd")
+    source = _linux_source(tmp_path, scope_roots=[str(cfg_dir)])
+    with pytest.raises(EvidenceError):
+        source.config_info(str(cfg))
+
+
+def test_linux_config_and_backup_recheck_scope_for_symlinks_pointing_outside(
+    tmp_path: Path,
+) -> None:
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    outside_secret = outside / "secret.yaml"
+    outside_secret.write_text("reload_interval_s: 5.0\n", encoding="utf-8")
+
+    source = _linux_source(tmp_path, scope_roots=[str(cfg_dir)])
+
+    # Directory target where settings.yaml is a symlink outside scope -> EvidenceError
+    cfg_link = cfg_dir / "settings.yaml"
+    cfg_link.symlink_to(outside_secret)
+    with pytest.raises(EvidenceError):
+        source.config_info(str(cfg_dir))
+    with pytest.raises(EvidenceError):
+        source.backup_info(str(cfg_dir))
+
+    # Real settings.yaml, but .bak is a symlink outside scope -> EvidenceError
+    cfg_link.unlink()
+    cfg_link.write_text("reload_interval_s: 5.0\n", encoding="utf-8")
+    bak_link = cfg_dir / "settings.yaml.bak"
+    bak_link.symlink_to(outside_secret)
+    with pytest.raises(EvidenceError):
+        source.backup_info(str(cfg_dir))
+
+    # Real .bak, but .sha256 is a symlink outside scope -> EvidenceError
+    bak_link.unlink()
+    bak_link.write_bytes(b"reload_interval_s: 5.0\n")
+    sha_link = cfg_dir / "settings.yaml.bak.sha256"
+    sha_link.symlink_to(outside_secret)
+    with pytest.raises(EvidenceError):
+        source.backup_info(str(cfg_dir))
+
+
 def test_check_2_config_error_healthy_blocked_and_no_cpu_fallback() -> None:
     policy = load_policy()
     settings = VerifierSettings()
