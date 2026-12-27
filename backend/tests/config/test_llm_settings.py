@@ -12,7 +12,7 @@ def test_llm_settings_defaults_and_settings_wiring() -> None:
     cfg = LLMSettings()
     parsed = urlparse(cfg.ollama_base_url)
     assert parsed.hostname in {"127.0.0.1", "localhost", "::1"}
-    assert cfg.model_tag == "qwen2.5:7b"
+    assert cfg.model_tag == "qwen2.5:3b"
     assert cfg.embed_model_tag == "nomic-embed-text"
     assert cfg.connect_timeout_s == 5.0
     assert cfg.read_timeout_s == 30.0

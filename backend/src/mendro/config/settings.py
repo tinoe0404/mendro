@@ -266,7 +266,8 @@ class LLMSettings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     ollama_base_url: str = Field(default="http://127.0.0.1:11434")
-    model_tag: str = Field(default="qwen2.5:7b")
+    # Default switched from qwen2.5:7b to qwen2.5:3b per Decision 0029 (V3 latency rule).
+    model_tag: str = Field(default="qwen2.5:3b")
     embed_model_tag: str = Field(default="nomic-embed-text")
     connect_timeout_s: float = Field(default=5.0)
     read_timeout_s: float = Field(default=30.0)
