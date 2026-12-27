@@ -96,6 +96,8 @@ class VerifierSettings(BaseModel):
     memory_leak_process_ram_pct: float = Field(default=80.0)
     # 64 MiB headroom for manifest/.gz headers, SQLite audit writes, and FS metadata.
     space_margin_bytes: int = Field(default=64 * 1024 * 1024)
+    # Measured in V4 Task D/E; None omits busy for shopapp until calibrated.
+    busy_connection_threshold: int | None = Field(default=None)
 
     @model_validator(mode="after")
     def validate_rules(self) -> "VerifierSettings":
@@ -114,6 +116,8 @@ class VerifierSettings(BaseModel):
             raise ValueError("memory_leak_process_ram_pct must be in (0, 100]")
         if self.space_margin_bytes < 0:
             raise ValueError("space_margin_bytes must be non-negative")
+        if self.busy_connection_threshold is not None and self.busy_connection_threshold < 1:
+            raise ValueError("busy_connection_threshold must be at least 1")
         return self
 
 
