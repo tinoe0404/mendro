@@ -604,7 +604,6 @@ def test_service_state_rejects_dash_prefixed_unit_name_before_systemctl(tmp_path
 def test_service_state_reads_systemctl_with_argv_list(tmp_path: Path) -> None:
     runner = FakeRunner(
         responses={
-            ("systemctl", "is-active", "--", "shopapp.service"): (0, "active\n", ""),
             (
                 "systemctl",
                 "show",
@@ -618,7 +617,7 @@ def test_service_state_reads_systemctl_with_argv_list(tmp_path: Path) -> None:
             ),
         }
     )
-    source = _source(tmp_path, command_runner=runner.run)
+    source = _source(tmp_path, command_runner=runner.run, tcp_port_connections=lambda _p: 0)
     info = source.service_state("shopapp.service")
     assert info["name"] == "shopapp.service"
     assert info["active_state"] == "active"
@@ -626,7 +625,6 @@ def test_service_state_reads_systemctl_with_argv_list(tmp_path: Path) -> None:
     assert info["load_state"] == "loaded"
     assert info["main_pid"] == 123
     assert runner.calls == [
-        ["systemctl", "is-active", "--", "shopapp.service"],
         [
             "systemctl",
             "show",
@@ -649,7 +647,6 @@ def test_service_state_timeout_maps_to_evidence_timeout(tmp_path: Path) -> None:
 def test_service_state_parses_shuffled_key_value_lines(tmp_path: Path) -> None:
     runner = FakeRunner(
         responses={
-            ("systemctl", "is-active", "--", "shopapp.service"): (0, "active\n", ""),
             (
                 "systemctl",
                 "show",
@@ -663,7 +660,7 @@ def test_service_state_parses_shuffled_key_value_lines(tmp_path: Path) -> None:
             ),
         }
     )
-    source = _source(tmp_path, command_runner=runner.run)
+    source = _source(tmp_path, command_runner=runner.run, tcp_port_connections=lambda _p: 0)
     info = source.service_state("shopapp.service")
     assert info["active_state"] == "active"
     assert info["sub_state"] == "running"
@@ -674,7 +671,6 @@ def test_service_state_parses_shuffled_key_value_lines(tmp_path: Path) -> None:
 def test_service_state_missing_keys_default_safely(tmp_path: Path) -> None:
     runner = FakeRunner(
         responses={
-            ("systemctl", "is-active", "--", "shopapp.service"): (3, "inactive\n", ""),
             (
                 "systemctl",
                 "show",
@@ -688,7 +684,7 @@ def test_service_state_missing_keys_default_safely(tmp_path: Path) -> None:
             ),
         }
     )
-    source = _source(tmp_path, command_runner=runner.run)
+    source = _source(tmp_path, command_runner=runner.run, tcp_port_connections=lambda _p: 0)
     info = source.service_state("shopapp.service")
     assert info["active_state"] == "inactive"
     assert info["sub_state"] == ""
@@ -699,7 +695,6 @@ def test_service_state_missing_keys_default_safely(tmp_path: Path) -> None:
 def test_service_state_output_cap_raises(tmp_path: Path) -> None:
     runner = FakeRunner(
         responses={
-            ("systemctl", "is-active", "--", "shopapp.service"): (0, "active\n", ""),
             (
                 "systemctl",
                 "show",

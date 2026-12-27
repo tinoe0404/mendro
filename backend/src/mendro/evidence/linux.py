@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import stat
 import subprocess
 import time
@@ -32,8 +33,37 @@ class CommandRunner(Protocol):
 ProcessSnapshot = Callable[[int], Mapping[str, Any] | None]
 CgroupPidsReader = Callable[[str], Sequence[int]]
 MetricsProvider = Callable[[], Sample]
+TcpPortConnections = Callable[[int], int]
+FreeBytesProvider = Callable[[Path], int]
+WritableChecker = Callable[[Path], bool]
 
-_UNIT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.@-]*\.service$")
+_UNIT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.@-]*\.service$")
+
+
+def _default_tcp_port_connections(port: int) -> int:
+    """Count established TCP connections on *port* from /proc/net/tcp{,6}."""
+    target_hex = f"{port:04X}"
+    count = 0
+    for proc_path in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
+        if not proc_path.exists():
+            continue
+        lines = proc_path.read_text(encoding="utf-8").splitlines()[1:]
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            local_addr, state = parts[1], parts[3]
+            if state == "01" and local_addr.rsplit(":", 1)[-1].upper() == target_hex:
+                count += 1
+    return count
+
+
+def _default_free_bytes(path: Path) -> int:
+    return int(shutil.disk_usage(path).free)
+
+
+def _default_writable_checker(path: Path) -> bool:
+    return os.access(path, os.W_OK | os.X_OK)
 
 
 def _default_command_runner(
@@ -127,13 +157,20 @@ class LinuxEvidenceSource(EvidenceSource):
         cgroup_pids_reader: CgroupPidsReader = _default_cgroup_pids_reader,
         total_ram_bytes: int,
         scope_roots: Sequence[str] | None = None,
-        timeout_s: float = 5.0,
+        timeout_s: float = 2.0,
         max_output_bytes: int = 65536,
         max_backup_checksum_bytes: int = 65536,
         max_dir_entries: int = 50000,
         max_dir_depth: int = 32,
         dir_walk_deadline_s: float = 5.0,
         monotonic: Callable[[], float] = time.monotonic,
+        quarantine_dir: Path | str = Path("/var/lib/mendro/quarantine"),
+        archive_dir: Path | str = Path("/var/lib/mendro/archive"),
+        space_margin_bytes: int = 1024 * 1024,
+        busy_connection_threshold: int = 20,
+        tcp_port_connections: TcpPortConnections = _default_tcp_port_connections,
+        free_bytes_provider: FreeBytesProvider = _default_free_bytes,
+        writable_checker: WritableChecker = _default_writable_checker,
     ) -> None:
         self._metrics_provider = metrics_provider
         self._command_runner = command_runner
@@ -148,6 +185,13 @@ class LinuxEvidenceSource(EvidenceSource):
         self._max_dir_depth = max_dir_depth
         self._dir_walk_deadline_s = dir_walk_deadline_s
         self._monotonic = monotonic
+        self._quarantine_dir = Path(quarantine_dir)
+        self._archive_dir = Path(archive_dir)
+        self._space_margin_bytes = space_margin_bytes
+        self._busy_connection_threshold = busy_connection_threshold
+        self._tcp_port_connections = tcp_port_connections
+        self._free_bytes_provider = free_bytes_provider
+        self._writable_checker = writable_checker
 
     def _validate_unit_name(self, name: str) -> None:
         if not isinstance(name, str) or not _UNIT_NAME_RE.fullmatch(name):
@@ -201,10 +245,6 @@ class LinuxEvidenceSource(EvidenceSource):
 
     def service_state(self, name: str) -> dict[str, Any]:
         self._validate_unit_name(name)
-        # Deliberate: systemctl is-active exits non-zero for inactive/failed units;
-        # stdout still carries the state, so we do not treat non-zero as an error.
-        active = self._run(["systemctl", "is-active", "--", name])
-        active_state = (active.stdout or "").strip() or "unknown"
         show = self._run(
             [
                 "systemctl",
@@ -223,13 +263,23 @@ class LinuxEvidenceSource(EvidenceSource):
             main_pid = int(main_pid_raw) if main_pid_raw else 0
         except ValueError:
             main_pid = 0
-        return {
+        active_state = values.get("ActiveState", "") or "unknown"
+        state: dict[str, Any] = {
             "name": name,
-            "active_state": values.get("ActiveState", "") or active_state,
+            "active_state": active_state,
             "sub_state": values.get("SubState", ""),
             "main_pid": main_pid,
             "load_state": values.get("LoadState", ""),
         }
+        if name == "shopapp.service":
+            try:
+                conns = self._tcp_port_connections(8000)
+                state["busy"] = conns >= self._busy_connection_threshold
+            except (OSError, EvidenceError):
+                pass
+        elif name == "postgresql.service" and active_state != "active":
+            state["busy"] = False
+        return state
 
     def resolve_path(self, path: str) -> str:
         try:
@@ -261,6 +311,7 @@ class LinuxEvidenceSource(EvidenceSource):
             raise
         except OSError as exc:
             raise EvidenceError(f"Cannot read path info: {path}: {exc}") from exc
+        required_bytes = int(size_bytes) + self._space_margin_bytes
         return {
             "path": str(scoped),
             "exists": True,
@@ -271,7 +322,22 @@ class LinuxEvidenceSource(EvidenceSource):
             "mode": stat.S_IMODE(st.st_mode),
             "uid": int(st.st_uid),
             "gid": int(st.st_gid),
+            "quarantine_writable": self._dest_ready(self._quarantine_dir, required_bytes),
+            "archive_space_free": self._dest_ready(self._archive_dir, required_bytes),
         }
+
+    def _dest_ready(self, dest_dir: Path, required_bytes: int) -> bool:
+        try:
+            probe = dest_dir
+            while not probe.exists():
+                if probe.parent == probe:
+                    return False
+                probe = probe.parent
+            if not self._writable_checker(probe):
+                return False
+            return self._free_bytes_provider(probe) >= required_bytes
+        except OSError:
+            return False
 
     def _directory_size_bytes(self, root: Path) -> int:
         if not self._scope_roots:
@@ -283,13 +349,13 @@ class LinuxEvidenceSource(EvidenceSource):
         stack: list[tuple[Path, int]] = [(root, 0)]
         while stack:
             if self._monotonic() > deadline:
-                raise EvidenceError(f"Directory walk exceeded deadline: {root}")
+                raise EvidenceTimeout(f"Directory walk exceeded deadline: {root}")
             current, depth = stack.pop()
             try:
                 with os.scandir(current) as entries:
                     for entry in entries:
                         if self._monotonic() > deadline:
-                            raise EvidenceError(f"Directory walk exceeded deadline: {root}")
+                            raise EvidenceTimeout(f"Directory walk exceeded deadline: {root}")
                         entries_seen += 1
                         if entries_seen > self._max_dir_entries:
                             raise EvidenceError(f"Directory walk exceeded max entries: {root}")
@@ -320,6 +386,8 @@ class LinuxEvidenceSource(EvidenceSource):
 
     def backup_info(self, path: str) -> dict[str, Any]:
         target = self._ensure_in_scope(Path(path))
+        if target.is_dir():
+            target = target / "settings.yaml"
         backup = target.with_name(target.name + ".bak")
         exists = backup.exists() and backup.is_file()
         info: dict[str, Any] = {

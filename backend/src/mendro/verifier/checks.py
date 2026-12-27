@@ -29,7 +29,7 @@ CHECK_NAMES: tuple[str, ...] = (
     "can_be_undone",
 )
 
-_UNIT_TARGET_RE = re.compile(r"^[a-z0-9@._-]+\.service$")
+_UNIT_TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9_.@-]*\.service$")
 
 _RISK_ORDER: tuple[Risk, ...] = (Risk.LOW, Risk.MEDIUM, Risk.HIGH)
 
