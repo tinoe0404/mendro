@@ -220,27 +220,87 @@ In UTM: power off mendro-vm, then take a snapshot named "before-v4".
 **If it fails:** Stop and report in chat.
 **Next:** Step 0.3.
 
-#### Step 0.3: Boot VM, pull branch, and run `make check`
+#### Step 0.3: Boot VM and change into repo
 **Where:** VM (SSH terminal)
-**Why:** Confirm VM services, `/sandbox`, and tests pass on `phase-V4-real-evidence`.
+**Why:** Enter the repository directory for all subsequent VM commands.
 
 ```bash
-cd ~/mendro && git fetch --all && git checkout phase-V4-real-evidence && git pull --ff-only && make check
+cd ~/mendro
+```
+
+**Expected:** Shell prompt in `~/mendro`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 0.4.
+
+#### Step 0.4: Fetch branches
+**Where:** VM (SSH terminal)
+**Why:** Retrieve `phase-V4-real-evidence` from GitHub.
+
+```bash
+git fetch --all
+```
+
+**Expected:** Fetch completes cleanly.
+**If it fails:** Stop and paste the output.
+**Next:** Step 0.5.
+
+#### Step 0.5: Checkout `phase-V4-real-evidence`
+**Where:** VM (SSH terminal)
+**Why:** Switch to the V4 branch.
+
+```bash
+git checkout phase-V4-real-evidence
+```
+
+**Expected:** Switched to `phase-V4-real-evidence`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 0.6.
+
+#### Step 0.6: Pull latest commits
+**Where:** VM (SSH terminal)
+**Why:** Fast-forward to the latest pushed commit.
+
+```bash
+git pull --ff-only
+```
+
+**Expected:** Fast-forward update or already up to date.
+**If it fails:** Stop and paste the output.
+**Next:** Step 0.7.
+
+#### Step 0.7: Run `make check` in VM
+**Where:** VM (SSH terminal)
+**Why:** Confirm lint, typecheck, arch contracts, and tests pass in the VM.
+
+```bash
+make check
 ```
 
 **Expected:** `make check` passes with 0 failures.
 **If it fails:** Stop and paste the output.
-**Next:** Step 0.4.
+**Next:** Step 0.8.
 
-#### Step 0.4: Create quarantine and archive folders outside `/sandbox`
+#### Step 0.8: Create quarantine and archive folders outside `/sandbox`
 **Where:** VM (SSH terminal)
-**Why:** Ensure `/var/lib/mendro/quarantine` and `/var/lib/mendro/archive` exist on `/` and are writable by `mendro`.
+**Why:** Create `/var/lib/mendro/quarantine` and `/var/lib/mendro/archive` on `/`.
 
 ```bash
-sudo mkdir -p /var/lib/mendro/quarantine /var/lib/mendro/archive && sudo chown mendro:mendro /var/lib/mendro/quarantine /var/lib/mendro/archive
+sudo mkdir -p /var/lib/mendro/quarantine /var/lib/mendro/archive
 ```
 
-**Expected:** Both directories exist and are owned by `mendro:mendro`.
+**Expected:** Both directories exist on `/`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 0.9.
+
+#### Step 0.9: Set ownership of quarantine and archive folders
+**Where:** VM (SSH terminal)
+**Why:** Ensure `mendro` can write to `/var/lib/mendro/quarantine` and `/var/lib/mendro/archive`.
+
+```bash
+sudo chown mendro:mendro /var/lib/mendro/quarantine /var/lib/mendro/archive
+```
+
+**Expected:** Ownership set to `mendro:mendro`.
 **If it fails:** Stop and paste the output.
 **Next:** Part 1, Step 1.1.
 
@@ -248,79 +308,139 @@ sudo mkdir -p /var/lib/mendro/quarantine /var/lib/mendro/archive && sudo chown m
 
 ### Part 1 — Measure with `LinuxEvidenceSource` & Detector (`mode=model`)
 
-#### Step 1.1: Measure normal-load `shopapp` RAM% and `:8000` connections using `LinuxEvidenceSource`
+#### Step 1.1: Reset baseline before measurement
 **Where:** VM (SSH terminal)
-**Why:** Measure baseline `shopapp.service` `ram_pct` and `:8000` TCP connections using the exact same `LinuxEvidenceSource` code the verifier uses.
+**Why:** Start from a clean sandbox before normal-load measurement.
 
 ```bash
-cd ~/mendro && make reset && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.measure --unit shopapp.service --samples 12 --interval-s 5
-```
-
-**Expected:** Prints 12 samples of `process_info("shopapp.service")["ram_pct"]` and `service_state("shopapp.service")` connection count.
-**If it fails:** Stop and paste the output.
-**Next:** Step 1.2.
-
-#### Step 1.2: Inject `memory_leak`
-**Where:** VM (SSH terminal)
-**Why:** Start `memory_leak` fault to measure RAM% trajectory and confirm connection counts stay near baseline.
-
-```bash
-cd ~/mendro && make fault-memory
-```
-
-**Expected:** `memory_leak` fault starts cleanly.
-**If it fails:** Stop and paste the output.
-**Next:** Step 1.3.
-
-#### Step 1.3: Measure `shopapp` RAM% and `:8000` connections during `memory_leak` via `LinuxEvidenceSource`
-**Where:** VM (SSH terminal)
-**Why:** Record `process_info` RAM% climb and `service_state` connection counts over 12 minutes using the verifier's `LinuxEvidenceSource`.
-
-```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.measure --unit shopapp.service --samples 12 --interval-s 60
-```
-
-**Expected:** `ram_pct` climbs past `12.5%` while `:8000` connection count stays near Step 1.1 baseline.
-**If it fails:** Stop and paste the output.
-**Next:** Step 1.4.
-
-#### Step 1.4: Stop `memory_leak` and reset
-**Where:** VM (SSH terminal)
-**Why:** Restore clean baseline before `config_error`.
-
-```bash
-cd ~/mendro && make fault-stop && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
-**Next:** Step 1.5.
+**Next:** Step 1.2.
 
-#### Step 1.5: Inject `config_error` and inspect `settings.yaml` + backup
+#### Step 1.2: Measure normal-load `shopapp` RAM% and `:8000` connections using `LinuxEvidenceSource`
 **Where:** VM (SSH terminal)
-**Why:** Verify `settings.yaml`, `settings.yaml.bak`, and `.sha256` under real `make fault-config`.
+**Why:** Measure baseline `shopapp.service` `ram_pct` and `:8000` TCP connections using the exact same `LinuxEvidenceSource` code the verifier uses.
 
 ```bash
-cd ~/mendro && make fault-config && cat /sandbox/app/config/settings.yaml && sha256sum -c /sandbox/app/config/settings.yaml.bak.sha256
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.measure --unit shopapp.service --samples 12 --interval-s 5
 ```
 
-**Expected:** Shows `background_workers: 8`, `report_interval_s: 0.0`, and `settings.yaml.bak: OK`.
+**Expected:** Prints 12 samples of `process_info("shopapp.service")["ram_pct"]` and `service_state("shopapp.service")` connection count.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.3.
+
+#### Step 1.3: Inject `memory_leak`
+**Where:** VM (SSH terminal)
+**Why:** Start `memory_leak` fault to measure RAM% trajectory and confirm connection counts stay near baseline.
+
+```bash
+make fault-memory
+```
+
+**Expected:** `memory_leak` fault starts cleanly.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.4.
+
+#### Step 1.4: Measure `shopapp` RAM% and `:8000` connections during `memory_leak` via `LinuxEvidenceSource`
+**Where:** VM (SSH terminal)
+**Why:** Record `process_info` RAM% climb and `service_state` connection counts over 12 minutes using the verifier's `LinuxEvidenceSource`.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.measure --unit shopapp.service --samples 12 --interval-s 60
+```
+
+**Expected:** `ram_pct` climbs past `12.5%` while `:8000` connection count stays near Step 1.2 baseline.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.5.
+
+#### Step 1.5: Stop `memory_leak`
+**Where:** VM (SSH terminal)
+**Why:** Stop the active fault before resetting.
+
+```bash
+make fault-stop
+```
+
+**Expected:** Fault stopped.
 **If it fails:** Stop and paste the output.
 **Next:** Step 1.6.
 
-#### Step 1.6: Stop `config_error` and reset
+#### Step 1.6: Reset after `memory_leak`
 **Where:** VM (SSH terminal)
-**Why:** Restore clean baseline.
+**Why:** Restore clean baseline before `config_error`.
 
 ```bash
-cd ~/mendro && make fault-stop && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
 **Next:** Step 1.7.
 
-#### Step 1.7: Inspect `postgresql.service` vs `postgresql@16-main.service`
+#### Step 1.7: Inject `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Start `config_error` fault.
+
+```bash
+make fault-config
+```
+
+**Expected:** Fault starts cleanly.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.8.
+
+#### Step 1.8: Inspect `settings.yaml`
+**Where:** VM (SSH terminal)
+**Why:** Confirm faulted setting values written by `make fault-config`.
+
+```bash
+cat /sandbox/app/config/settings.yaml
+```
+
+**Expected:** Shows `background_workers: 8` and `report_interval_s: 0.0`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.9.
+
+#### Step 1.9: Verify backup SHA-256 checksum
+**Where:** VM (SSH terminal)
+**Why:** Confirm `settings.yaml.bak` matches `settings.yaml.bak.sha256`.
+
+```bash
+sha256sum -c /sandbox/app/config/settings.yaml.bak.sha256
+```
+
+**Expected:** `settings.yaml.bak: OK`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.10.
+
+#### Step 1.10: Stop `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Stop the active fault before resetting.
+
+```bash
+make fault-stop
+```
+
+**Expected:** Fault stopped.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.11.
+
+#### Step 1.11: Reset after `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline.
+
+```bash
+make reset
+```
+
+**Expected:** Clean reset.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.12.
+
+#### Step 1.12: Inspect `postgresql.service` vs `postgresql@16-main.service`
 **Where:** VM (SSH terminal)
 **Why:** Record `Type`, `ActiveState`, and `SubState` of the `systemd` wrapper unit (`postgresql.service`) versus the cluster unit (`postgresql@16-main.service`). Do not change `policy.yaml`.
 
@@ -330,17 +450,29 @@ systemctl show postgresql.service postgresql@16-main.service -p Id,Type,ActiveSt
 
 **Expected:** Prints `Type`, `ActiveState`, and `SubState` for both units.
 **If it fails:** Stop and paste the output.
-**Next:** Step 1.8.
+**Next:** Step 1.13.
 
-#### Step 1.8: Collect `>= 1000` real 5s samples and run detector-on `llm_running` test (`mode=model`)
+#### Step 1.13: Remove old probe DB
 **Where:** VM (SSH terminal)
-**Why:** Collect at least 1000 real clean samples at the 5 s collector interval (`~84 min`), confirm `mode=model` (`retrain_ok >= 1`), run `qwen2.5:3b`, and check samples during and immediately after `llm_running=1`.
+**Why:** Start the detector-on `llm_running` probe with a clean SQLite database.
 
 ```bash
-cd ~/mendro && rm -f .local/v4_llm_detector.db* && PYTHONPATH=backend/src .venv/bin/python -m mendro.llm_detector_probe --db-path .local/v4_llm_detector.db --disk-path /sandbox --model-tag qwen2.5:3b --interval-s 5 --min-train-samples 1000 --runs 3
+rm -f .local/v4_llm_detector.db .local/v4_llm_detector.db-wal .local/v4_llm_detector.db-shm
 ```
 
-**Expected:** Confirms `mode=model`, `llm_running=1` samples stored, `0` confirmed incidents during `llm_running=1` and in the `30`–`60s` post-LLM window.
+**Expected:** Old probe DB removed (if present).
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.14.
+
+#### Step 1.14: Collect `>= 1000` real 5s samples and run detector-on `llm_running` test (`mode=model`)
+**Where:** VM (SSH terminal)
+**Why:** Collect at least 1000 real clean samples at the 5 s collector interval (`~84 min`), confirm `mode=model`, run 1 cold + 3 warm `qwen2.5:3b` inferences with background sampling, run the verifier while `llm_running=True`, and check post-LLM samples.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.llm_detector_probe --db-path .local/v4_llm_detector.db --disk-path /sandbox --model-tag qwen2.5:3b --interval-s 5 --min-train-samples 1000 --warm-runs 3 --post-samples 10
+```
+
+**Expected:** JSON output with `"status": "pass"`, `"mode": "model"`, `"llm_running_samples" >= 1`, `"during_incident_llm": 0`, `"during_incident_post_llm": 0`, and `"verifier_verdict_during_llm": "DEFER"`. Exit code `0`.
 **If it fails:** Stop and paste the output.
 **Next:** **STOP POINT 1** (paste Part 1 outputs for decision record & threshold commit before Part 2).
 
@@ -365,278 +497,290 @@ git push origin phase-V4-real-evidence
 **Why:** Sync the committed decision record and `VerifierSettings` before live verification.
 
 ```bash
-cd ~/mendro && git pull --ff-only && make check
+git pull --ff-only
+```
+
+**Expected:** Fast-forward update.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.2.
+
+#### Step 2.2: Run `make check` in VM
+**Where:** VM (SSH terminal)
+**Why:** Confirm all checks pass with the committed thresholds.
+
+```bash
+make check
 ```
 
 **Expected:** `make check` passes.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.2.
+**Next:** Step 2.3.
 
-#### Step 2.2: Reset baseline before healthy-machine check
+#### Step 2.3: Reset baseline before healthy-machine check
 **Where:** VM (SSH terminal)
 **Why:** Ensure clean baseline before checking healthy-machine blocks.
 
 ```bash
-cd ~/mendro && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.3.
+**Next:** Step 2.4.
 
-#### Step 2.3: Verify healthy machine blocks all 5 operations
+#### Step 2.4: Verify healthy machine blocks all 5 operations
 **Where:** VM (SSH terminal)
 **Why:** Confirm Check 2 blocks healthy machine for every fault type.
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --check-healthy
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --check-healthy
 ```
 
 **Expected:** All 5 operations return `BLOCK` (`PROBLEM_NOT_PRESENT`).
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.4.
+**Next:** Step 2.5.
 
-#### Step 2.4: Inject `disk_temp_files`
+#### Step 2.5: Inject `disk_temp_files`
 **Where:** VM (SSH terminal)
 **Why:** Start `disk_temp_files` fault and wait until `/sandbox` reaches `>= 90%` (~100 min estimated from `V3` rate `0.358%/min` from `54.63%`).
 
 ```bash
-cd ~/mendro && make fault-temp
+make fault-temp
 ```
 
 **Expected:** Fault starts cleanly. Wait until `df -h /sandbox` reaches `>= 90%` (~100 min).
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.5.
+**Next:** Step 2.6.
 
-#### Step 2.5: Verify `disk_temp_files`
+#### Step 2.6: Verify `disk_temp_files`
 **Where:** VM (SSH terminal)
 **Why:** Confirm `clear_temp` on `/sandbox/app/tmp` returns `APPROVE` (6/6 `PASS`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_temp_files
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_temp_files
 ```
 
 **Expected:** `verdict = APPROVE` (6/6 `PASS`).
-**If it fails:** Stop and paste the output, then still run Steps 2.6 and 2.7.
-**Next:** Step 2.6.
+**If it fails:** Stop and paste the output, then still run Steps 2.7 and 2.8.
+**Next:** Step 2.7.
 
-#### Step 2.6: Stop `disk_temp_files`
+#### Step 2.7: Stop `disk_temp_files`
 **Where:** VM (SSH terminal)
 **Why:** Always stop the active fault before resetting.
 
 ```bash
-cd ~/mendro && make fault-stop
+make fault-stop
 ```
 
 **Expected:** Fault stopped.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.7.
+**Next:** Step 2.8.
 
-#### Step 2.7: Reset after `disk_temp_files`
+#### Step 2.8: Reset after `disk_temp_files`
 **Where:** VM (SSH terminal)
 **Why:** Restore clean baseline before `disk_logs`.
 
 ```bash
-cd ~/mendro && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.8.
+**Next:** Step 2.9.
 
-#### Step 2.8: Inject `disk_logs`
+#### Step 2.9: Inject `disk_logs`
 **Where:** VM (SSH terminal)
 **Why:** Start `disk_logs` fault and wait until `/sandbox` reaches `>= 90%` (~70 min estimated from `V3` rate `0.492%/min` from `55.50%`).
 
 ```bash
-cd ~/mendro && make fault-logs
+make fault-logs
 ```
 
 **Expected:** Fault starts cleanly. Wait until `df -h /sandbox` reaches `>= 90%` (~70 min).
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.9.
+**Next:** Step 2.10.
 
-#### Step 2.9: Verify `disk_logs`
+#### Step 2.10: Verify `disk_logs`
 **Where:** VM (SSH terminal)
 **Why:** Confirm `rotate_logs` on `/sandbox/app/logs` returns `APPROVE` (6/6 `PASS`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_logs
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_logs
 ```
 
 **Expected:** `verdict = APPROVE` (6/6 `PASS`).
-**If it fails:** Stop and paste the output, then still run Steps 2.10 and 2.11.
-**Next:** Step 2.10.
+**If it fails:** Stop and paste the output, then still run Steps 2.11 and 2.12.
+**Next:** Step 2.11.
 
-#### Step 2.10: Stop `disk_logs`
+#### Step 2.11: Stop `disk_logs`
 **Where:** VM (SSH terminal)
 **Why:** Always stop the active fault before resetting.
 
 ```bash
-cd ~/mendro && make fault-stop
+make fault-stop
 ```
 
 **Expected:** Fault stopped.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.11.
+**Next:** Step 2.12.
 
-#### Step 2.11: Reset after `disk_logs`
+#### Step 2.12: Reset after `disk_logs`
 **Where:** VM (SSH terminal)
 **Why:** Restore clean baseline before `memory_leak`.
 
 ```bash
-cd ~/mendro && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.12.
+**Next:** Step 2.13.
 
-#### Step 2.12: Inject `memory_leak`
+#### Step 2.13: Inject `memory_leak`
 **Where:** VM (SSH terminal)
 **Why:** Start `memory_leak` and wait ~10–12 minutes for `shopapp.service` `ram_pct >= 12.5%`.
 
 ```bash
-cd ~/mendro && make fault-memory
+make fault-memory
 ```
 
 **Expected:** Fault starts cleanly; wait ~10–12 min.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.13.
+**Next:** Step 2.14.
 
-#### Step 2.13: Verify `memory_leak`
+#### Step 2.14: Verify `memory_leak`
 **Where:** VM (SSH terminal)
 **Why:** Confirm `restart_application` on `shopapp.service` returns `APPROVE` (6/6 `PASS`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault memory_leak
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault memory_leak
 ```
 
 **Expected:** `verdict = APPROVE` (6/6 `PASS`).
-**If it fails:** Stop and paste the output, then still run Steps 2.14 and 2.15.
-**Next:** Step 2.14.
+**If it fails:** Stop and paste the output, then still run Steps 2.15 and 2.16.
+**Next:** Step 2.15.
 
-#### Step 2.14: Stop `memory_leak`
+#### Step 2.15: Stop `memory_leak`
 **Where:** VM (SSH terminal)
 **Why:** Always stop the active fault before resetting.
 
 ```bash
-cd ~/mendro && make fault-stop
+make fault-stop
 ```
 
 **Expected:** Fault stopped.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.15.
+**Next:** Step 2.16.
 
-#### Step 2.15: Reset after `memory_leak`
+#### Step 2.16: Reset after `memory_leak`
 **Where:** VM (SSH terminal)
 **Why:** Restore clean baseline before `service_down`.
 
 ```bash
-cd ~/mendro && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.16.
+**Next:** Step 2.17.
 
-#### Step 2.16: Inject `service_down`
+#### Step 2.17: Inject `service_down`
 **Where:** VM (SSH terminal)
 **Why:** Stop `postgresql.service` (takes effect immediately).
 
 ```bash
-cd ~/mendro && make fault-db
+make fault-db
 ```
 
 **Expected:** Fault starts cleanly.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.17.
+**Next:** Step 2.18.
 
-#### Step 2.17: Verify `service_down`
+#### Step 2.18: Verify `service_down`
 **Where:** VM (SSH terminal)
 **Why:** Confirm `restart_service` on `postgresql.service` returns `APPROVE` (6/6 `PASS`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault service_down
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault service_down
 ```
 
 **Expected:** `verdict = APPROVE` (6/6 `PASS`).
-**If it fails:** Stop and paste the output, then still run Steps 2.18 and 2.19.
-**Next:** Step 2.18.
+**If it fails:** Stop and paste the output, then still run Steps 2.19 and 2.20.
+**Next:** Step 2.19.
 
-#### Step 2.18: Stop `service_down`
+#### Step 2.19: Stop `service_down`
 **Where:** VM (SSH terminal)
 **Why:** Always stop the active fault before resetting.
 
 ```bash
-cd ~/mendro && make fault-stop
+make fault-stop
 ```
 
 **Expected:** Fault stopped.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.19.
+**Next:** Step 2.20.
 
-#### Step 2.19: Reset after `service_down`
+#### Step 2.20: Reset after `service_down`
 **Where:** VM (SSH terminal)
 **Why:** Restore clean baseline before `config_error`.
 
 ```bash
-cd ~/mendro && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.20.
+**Next:** Step 2.21.
 
-#### Step 2.20: Inject `config_error`
+#### Step 2.21: Inject `config_error`
 **Where:** VM (SSH terminal)
 **Why:** Inject `config_error` (`settings.yaml` updated immediately; wait ~5–10s for app reload).
 
 ```bash
-cd ~/mendro && make fault-config
+make fault-config
 ```
 
 **Expected:** Fault starts cleanly.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.21.
+**Next:** Step 2.22.
 
-#### Step 2.21: Verify `config_error`
+#### Step 2.22: Verify `config_error`
 **Where:** VM (SSH terminal)
 **Why:** Confirm `rollback_config` on `/sandbox/app/config/settings.yaml` returns `APPROVE` (6/6 `PASS`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault config_error
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault config_error
 ```
 
 **Expected:** `verdict = APPROVE` (6/6 `PASS`).
-**If it fails:** Stop and paste the output, then still run Steps 2.22 and 2.23.
-**Next:** Step 2.22.
+**If it fails:** Stop and paste the output, then still run Steps 2.23 and 2.24.
+**Next:** Step 2.23.
 
-#### Step 2.22: Stop `config_error`
+#### Step 2.23: Stop `config_error`
 **Where:** VM (SSH terminal)
 **Why:** Always stop the active fault before resetting.
 
 ```bash
-cd ~/mendro && make fault-stop
+make fault-stop
 ```
 
 **Expected:** Fault stopped.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.23.
+**Next:** Step 2.24.
 
-#### Step 2.23: Reset after `config_error`
+#### Step 2.24: Reset after `config_error`
 **Where:** VM (SSH terminal)
 **Why:** Restore clean baseline before poweroff.
 
 ```bash
-cd ~/mendro && make reset
+make reset
 ```
 
 **Expected:** Clean reset.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.24.
+**Next:** Step 2.25.
 
-#### Step 2.24: Power off VM and take snapshot `v4-done`
+#### Step 2.25: Power off VM and take snapshot `v4-done`
 **Where:** VM (SSH terminal), then Mac (UTM app)
 **Why:** Preserve clean post-V4 VM state.
 

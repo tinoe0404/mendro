@@ -176,14 +176,25 @@ def test_live_verifier_cli_approves_valid_fault(
     assert payload["evidence_source"] == "linux_verifier"
 
 
-def test_llm_detector_probe_trains_model_and_checks_llm_and_post_windows(
+def test_llm_detector_probe_background_sampling_scores_verifier_and_reuse(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    import time
+
     from mendro import llm_detector_probe
     from mendro.detector.types import DetectionMode
     from mendro.planners.llm_recorder import LLMGenerationResult
 
-    class FakeTransport:
+    calls: list[dict[str, Any]] = []
+
+    class SlowFakeTransport:
+        def __init__(self) -> None:
+            self.unloaded = 0
+
+        def unload(self, model_tag: str) -> bool:
+            self.unloaded += 1
+            return True
+
         def generate(
             self,
             *,
@@ -193,6 +204,9 @@ def test_llm_detector_probe_trains_model_and_checks_llm_and_post_windows(
             max_tokens: int,
             keep_alive: int | str,
         ) -> LLMGenerationResult:
+            calls.append({"prompt": prompt, "keep_alive": keep_alive})
+            if len(calls) == 1:
+                time.sleep(0.12)  # slow cold inference; background thread samples multiple times
             return LLMGenerationResult(
                 raw_text=json.dumps(
                     {
@@ -205,8 +219,100 @@ def test_llm_detector_probe_trains_model_and_checks_llm_and_post_windows(
                 model_digest="sha256:test",
             )
 
+    transport = SlowFakeTransport()
     db_path = tmp_path / "probe.db"
     policy = load_policy()
+    rc = llm_detector_probe.main(
+        [
+            "--db-path",
+            str(db_path),
+            "--disk-path",
+            str(tmp_path),
+            "--model-tag",
+            "qwen2.5:3b",
+            "--interval-s",
+            "0.02",
+            "--min-train-samples",
+            "100",
+            "--max-train-samples",
+            "120",
+            "--warm-runs",
+            "3",
+            "--post-samples",
+            "5",
+        ],
+        policy=policy,
+        transport=transport,
+        reader_factory=lambda _disk: _FakeReader(),
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "pass"
+    assert payload["mode"] == DetectionMode.MODEL.value
+    assert payload["train_samples"] >= 100
+    assert payload["llm_running_samples"] >= 2
+    assert payload["during_incident_llm"] == 0
+    assert payload["post_llm_samples"] == 5
+    assert payload["during_incident_post_llm"] == 0
+    assert payload["verifier_verdict_during_llm"] == Verdict.DEFER.value
+    assert isinstance(payload["lower_threshold"], float)
+    assert isinstance(payload["upper_threshold"], float)
+    assert isinstance(payload["max_score_llm"], float)
+    assert isinstance(payload["max_score_post_llm"], float)
+    # 1 cold (unloaded first) + 3 warm runs using real structured prompt builder
+    assert transport.unloaded == 1
+    assert len(calls) == 4
+    assert "allowed_operations:" in calls[0]["prompt"]
+    assert "numeric_metrics:" in calls[0]["prompt"]
+
+    # Reuse DB skips collection
+    calls.clear()
+    rc2 = llm_detector_probe.main(
+        [
+            "--db-path",
+            str(db_path),
+            "--disk-path",
+            str(tmp_path),
+            "--model-tag",
+            "qwen2.5:3b",
+            "--interval-s",
+            "0.02",
+            "--min-train-samples",
+            "100",
+            "--warm-runs",
+            "1",
+            "--post-samples",
+            "2",
+            "--reuse-db",
+        ],
+        policy=policy,
+        transport=transport,
+        reader_factory=lambda _disk: _FakeReader(),
+    )
+    assert rc2 == 0
+    payload2 = json.loads(capsys.readouterr().out)
+    assert payload2["reused_db"] is True
+
+
+def test_llm_detector_probe_catches_model_error_and_returns_inconclusive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from mendro import llm_detector_probe
+    from mendro.planners.llm_recorder import LLMGenerationResult
+
+    class FailingTransport:
+        def generate(
+            self,
+            *,
+            prompt: str,
+            json_schema: dict[str, Any],
+            model_tag: str,
+            max_tokens: int,
+            keep_alive: int | str,
+        ) -> LLMGenerationResult:
+            raise TimeoutError("ollama timed out")
+
+    db_path = tmp_path / "err_probe.db"
     rc = llm_detector_probe.main(
         [
             "--db-path",
@@ -219,24 +325,103 @@ def test_llm_detector_probe_trains_model_and_checks_llm_and_post_windows(
             "0.01",
             "--min-train-samples",
             "100",
-            "--runs",
-            "2",
+            "--warm-runs",
+            "1",
             "--post-samples",
-            "5",
+            "2",
         ],
-        policy=policy,
-        transport=FakeTransport(),
+        policy=load_policy(),
+        transport=FailingTransport(),
         reader_factory=lambda _disk: _FakeReader(),
-        sleeper=lambda _s: None,
+    )
+    assert rc != 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "inconclusive"
+    assert payload["errors"]
+
+
+def test_live_verifier_computes_real_disk_growth_and_approves_below_90_pct(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from mendro.collector.ports import RawReading
+    from mendro.models.clock import FakeClock
+    from mendro.verifier import live
+
+    clock = FakeClock(1000.0)
+    # 55% -> 56.2% -> 57.4% -> 58.6% over 3 x 30s = 2.4 %/min (>= 2.0 %/min), all below 90%
+    readings = iter(
+        [
+            RawReading(cpu_pct=20.0, ram_pct=20.0, disk_pct=55.0, net_bytes_total=0),
+            RawReading(cpu_pct=20.0, ram_pct=20.0, disk_pct=56.2, net_bytes_total=1000),
+            RawReading(cpu_pct=20.0, ram_pct=20.0, disk_pct=57.4, net_bytes_total=2000),
+            RawReading(cpu_pct=20.0, ram_pct=20.0, disk_pct=58.6, net_bytes_total=3000),
+        ]
+    )
+
+    class _RampReader:
+        def prime(self) -> None:
+            pass
+
+        def read(self) -> RawReading:
+            return next(readings)
+
+    class SpyLinuxEvidence:
+        def __init__(self, **kwargs: Any) -> None:
+            self._metrics_provider = kwargs["metrics_provider"]
+
+        def metrics(self) -> Sample:
+            sample: Sample = self._metrics_provider()
+            return sample
+
+        def service_state(self, name: str) -> dict[str, Any]:
+            return {"name": name, "active_state": "active", "busy": False}
+
+        def resolve_path(self, path: str) -> str:
+            return path
+
+        def path_info(self, path: str) -> dict[str, Any]:
+            return {
+                "path": path,
+                "exists": True,
+                "size_bytes": 100,
+                "quarantine_writable": True,
+                "archive_space_free": True,
+            }
+
+        def backup_info(self, path: str) -> dict[str, Any]:
+            return {"exists": True, "checksum_matches": True}
+
+        def process_info(self, name: str) -> dict[str, Any]:
+            return {"name": name, "ram_pct": 1.5}
+
+        def config_info(self, path: str) -> dict[str, Any]:
+            return {"path": path, "valid": True, "errors": []}
+
+    def _advance(_s: float) -> None:
+        clock.advance(30.0)
+
+    monkeypatch.setattr(live, "LinuxEvidenceSource", SpyLinuxEvidence)
+    rc = live.main(
+        [
+            "--disk-path",
+            "/sandbox",
+            "--fault",
+            FaultType.DISK_TEMP_FILES.value,
+            "--warmup-samples",
+            "3",
+            "--warmup-interval-s",
+            "30",
+        ],
+        reader=_RampReader(),
+        clock=clock,
+        sleeper=_advance,
+        total_ram_bytes=12 * 1024**3,
     )
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["mode"] == DetectionMode.MODEL.value
-    assert payload["train_samples"] >= 100
-    assert payload["llm_running_samples"] >= 1
-    assert payload["during_incident_llm"] == 0
-    assert payload["post_llm_samples"] == 5
-    assert payload["during_incident_post_llm"] == 0
+    assert payload["verdict"] == Verdict.APPROVE.value
+    assert payload["disk_pct"] < 90.0
+    assert payload["disk_growth_pct_per_min"] >= 2.0
 
 
 class _FakeReader:
