@@ -356,6 +356,25 @@ def test_backup_info_supports_r05_config_directory_target(tmp_path: Path) -> Non
     assert info["checksum_matches"] is True
 
 
+def test_backup_info_reads_bare_64_char_sha256_file_from_testbed(tmp_path: Path) -> None:
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    cfg = cfg_dir / "settings.yaml"
+    bak = cfg_dir / "settings.yaml.bak"
+    sha = cfg_dir / "settings.yaml.bak.sha256"
+    cfg.write_text("report_interval_s: 0.0\n", encoding="utf-8")
+    bak_bytes = b"reload_interval_s: 5.0\nreport_interval_s: 60.0\n"
+    bak.write_bytes(bak_bytes)
+    # Exact format written by testbed/faults/adapters.py: bare 64-char hex digest + newline
+    digest = hashlib.sha256(bak_bytes).hexdigest()
+    sha.write_text(f"{digest}\n", encoding="utf-8")
+
+    source = _source(tmp_path)
+    info = source.backup_info(str(cfg))
+    assert info["exists"] is True
+    assert info["checksum_matches"] is True
+
+
 def test_unit_name_regex_aligned_between_linux_and_checks(tmp_path: Path) -> None:
     source = _source(tmp_path)
     with pytest.raises(EvidenceError):

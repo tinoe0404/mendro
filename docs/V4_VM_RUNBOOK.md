@@ -531,14 +531,14 @@ cat /sandbox/app/config/settings.yaml | tee evaluation/v4/config_error_settings.
 
 ### Step 1.9: Verify backup SHA-256 checksum
 **Where:** VM (SSH terminal)
-**Why:** Confirm `settings.yaml.bak` matches `settings.yaml.bak.sha256`.
+**Why:** Confirm `settings.yaml.bak` matches `settings.yaml.bak.sha256` (`testbed/faults/adapters.py` writes a bare 64-character hex digest with no filename, so `sha256sum -c` cannot parse it).
 **Note:** Piped to `tee`; judge by the printed output.
 
 ```bash
-sha256sum -c /sandbox/app/config/settings.yaml.bak.sha256 | tee evaluation/v4/config_error_sha256.txt
+sha256sum /sandbox/app/config/settings.yaml.bak | tee evaluation/v4/config_error_sha256.txt
 ```
 
-**Expected:** `settings.yaml.bak: OK`.
+**Expected:** Prints a 64-character hex digest matching `cat /sandbox/app/config/settings.yaml.bak.sha256`.
 **If it fails:** Stop and paste the output, then still run Steps 1.10 and 1.11.
 **Next:** Step 1.10.
 

@@ -160,7 +160,7 @@ def test_check_problem_is_real_memory_leak_uses_process_ram() -> None:
 
 
 def test_check_problem_is_real_memory_leak_below_threshold_fails() -> None:
-    evidence = FakeEvidence(_scenario(processes={"shopapp.service": {"ram_pct": 79.9}}))
+    evidence = FakeEvidence(_scenario(processes={"shopapp.service": {"ram_pct": 12.4}}))
     result = check_problem_is_real(
         _plan(
             operation=Operation.RESTART_APPLICATION,

@@ -75,12 +75,11 @@ class CollectorSettings(BaseModel):
 
 
 class VerifierSettings(BaseModel):
-    """Configuration settings for the T6 verifier (Decision 0028, updated V4).
+    """Configuration settings for the verifier (Decisions 0028, 0030, 0031).
 
-    `memory_leak_process_ram_pct` is a fixture-fitted placeholder: it was
-    fitted to the approved mutation-row evidence, not measured on a real
-    system. `V4` must measure the real process RAM level under a leak and
-    replace it through a new decision record.
+    `memory_leak_process_ram_pct` (12.5%, half of `MemoryMax=3G` on the 12 GB VM)
+    and `busy_connection_threshold` (12, 3x normal/leak max of 4 connections) were
+    decided from V4 VM measurements (Decision 0031, `evaluation/v4/`).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -92,12 +91,12 @@ class VerifierSettings(BaseModel):
     # Single-Sample Check 2 (Decision 0028); raised only if V4 adds a window.
     sample_window_n: int = Field(default=1)
     min_usable_samples: int = Field(default=1)
-    # Fixture-fitted placeholder (M03/R03 process ram_pct = 82.0): V4 must measure.
-    memory_leak_process_ram_pct: float = Field(default=80.0)
+    # Half of shopapp.service MemoryMax=3G on 12 GB VM RAM (Decision 0031).
+    memory_leak_process_ram_pct: float = Field(default=12.5)
     # 64 MiB headroom for manifest/.gz headers, SQLite audit writes, and FS metadata.
     space_margin_bytes: int = Field(default=64 * 1024 * 1024)
-    # Measured in V4 Task D/E; None omits busy for shopapp until calibrated.
-    busy_connection_threshold: int | None = Field(default=None)
+    # 3x measured normal/leak max of 4 TCP :8000 connections (Decision 0031).
+    busy_connection_threshold: int | None = Field(default=12)
 
     @model_validator(mode="after")
     def validate_rules(self) -> "VerifierSettings":

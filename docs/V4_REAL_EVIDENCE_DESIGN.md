@@ -406,13 +406,13 @@ cat /sandbox/app/config/settings.yaml
 
 #### Step 1.9: Verify backup SHA-256 checksum
 **Where:** VM (SSH terminal)
-**Why:** Confirm `settings.yaml.bak` matches `settings.yaml.bak.sha256`.
+**Why:** Confirm `settings.yaml.bak` matches `settings.yaml.bak.sha256` (`testbed/faults/adapters.py` writes a bare 64-character hex digest with no filename, so `sha256sum -c` cannot parse it).
 
 ```bash
-sha256sum -c /sandbox/app/config/settings.yaml.bak.sha256
+sha256sum /sandbox/app/config/settings.yaml.bak
 ```
 
-**Expected:** `settings.yaml.bak: OK`.
+**Expected:** Prints a 64-character hex digest matching `cat /sandbox/app/config/settings.yaml.bak.sha256`.
 **If it fails:** Stop and paste the output.
 **Next:** Step 1.10.
 
@@ -489,6 +489,18 @@ git push origin phase-V4-real-evidence
 ```
 
 **Expected:** Branch pushed to `origin/phase-V4-real-evidence`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.1.
+
+#### Step 2.0b: Move untracked `evaluation/v4` aside in VM
+**Where:** VM (SSH terminal)
+**Why:** Move the VM's untracked Part 1 output folder aside so `git pull --ff-only` is not blocked by the committed `evaluation/v4/`.
+
+```bash
+mv evaluation/v4 evaluation/v4_local_backup
+```
+
+**Expected:** No error.
 **If it fails:** Stop and paste the output.
 **Next:** Step 2.1.
 
