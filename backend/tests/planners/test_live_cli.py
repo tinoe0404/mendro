@@ -460,3 +460,43 @@ def test_main_rejects_nonpositive_warmup_interval_exit_2(
     assert rc == 2
     err = json.loads(capsys.readouterr().out)["error"]
     assert "warmup" in err.lower()
+
+
+def test_main_passes_model_tag_to_run_live_plan() -> None:
+    from mendro.config.settings import LLMSettings
+
+    captured: dict[str, Any] = {}
+
+    def fake_run_live_plan(**kwargs: Any) -> LivePlanResult:
+        captured["settings"] = kwargs.get("settings")
+        return _result(plan=None)
+
+    rc = main(
+        ["--fault", "unknown", "--model-tag", "qwen2.5:3b"],
+        _run_live_plan=fake_run_live_plan,
+        _build_live_evidence=lambda policy, **kw: _fake_evidence(),
+        _load_policy=lambda path=None: _policy(),
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 3
+    assert isinstance(captured["settings"], LLMSettings)
+    assert captured["settings"].model_tag == "qwen2.5:3b"
+
+
+@pytest.mark.parametrize("bad_tag", ["", "   "])
+def test_main_rejects_empty_model_tag_exit_2(
+    bad_tag: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rc = main(
+        ["--fault", "unknown", "--model-tag", bad_tag],
+        _run_live_plan=lambda **kwargs: _result(plan=None),
+        _build_live_evidence=lambda policy, **kw: _fake_evidence(),
+        _load_policy=lambda path=None: _policy(),
+        _clock=FakeClock(0.0),
+        _llm_flags=LLMFlagProvider(),
+    )
+    assert rc == 2
+    err = json.loads(capsys.readouterr().out)["error"]
+    assert "model_tag" in err.lower()

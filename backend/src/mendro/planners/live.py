@@ -546,6 +546,11 @@ def main(
         default=DEFAULT_WARMUP_INTERVAL_S,
         help="Seconds between warmup samples (default 30s => ~60s total warmup).",
     )
+    parser.add_argument(
+        "--model-tag",
+        default=None,
+        help="Override LLMSettings.model_tag (defaults to LLMSettings().model_tag).",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -559,6 +564,11 @@ def main(
             raise ValueError("--warmup-samples must be >= 2")
         if args.warmup_interval_s <= 0:
             raise ValueError("--warmup-interval-s must be > 0")
+        llm_settings = (
+            LLMSettings(model_tag=args.model_tag.strip())
+            if args.model_tag is not None
+            else LLMSettings()
+        )
     except ValueError as exc:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 2
@@ -597,6 +607,7 @@ def main(
             warmup_samples=args.warmup_samples,
             warmup_interval_s=args.warmup_interval_s,
             metrics_sampler=metrics_sampler,
+            settings=llm_settings,
         )
 
         if record_path is not None:
