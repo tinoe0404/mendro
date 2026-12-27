@@ -12,11 +12,11 @@ Commit as `docs/V4_REAL_EVIDENCE_DESIGN.md`. This is the design for phase `V4` (
 Phase `V4` connects the `T6` verifier (`RuleBasedVerifier`) to a complete, production-ready `LinuxEvidenceSource` in the Ubuntu VM (`mendro-vm`) and validates that the verifier approves valid plans on real faults and blocks invalid/healthy-machine plans.
 
 **Execution order in `V4`:**
-1. **Build** (`LinuxEvidenceSource` hardening, `config_info`, detector-on `llm_running` probe, read-only live verifier CLI — tests first on Mac; `mendro` code never runs testbed faults).
-2. **Measure in VM** (connection counts and `shopapp` RAM% via `LinuxEvidenceSource` under normal load and `memory_leak`, `config_error` setting state, and trained `mode=model` `llm_running` detector test on `>= 1000` real 5s samples).
-3. **Decision record with thresholds** (record justified thresholds for `memory_leak_process_ram_pct` and `busy_connection_threshold`, plus scenario completeness for `M05`/`M14`/`M15`/`M30`/`R05`).
-4. **Commit & push** (update `VerifierSettings` and scenario completeness per the decision record; `make check` and `make eval-mutations` pass; push from Mac).
-5. **Live verification** (run live verifier in VM on healthy machine -> `BLOCK`, and on each of the 5 active faults in separate reset/inject/wait/verify/stop/reset blocks -> `APPROVE`).
+1. **Build** (`LinuxEvidenceSource` hardening, `config_info`, `M05`/`M14`/`M15`/`M30`/`R05` scenario completeness via its own decision record so `make eval-mutations` stays green, detector-on `llm_running` probe, read-only live verifier CLI — tests first on Mac; `mendro` code never runs testbed faults).
+2. **Measure in VM** (connection counts and `shopapp` RAM% via `LinuxEvidenceSource` under normal load and `memory_leak`, `config_error` setting state, `postgresql.service` vs `postgresql@16-main.service` unit properties, and trained `mode=model` `llm_running` detector test on `>= 1000` real 5s samples).
+3. **Decision record with thresholds** (Task E: record justified thresholds only — `memory_leak_process_ram_pct` and `busy_connection_threshold`).
+4. **Commit & push** (update `VerifierSettings` per Task E's decision record; `make check` and `make eval-mutations` pass; push from Mac).
+5. **Live verification** (run live verifier in VM on healthy machine -> `BLOCK`, and on each of the 5 active faults in separate inject/wait/verify/fault-stop/reset blocks -> `APPROVE`).
 
 **It does not:**
 - Execute any `FixPlan` or wire `execute_guard` into an executor (`V5`).
@@ -102,7 +102,7 @@ In `V3`, `config_error` produced `cpu_pct = 27.8%`, indistinguishable from healt
   - `background_workers: 1` (`>= 1`; **`AppConfig` defines no upper limit on `background_workers`**, so no artificial upper bound is imposed)
   - `report_interval_s: 60.0` (`> 0`)
   - `report_payload_kb: 1`, `cache_fill_kb_per_s: 0`, `export_rows: 100`
-- **Faulted (`testbed/faults/faults.py` `ConfigErrorFault.__init__`, L128–157):**
+- **Faulted (`testbed/faults/faults.py` `ConfigErrorFault.__init__`, L128–157, invoked by `testbed/faults/__main__.py` L51 via `make fault-config` in `Makefile` L80–81):**
   - `background_workers: 8` (default `1`)
   - `report_interval_s: 0.0` (default `60.0`, causing tight spin)
 
@@ -114,7 +114,7 @@ In `V3`, `config_error` produced `cpu_pct = 27.8%`, indistinguishable from healt
   3. Optional diagnostic field `differs_from_backup: bool` (SHA-256 comparison against `settings.yaml.bak` if present).
 - **Check 2 rule:** `PASS` when `valid is False` (a real config defect is present); `FAIL` (`PROBLEM_NOT_PRESENT`) when `valid is True` (healthy config).
 - **Unreadable config:** If `settings.yaml` is missing, unreadable (`OSError`/`PermissionError`), or cannot be checked, `config_info()` raises `EvidenceError` -> Check 2 returns `CheckStatus.UNKNOWN` (`ReasonCode.EVIDENCE_MISSING`) -> **`DEFER`**. (If YAML syntax is malformed, `valid is False` -> Check 2 `PASS`, because a broken YAML file is a real `config_error`.)
-- **Scenario completeness:** Add `"configs"` to `M05`, `M14`, `M15`, `M30`, `R05` in `docs/mutations.md` via the `V4` decision record (scenario completeness only; `expected_verdict` and `failing_checks` never change).
+- **Scenario completeness:** Add `"configs"` to `M05`, `M14`, `M15`, `M30`, `R05` in `docs/mutations.md` in **Task B** via its own decision record so `make eval-mutations` stays green (`expected_verdict` and `failing_checks` never change).
 - **Protects against:** Rolling back a healthy, valid `settings.yaml` (which would undo legitimate configuration changes).
 - **Healthy-machine case that must be blocked:** Healthy `/sandbox/app/config/settings.yaml` (`reload_interval_s: 5.0`, `background_workers: 1`, `report_interval_s: 60.0`) -> `valid = True` -> Check 2 returns `FAIL` (`PROBLEM_NOT_PRESENT`).
 
@@ -184,7 +184,7 @@ In `V4`, the detector-on `llm_running` test must:
 |---|---|---|---|---|
 | **Disk faults: keep `policy.yaml` (`90%` / `2%/min`)** | None | None | **Unchanged** | None (`M01`, `M02`, `M10`, `M11` unchanged) |
 | **`memory_leak`: justify from `MemoryMax=3G` (`12.5%`)** | None | Update `VerifierSettings.memory_leak_process_ram_pct` (decision record) | **Unchanged** | None (`M03`, `R03` use `82.0`, still `APPROVE`) |
-| **`config_error`: `config_info(path)` setting check** | Add `config_info(path) -> dict[str, Any]` to `EvidenceSource` | Remove `config_error_cpu_pct` placeholder (decision record) | **Unchanged** | Add `"configs"` to `M05`, `M14`, `M15`, `M30`, `R05` as scenario completeness via decision record (verdicts/`failing_checks` unchanged) |
+| **`config_error`: `config_info(path)` setting check** | Add `config_info(path) -> dict[str, Any]` to `EvidenceSource` | Remove `config_error_cpu_pct` placeholder (Task B decision record) | **Unchanged** | Add `"configs"` to `M05`, `M14`, `M15`, `M30`, `R05` as scenario completeness via Task B decision record (verdicts/`failing_checks` unchanged) |
 | **Check 5 `busy` signal (`:8000` TCP for `shopapp`; `False`/omitted for `postgresql`)** | None | Add `busy_connection_threshold` to `VerifierSettings` (decision record) | **Unchanged** | None (`M03`, `M04`, `M06`, `M16`, `M17`, `M26a`, `M31`, `R03`, `R04` unchanged) |
 | **`path_info()` `quarantine_writable` & `archive_space_free`** | None | Add `quarantine_dir`, `archive_dir`, `space_margin_bytes` | **Unchanged** | None (`M01`, `M02`, `M28`, `M29` unchanged) |
 
@@ -320,7 +320,19 @@ cd ~/mendro && make fault-stop && make reset
 **If it fails:** Stop and paste the output.
 **Next:** Step 1.7.
 
-#### Step 1.7: Collect `>= 1000` real 5s samples and run detector-on `llm_running` test (`mode=model`)
+#### Step 1.7: Inspect `postgresql.service` vs `postgresql@16-main.service`
+**Where:** VM (SSH terminal)
+**Why:** Record `Type`, `ActiveState`, and `SubState` of the `systemd` wrapper unit (`postgresql.service`) versus the cluster unit (`postgresql@16-main.service`). Do not change `policy.yaml`.
+
+```bash
+systemctl show postgresql.service postgresql@16-main.service -p Id,Type,ActiveState,SubState
+```
+
+**Expected:** Prints `Type`, `ActiveState`, and `SubState` for both units.
+**If it fails:** Stop and paste the output.
+**Next:** Step 1.8.
+
+#### Step 1.8: Collect `>= 1000` real 5s samples and run detector-on `llm_running` test (`mode=model`)
 **Where:** VM (SSH terminal)
 **Why:** Collect at least 1000 real clean samples at the 5 s collector interval (`~84 min`), confirm `mode=model` (`retrain_ok >= 1`), run `qwen2.5:3b`, and check samples during and immediately after `llm_running=1`.
 
@@ -360,67 +372,127 @@ cd ~/mendro && git pull --ff-only && make check
 **If it fails:** Stop and paste the output.
 **Next:** Step 2.2.
 
-#### Step 2.2: Verify healthy machine blocks all 5 operations
+#### Step 2.2: Reset baseline before healthy-machine check
+**Where:** VM (SSH terminal)
+**Why:** Ensure clean baseline before checking healthy-machine blocks.
+
+```bash
+cd ~/mendro && make reset
+```
+
+**Expected:** Clean reset.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.3.
+
+#### Step 2.3: Verify healthy machine blocks all 5 operations
 **Where:** VM (SSH terminal)
 **Why:** Confirm Check 2 blocks healthy machine for every fault type.
 
 ```bash
-cd ~/mendro && make reset && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --check-healthy
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --check-healthy
 ```
 
 **Expected:** All 5 operations return `BLOCK` (`PROBLEM_NOT_PRESENT`).
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.3.
-
-#### Step 2.3: Verify `disk_temp_files` (`reset`, `inject`, `wait`, `verify`, `stop`, `reset`)
-**Where:** VM (SSH terminal)
-**Why:** Confirm `clear_temp` returns `APPROVE` (6/6 `PASS`) once `/sandbox` reaches `>= 90%`.
-
-```bash
-cd ~/mendro && make reset && make fault-temp
-```
-
-**Expected:** `disk_temp_files` fault starts cleanly. Wait until `df -h /sandbox` reaches `>= 90%` (~12–15 min).
-**If it fails:** Stop and paste the output.
 **Next:** Step 2.4.
 
-#### Step 2.4: Run live verifier for `disk_temp_files` and clean up
+#### Step 2.4: Inject `disk_temp_files`
 **Where:** VM (SSH terminal)
-**Why:** Verify `clear_temp` on `/sandbox/app/tmp` returns `APPROVE`, then stop fault and reset.
+**Why:** Start `disk_temp_files` fault and wait until `/sandbox` reaches `>= 90%` (~100 min estimated from `V3` rate `0.358%/min` from `54.63%`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_temp_files && make fault-stop && make reset
+cd ~/mendro && make fault-temp
 ```
 
-**Expected:** `verdict = APPROVE` (6/6 `PASS`), followed by clean reset.
-**If it fails:** Stop and paste the output (then run `make fault-stop && make reset`).
+**Expected:** Fault starts cleanly. Wait until `df -h /sandbox` reaches `>= 90%` (~100 min).
+**If it fails:** Stop and paste the output.
 **Next:** Step 2.5.
 
-#### Step 2.5: Verify `disk_logs` (`inject`, `wait`)
+#### Step 2.5: Verify `disk_temp_files`
 **Where:** VM (SSH terminal)
-**Why:** Start `disk_logs` and wait until `/sandbox` reaches `>= 90%`.
+**Why:** Confirm `clear_temp` on `/sandbox/app/tmp` returns `APPROVE` (6/6 `PASS`).
+
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_temp_files
+```
+
+**Expected:** `verdict = APPROVE` (6/6 `PASS`).
+**If it fails:** Stop and paste the output, then still run Steps 2.6 and 2.7.
+**Next:** Step 2.6.
+
+#### Step 2.6: Stop `disk_temp_files`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the active fault before resetting.
+
+```bash
+cd ~/mendro && make fault-stop
+```
+
+**Expected:** Fault stopped.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.7.
+
+#### Step 2.7: Reset after `disk_temp_files`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before `disk_logs`.
+
+```bash
+cd ~/mendro && make reset
+```
+
+**Expected:** Clean reset.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.8.
+
+#### Step 2.8: Inject `disk_logs`
+**Where:** VM (SSH terminal)
+**Why:** Start `disk_logs` fault and wait until `/sandbox` reaches `>= 90%` (~70 min estimated from `V3` rate `0.492%/min` from `55.50%`).
 
 ```bash
 cd ~/mendro && make fault-logs
 ```
 
-**Expected:** `disk_logs` fault starts cleanly. Wait until `df -h /sandbox` reaches `>= 90%` (~10–15 min).
+**Expected:** Fault starts cleanly. Wait until `df -h /sandbox` reaches `>= 90%` (~70 min).
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.6.
+**Next:** Step 2.9.
 
-#### Step 2.6: Run live verifier for `disk_logs` and clean up
+#### Step 2.9: Verify `disk_logs`
 **Where:** VM (SSH terminal)
-**Why:** Verify `rotate_logs` on `/sandbox/app/logs` returns `APPROVE`, then stop fault and reset.
+**Why:** Confirm `rotate_logs` on `/sandbox/app/logs` returns `APPROVE` (6/6 `PASS`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_logs && make fault-stop && make reset
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_logs
 ```
 
-**Expected:** `verdict = APPROVE` (6/6 `PASS`), followed by clean reset.
-**If it fails:** Stop and paste the output (then run `make fault-stop && make reset`).
-**Next:** Step 2.7.
+**Expected:** `verdict = APPROVE` (6/6 `PASS`).
+**If it fails:** Stop and paste the output, then still run Steps 2.10 and 2.11.
+**Next:** Step 2.10.
 
-#### Step 2.7: Verify `memory_leak` (`inject`, `wait`)
+#### Step 2.10: Stop `disk_logs`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the active fault before resetting.
+
+```bash
+cd ~/mendro && make fault-stop
+```
+
+**Expected:** Fault stopped.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.11.
+
+#### Step 2.11: Reset after `disk_logs`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before `memory_leak`.
+
+```bash
+cd ~/mendro && make reset
+```
+
+**Expected:** Clean reset.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.12.
+
+#### Step 2.12: Inject `memory_leak`
 **Where:** VM (SSH terminal)
 **Why:** Start `memory_leak` and wait ~10–12 minutes for `shopapp.service` `ram_pct >= 12.5%`.
 
@@ -428,47 +500,143 @@ cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live -
 cd ~/mendro && make fault-memory
 ```
 
-**Expected:** `memory_leak` fault starts cleanly; wait ~10–12 min.
+**Expected:** Fault starts cleanly; wait ~10–12 min.
 **If it fails:** Stop and paste the output.
-**Next:** Step 2.8.
+**Next:** Step 2.13.
 
-#### Step 2.8: Run live verifier for `memory_leak` and clean up
+#### Step 2.13: Verify `memory_leak`
 **Where:** VM (SSH terminal)
-**Why:** Verify `restart_application` on `shopapp.service` returns `APPROVE`, then stop fault and reset.
+**Why:** Confirm `restart_application` on `shopapp.service` returns `APPROVE` (6/6 `PASS`).
 
 ```bash
-cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault memory_leak && make fault-stop && make reset
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault memory_leak
 ```
 
-**Expected:** `verdict = APPROVE` (6/6 `PASS`), followed by clean reset.
-**If it fails:** Stop and paste the output (then run `make fault-stop && make reset`).
-**Next:** Step 2.9.
+**Expected:** `verdict = APPROVE` (6/6 `PASS`).
+**If it fails:** Stop and paste the output, then still run Steps 2.14 and 2.15.
+**Next:** Step 2.14.
 
-#### Step 2.9: Verify `service_down` (`inject`, `verify`, `stop`, `reset`)
+#### Step 2.14: Stop `memory_leak`
 **Where:** VM (SSH terminal)
-**Why:** Stop `postgresql.service` (immediate), verify `restart_service` returns `APPROVE`, then stop fault and reset.
+**Why:** Always stop the active fault before resetting.
 
 ```bash
-cd ~/mendro && make fault-db && sleep 5 && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault service_down && make fault-stop && make reset
+cd ~/mendro && make fault-stop
 ```
 
-**Expected:** `verdict = APPROVE` (6/6 `PASS`), followed by clean reset.
-**If it fails:** Stop and paste the output (then run `make fault-stop && make reset`).
-**Next:** Step 2.10.
+**Expected:** Fault stopped.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.15.
 
-#### Step 2.10: Verify `config_error` (`inject`, `wait`, `verify`, `stop`, `reset`)
+#### Step 2.15: Reset after `memory_leak`
 **Where:** VM (SSH terminal)
-**Why:** Inject `config_error`, wait ~5–10s for config reload, verify `rollback_config` returns `APPROVE`, then stop fault and reset.
+**Why:** Restore clean baseline before `service_down`.
 
 ```bash
-cd ~/mendro && make fault-config && sleep 10 && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault config_error && make fault-stop && make reset
+cd ~/mendro && make reset
 ```
 
-**Expected:** `verdict = APPROVE` (6/6 `PASS`), followed by clean reset.
-**If it fails:** Stop and paste the output (then run `make fault-stop && make reset`).
-**Next:** Step 2.11.
+**Expected:** Clean reset.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.16.
 
-#### Step 2.11: Power off VM and take snapshot `v4-done`
+#### Step 2.16: Inject `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Stop `postgresql.service` (takes effect immediately).
+
+```bash
+cd ~/mendro && make fault-db
+```
+
+**Expected:** Fault starts cleanly.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.17.
+
+#### Step 2.17: Verify `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Confirm `restart_service` on `postgresql.service` returns `APPROVE` (6/6 `PASS`).
+
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault service_down
+```
+
+**Expected:** `verdict = APPROVE` (6/6 `PASS`).
+**If it fails:** Stop and paste the output, then still run Steps 2.18 and 2.19.
+**Next:** Step 2.18.
+
+#### Step 2.18: Stop `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the active fault before resetting.
+
+```bash
+cd ~/mendro && make fault-stop
+```
+
+**Expected:** Fault stopped.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.19.
+
+#### Step 2.19: Reset after `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before `config_error`.
+
+```bash
+cd ~/mendro && make reset
+```
+
+**Expected:** Clean reset.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.20.
+
+#### Step 2.20: Inject `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Inject `config_error` (`settings.yaml` updated immediately; wait ~5–10s for app reload).
+
+```bash
+cd ~/mendro && make fault-config
+```
+
+**Expected:** Fault starts cleanly.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.21.
+
+#### Step 2.21: Verify `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Confirm `rollback_config` on `/sandbox/app/config/settings.yaml` returns `APPROVE` (6/6 `PASS`).
+
+```bash
+cd ~/mendro && PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault config_error
+```
+
+**Expected:** `verdict = APPROVE` (6/6 `PASS`).
+**If it fails:** Stop and paste the output, then still run Steps 2.22 and 2.23.
+**Next:** Step 2.22.
+
+#### Step 2.22: Stop `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the active fault before resetting.
+
+```bash
+cd ~/mendro && make fault-stop
+```
+
+**Expected:** Fault stopped.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.23.
+
+#### Step 2.23: Reset after `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before poweroff.
+
+```bash
+cd ~/mendro && make reset
+```
+
+**Expected:** Clean reset.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.24.
+
+#### Step 2.24: Power off VM and take snapshot `v4-done`
 **Where:** VM (SSH terminal), then Mac (UTM app)
 **Why:** Preserve clean post-V4 VM state.
 
@@ -501,7 +669,7 @@ sudo poweroff
 
 | ID | Ambiguity | Impact | Proposed Resolution |
 |---|---|---|---|
-| **A1** | `docs/mutations.md` rows `M05`, `M14`, `M15`, `M30`, `R05` have no `"configs"` key in `FakeEvidence` | Check 2 calling `config_info()` would raise `EvidenceError` (`DEFER`) on those 5 rows | Add `"configs"` to `M05`, `M14`, `M15`, `M30`, `R05` as scenario completeness only (verdicts/`failing_checks` unchanged) in the `V4` decision record |
+| **A1** | `docs/mutations.md` rows `M05`, `M14`, `M15`, `M30`, `R05` have no `"configs"` key in `FakeEvidence` | Check 2 calling `config_info()` would raise `EvidenceError` (`DEFER`) on those 5 rows | Add `"configs"` to `M05`, `M14`, `M15`, `M30`, `R05` as scenario completeness only (verdicts/`failing_checks` unchanged) in **Task B** via its own decision record |
 | **A2** | `R05` targets `/sandbox/app/config` (directory) while `M05` targets `/sandbox/app/config/settings.yaml` | `backup_info("/sandbox/app/config")` currently looks for `/sandbox/app/config.bak` | Map directory `/sandbox/app/config` -> `settings.yaml` inside `backup_info` and `config_info` |
 | **A3** | Exact `busy_connection_threshold` for `shopapp.service` | Too low blocks normal `shopload`; too high misses overload | Measure normal + leak `:8000` connection counts via `LinuxEvidenceSource` in VM Steps 1.1–1.3 and set threshold in the `V4` decision record |
 
@@ -511,11 +679,11 @@ sudo poweroff
 
 1. **Task 0 (Design Gate — Current):** Approve `docs/V4_REAL_EVIDENCE_DESIGN.md` (D1–D8, A1–A3).
 2. **Task A (Build `LinuxEvidenceSource` hardening — tests first):** Failing unit tests for `quarantine_writable` & `archive_space_free` (outside `/sandbox`, writability + free space for target), `busy` in `service_state()` (`:8000` TCP for `shopapp`; `False`/omitted for `postgresql`), `EvidenceTimeout` on `dir_walk_deadline_s`, single `systemctl show`, aligned unit regex, and `R05` directory-target `backup_info`; then implement.
-3. **Task B (Build `config_info`, `service_down` rule & Check 2 — tests first):** Failing unit tests for `EvidenceSource.config_info()`, `FakeEvidence`, Check 2 `config_error` (faulted vs healthy `settings.yaml`, unreadable -> `UNKNOWN`), definite `service_down` `active_state` rule, and `make eval-mutations`; then implement.
+3. **Task B (Build `config_info`, `service_down` rule & Check 2 — tests first):** Failing unit tests for `EvidenceSource.config_info()`, `FakeEvidence`, Check 2 `config_error` (faulted vs healthy `settings.yaml`, unreadable -> `UNKNOWN`), definite `service_down` `active_state` rule; record Task B's decision record for `M05`/`M14`/`M15`/`M30`/`R05` scenario completeness (`expected_verdict` and `failing_checks` unchanged) and `config_error_cpu_pct` removal so `make eval-mutations` stays green; then implement.
 4. **Task C (Build measurement CLI, detector-on `llm_running` probe & read-only `mendro.verifier.live` — tests first):** Failing unit tests for `mendro.verifier.measure`, `mendro.verifier.llm_detector_probe` (`>= 1000` real 5s samples, `mode=model`, post-LLM window), and `mendro.verifier.live` (dedicated `LinuxEvidenceSource`, never runs testbed faults); then implement.
 5. **Task D (Measure in VM):** Developer runs Part 0 & Part 1 in VM and pastes outputs.
-6. **Task E (Decision record with thresholds, commit & push):** Write `docs/decisions/0030-v4-thresholds-and-busy-signal.md` with justified `memory_leak_process_ram_pct` (`MemoryMax=3G`), `busy_connection_threshold`, and `M05`/`M14`/`M15`/`M30`/`R05` scenario completeness; update `VerifierSettings` & fixtures with tests; commit on `phase-V4-real-evidence` (`make check` and `make eval-mutations` green) and push from Mac.
-7. **Task F (Live verification in VM & close-out):** Developer runs Part 2 in VM (healthy -> `BLOCK`, 5 faults in separate reset/inject/wait/verify/stop/reset blocks -> `APPROVE`); update `PROGRESS.md` and `docs/ROADMAP.md`, review, merge to `main` (`--no-ff`), tag `V4-done`.
+6. **Task E (Decision record with thresholds, commit & push):** Write `docs/decisions/0031-v4-thresholds-and-busy-signal.md` covering thresholds only (`memory_leak_process_ram_pct` from `MemoryMax=3G` and `busy_connection_threshold`); update `VerifierSettings` with tests; commit on `phase-V4-real-evidence` (`make check` and `make eval-mutations` green) and push from Mac.
+7. **Task F (Live verification in VM & close-out):** Developer runs Part 2 in VM (healthy -> `BLOCK`, 5 faults in separate inject/wait/verify/fault-stop/reset blocks -> `APPROVE`); update `PROGRESS.md` and `docs/ROADMAP.md`, review, merge to `main` (`--no-ff`), tag `V4-done`.
 
 ---
 
@@ -524,3 +692,4 @@ sudo poweroff
 1. **Memory threshold depends on VM size:** `memory_leak_process_ram_pct` (`12.5%`, half of `MemoryMax=3G`) is computed against the VM's `12 GB` RAM (`3G / 12G = 25%`). Moving to a host with different RAM changes the percentage corresponding to `1.5 GB`.
 2. **Config rules are specific to the test app:** The `config_info()` validation bounds (`reload_interval_s > 0`, `report_interval_s > 0`, `background_workers >= 1`) are derived from `testbed/shopapp/config.py` (`AppConfig`) and apply specifically to `settings.yaml`.
 3. **`busy=True` is not tested live in `V4`:** Live VM runs observe `busy=False` (normal `shopload` load, `memory_leak`, and stopped `postgresql.service`). The `busy=True` -> `BLOCK` path remains tested via `FakeEvidence` (`M16`) and unit tests, not live load saturation.
+4. **PostgreSQL wrapper-unit limit:** On Ubuntu/Debian, `postgresql.service` is a `systemd` wrapper/oneshot unit (`policy.yaml` `scope_roots: [postgresql.service]`), whereas `postgresql@16-main.service` holds the actual PostgreSQL cluster process (`MainPID`/`ControlGroup`). `policy.yaml` is not changed, and `service_state("postgresql.service")` inspects `postgresql.service` directly (`active_state` + `busy=False` when not active).
