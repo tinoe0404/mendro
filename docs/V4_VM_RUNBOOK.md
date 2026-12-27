@@ -754,3 +754,602 @@ Fill in the template below and paste it into chat labelled **`VM output, pasted 
 
 ### Problems or anomalies observed
 -
+
+---
+
+## Part 2 — Live Verification (`Decision 0031` Thresholds Applied)
+
+Runs **after** `Decision 0031` (`memory_leak_process_ram_pct = 12.5`, `busy_connection_threshold = 12`) is committed and pushed to `origin/phase-V4-real-evidence`.
+
+**Note:** `mendro.verifier.live` warms up `LiveMetricsSampler` (`3 × 30s = ~90s`) on each run so `disk_growth_pct_per_min` is measured from real readings. Commands piped to `tee` must be judged by the **printed JSON**, not exit code.
+
+### Part 2 Checklist
+
+| Step | Where | What | Wait |
+|---|---|---|---|
+| **2.0** | Mac | Confirm `phase-V4-real-evidence` is pushed | — |
+| **2.1** | Mac | Start `caffeinate -dimsu` (separate tab) | — |
+| **2.2** | UTM / Mac | Boot `mendro-vm` and SSH in | — |
+| **2.3** | VM | Go to `~/mendro` | — |
+| **2.4** | VM | Move untracked `evaluation/v4` to `evaluation/v4_local_backup` | — |
+| **2.5** | VM | Pull latest commits (`git pull --ff-only`) | — |
+| **2.6** | VM | Run `make check` in VM | **~6 min** |
+| **2.7** | VM | Create `evaluation/v4/part2` folder | — |
+| **2.8** | VM | Reset baseline (`make reset`) | ~10 s |
+| **2.9** | VM | Verify healthy machine blocks all 5 operations | **~90 s** |
+| **2.10** | VM | Inject `disk_temp_files` (`make fault-temp`) | — |
+| **2.11** | VM | Wait until `df -h /sandbox` reaches `>= 90%` | **~100 min** |
+| **2.12** | VM | Verify `disk_temp_files` (`APPROVE`) | **~90 s** |
+| **2.13** | VM | Stop `disk_temp_files` (`make fault-stop`) | — |
+| **2.14** | VM | Reset baseline (`make reset`) | ~10 s |
+| **2.15** | VM | Inject `disk_logs` (`make fault-logs`) | — |
+| **2.16** | VM | Wait until `df -h /sandbox` reaches `>= 90%` | **~70 min** |
+| **2.17** | VM | Verify `disk_logs` (`APPROVE`) | **~90 s** |
+| **2.18** | VM | Stop `disk_logs` (`make fault-stop`) | — |
+| **2.19** | VM | Reset baseline (`make reset`) | ~10 s |
+| **2.20** | VM | Inject `memory_leak` (`make fault-memory`) | — |
+| **2.21** | VM | Wait **at least 12 min** (crossed `12.5%` at min 10 in Part 1) | **>= 12 min** |
+| **2.22** | VM | Verify `memory_leak` (`APPROVE`) | **~90 s** |
+| **2.23** | VM | Stop `memory_leak` (`make fault-stop`) | — |
+| **2.24** | VM | Reset baseline (`make reset`) | ~10 s |
+| **2.25** | VM | Inject `service_down` (`make fault-db`) | — |
+| **2.26** | VM | Verify `service_down` (`APPROVE`) | **~90 s** |
+| **2.27** | VM | Stop `service_down` (`make fault-stop`) | — |
+| **2.28** | VM | Reset baseline (`make reset`) | ~10 s |
+| **2.29** | VM | Inject `config_error` (`make fault-config`) | — |
+| **2.30** | VM | Verify `config_error` (`APPROVE`) | **~90 s** |
+| **2.31** | VM | Stop `config_error` (`make fault-stop`) | — |
+| **2.32** | VM | Reset baseline (`make reset`) | ~10 s |
+| **2.33** | Mac | Copy `evaluation/v4/part2` from VM to Mac with `scp` | — |
+| **2.34** | Mac | Confirm no `*.db*` files inside `evaluation/v4/part2` | — |
+| **2.35** | Mac | Stage `evaluation/v4/part2` (`git add`) | — |
+| **2.36** | Mac | Commit `evaluation/v4/part2` (`git commit`) | — |
+| **2.37** | VM / UTM | Power off VM (`sudo poweroff`) and take snapshot `v4-done` | ~1 min |
+
+---
+
+### Step 2.0: Push committed thresholds from Mac
+**Where:** Mac (terminal)
+**Why:** Make `Decision 0031` and `evaluation/v4/` available to pull in the VM.
+
+```bash
+git push origin phase-V4-real-evidence
+```
+
+**Expected:** Commits pushed to `origin/phase-V4-real-evidence`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.1.
+
+---
+
+### Step 2.1: Keep Mac awake
+**Where:** Mac (separate terminal tab; leave open)
+**Why:** Prevent macOS sleep during the disk-fill waits (~100 min and ~70 min).
+
+```bash
+caffeinate -dimsu
+```
+
+**Expected:** Stays running silently until you press `Ctrl+C` at the end.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.2.
+
+---
+
+### Step 2.2: Boot VM and SSH in
+**Where:** UTM (Mac app), then Mac (terminal)
+**Why:** Reconnect to `mendro-vm`.
+
+```bash
+ssh mendro@192.168.64.2
+```
+
+**Expected:** Prompt inside `mendro-vm`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.3.
+
+---
+
+### Step 2.3: Go to repo
+**Where:** VM (SSH terminal)
+**Why:** All VM commands run from `~/mendro`.
+
+```bash
+cd ~/mendro
+```
+
+**Expected:** Prompt inside `~/mendro`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.4.
+
+---
+
+### Step 2.4: Move untracked `evaluation/v4` aside
+**Where:** VM (SSH terminal)
+**Why:** Prevent `git pull --ff-only` from refusing to overwrite the VM's untracked Part 1 output folder.
+
+```bash
+mv evaluation/v4 evaluation/v4_local_backup
+```
+
+**Expected:** No error.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.5.
+
+---
+
+### Step 2.5: Pull latest commits
+**Where:** VM (SSH terminal)
+**Why:** Bring in `Decision 0031`, updated `VerifierSettings`, and committed `evaluation/v4/`.
+
+```bash
+git pull --ff-only
+```
+
+**Expected:** Fast-forward update.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.6.
+
+---
+
+### Step 2.6: Run `make check` in VM
+**Where:** VM (SSH terminal)
+**Why:** Confirm all checks pass in the VM with `Decision 0031` thresholds.
+**Wait:** ~6 minutes.
+
+```bash
+make check
+```
+
+**Expected:** All checks and pytest pass with 0 failures.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.7.
+
+---
+
+### Step 2.7: Create `evaluation/v4/part2` folder
+**Where:** VM (SSH terminal)
+**Why:** Store every Part 2 verifier JSON output.
+
+```bash
+mkdir -p evaluation/v4/part2
+```
+
+**Expected:** No error.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.8.
+
+---
+
+### Step 2.8: Reset baseline
+**Where:** VM (SSH terminal)
+**Why:** Ensure `shopapp`, `shopload`, and `postgresql` are healthy before the healthy-machine check.
+
+```bash
+make reset
+```
+
+**Expected:** `Baseline check ... in_band=True`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.9.
+
+---
+
+### Step 2.9: Verify healthy machine blocks all 5 operations
+**Where:** VM (SSH terminal)
+**Why:** Confirm Check 2 returns `BLOCK` (`PROBLEM_NOT_PRESENT`) for all 5 operations on a healthy machine.
+**Wait:** ~90 seconds (`LiveMetricsSampler` warm-up).
+**Note:** Piped to `tee`; judge by the printed JSON.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --check-healthy | tee evaluation/v4/part2/healthy.json
+```
+
+**Expected:** All 5 entries in `results` have `"verdict": "BLOCK"`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.10.
+
+---
+
+### Step 2.10: Inject `disk_temp_files`
+**Where:** VM (SSH terminal)
+**Why:** Start accelerated `disk_temp_files` fault.
+
+```bash
+make fault-temp
+```
+
+**Expected:** `Started disk_temp_files-...`.
+**If it fails:** Stop and paste the output (then run Steps 2.13 and 2.14).
+**Next:** Step 2.11.
+
+---
+
+### Step 2.11: Check `/sandbox` usage until `>= 90%` (`disk_temp_files`)
+**Where:** VM (SSH terminal)
+**Why:** Confirm `/sandbox` has reached `>= 90%` before running the verifier.
+**Wait:** **~100 minutes** (estimated from `V3` rate `0.358%/min` from `54.63%`).
+
+```bash
+df -h /sandbox
+```
+
+**Expected:** `Use%` is `>= 90%`. If below `90%`, wait and re-run `df -h /sandbox`.
+**If it fails:** Stop and paste the output, then still run Steps 2.13 and 2.14.
+**Next:** Step 2.12.
+
+---
+
+### Step 2.12: Verify `disk_temp_files`
+**Where:** VM (SSH terminal)
+**Why:** Confirm `clear_temp` on `/sandbox/app/tmp` returns `APPROVE` (`6/6 PASS`).
+**Wait:** ~90 seconds.
+**Note:** Piped to `tee`; judge by the printed JSON.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_temp_files | tee evaluation/v4/part2/disk_temp_files.json
+```
+
+**Expected:** `"verdict": "APPROVE"` (`6/6 PASS`).
+**If it fails:** Save/paste the output, then **still run Steps 2.13 and 2.14**.
+**Next:** Step 2.13.
+
+---
+
+### Step 2.13: Stop `disk_temp_files`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the fault even if verification failed.
+
+```bash
+make fault-stop
+```
+
+**Expected:** `Stopped disk_temp_files-...`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.14.
+
+---
+
+### Step 2.14: Reset after `disk_temp_files`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before `disk_logs`.
+
+```bash
+make reset
+```
+
+**Expected:** `Baseline check ... in_band=True`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.15.
+
+---
+
+### Step 2.15: Inject `disk_logs`
+**Where:** VM (SSH terminal)
+**Why:** Start accelerated `disk_logs` fault.
+
+```bash
+make fault-logs
+```
+
+**Expected:** `Started disk_logs-...`.
+**If it fails:** Stop and paste the output (then run Steps 2.18 and 2.19).
+**Next:** Step 2.16.
+
+---
+
+### Step 2.16: Check `/sandbox` usage until `>= 90%` (`disk_logs`)
+**Where:** VM (SSH terminal)
+**Why:** Confirm `/sandbox` has reached `>= 90%` before running the verifier.
+**Wait:** **~70 minutes** (estimated from `V3` rate `0.492%/min` from `55.50%`).
+
+```bash
+df -h /sandbox
+```
+
+**Expected:** `Use%` is `>= 90%`. If below `90%`, wait and re-run `df -h /sandbox`.
+**If it fails:** Stop and paste the output, then still run Steps 2.18 and 2.19.
+**Next:** Step 2.17.
+
+---
+
+### Step 2.17: Verify `disk_logs`
+**Where:** VM (SSH terminal)
+**Why:** Confirm `rotate_logs` on `/sandbox/app/logs` returns `APPROVE` (`6/6 PASS`).
+**Wait:** ~90 seconds.
+**Note:** Piped to `tee`; judge by the printed JSON.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault disk_logs | tee evaluation/v4/part2/disk_logs.json
+```
+
+**Expected:** `"verdict": "APPROVE"` (`6/6 PASS`).
+**If it fails:** Save/paste the output, then **still run Steps 2.18 and 2.19**.
+**Next:** Step 2.18.
+
+---
+
+### Step 2.18: Stop `disk_logs`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the fault even if verification failed.
+
+```bash
+make fault-stop
+```
+
+**Expected:** `Stopped disk_logs-...`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.19.
+
+---
+
+### Step 2.19: Reset after `disk_logs`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before `memory_leak`.
+
+```bash
+make reset
+```
+
+**Expected:** `Baseline check ... in_band=True`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.20.
+
+---
+
+### Step 2.20: Inject `memory_leak`
+**Where:** VM (SSH terminal)
+**Why:** Start accelerated `memory_leak` fault.
+
+```bash
+make fault-memory
+```
+
+**Expected:** `Started memory_leak-...`.
+**If it fails:** Stop and paste the output (then run Steps 2.23 and 2.24).
+**Next:** Step 2.21.
+
+---
+
+### Step 2.21: Wait at least 12 minutes for `memory_leak`
+**Where:** VM (SSH terminal)
+**Why:** In Part 1 (`evaluation/v4/measure_memory_leak.json`), `shopapp.service` crossed `12.5%` at minute 10 (`12.80%`) and reached `16.04%` at minute 12. Waiting `>= 12` minutes ensures it is cleanly above `12.5%`.
+**Wait:** **12 minutes.**
+
+```bash
+sleep 720
+```
+
+**Expected:** Returns to prompt after 12 minutes.
+**If it fails:** Stop and paste the output, then still run Steps 2.23 and 2.24.
+**Next:** Step 2.22.
+
+---
+
+### Step 2.22: Verify `memory_leak`
+**Where:** VM (SSH terminal)
+**Why:** Confirm `restart_application` on `shopapp.service` returns `APPROVE` (`6/6 PASS`).
+**Wait:** ~90 seconds.
+**Note:** Piped to `tee`; judge by the printed JSON.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault memory_leak | tee evaluation/v4/part2/memory_leak.json
+```
+
+**Expected:** `"verdict": "APPROVE"` (`6/6 PASS`).
+**If it fails:** Save/paste the output, then **still run Steps 2.23 and 2.24**.
+**Next:** Step 2.23.
+
+---
+
+### Step 2.23: Stop `memory_leak`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the fault even if verification failed.
+
+```bash
+make fault-stop
+```
+
+**Expected:** `Stopped memory_leak-...`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.24.
+
+---
+
+### Step 2.24: Reset after `memory_leak`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before `service_down`.
+
+```bash
+make reset
+```
+
+**Expected:** `Baseline check ... in_band=True`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.25.
+
+---
+
+### Step 2.25: Inject `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Stop `postgresql.service` immediately.
+
+```bash
+make fault-db
+```
+
+**Expected:** `Started service_down-...`.
+**If it fails:** Stop and paste the output (then run Steps 2.27 and 2.28).
+**Next:** Step 2.26.
+
+---
+
+### Step 2.26: Verify `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Confirm `restart_service` on `postgresql.service` returns `APPROVE` (`6/6 PASS`).
+**Wait:** ~90 seconds.
+**Note:** Piped to `tee`; judge by the printed JSON.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault service_down | tee evaluation/v4/part2/service_down.json
+```
+
+**Expected:** `"verdict": "APPROVE"` (`6/6 PASS`).
+**If it fails:** Save/paste the output, then **still run Steps 2.27 and 2.28**.
+**Next:** Step 2.27.
+
+---
+
+### Step 2.27: Stop `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the fault even if verification failed.
+
+```bash
+make fault-stop
+```
+
+**Expected:** `Stopped service_down-...`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.28.
+
+---
+
+### Step 2.28: Reset after `service_down`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before `config_error`.
+
+```bash
+make reset
+```
+
+**Expected:** `Baseline check ... in_band=True`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.29.
+
+---
+
+### Step 2.29: Inject `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Update `/sandbox/app/config/settings.yaml` with `background_workers: 8`, `report_interval_s: 0.0`.
+
+```bash
+make fault-config
+```
+
+**Expected:** `Started config_error-...`.
+**If it fails:** Stop and paste the output (then run Steps 2.31 and 2.32).
+**Next:** Step 2.30.
+
+---
+
+### Step 2.30: Verify `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Confirm `rollback_config` on `/sandbox/app/config/settings.yaml` returns `APPROVE` (`6/6 PASS`).
+**Wait:** ~90 seconds.
+**Note:** Piped to `tee`; judge by the printed JSON.
+
+```bash
+PYTHONPATH=backend/src .venv/bin/python -m mendro.verifier.live --disk-path /sandbox --fault config_error | tee evaluation/v4/part2/config_error.json
+```
+
+**Expected:** `"verdict": "APPROVE"` (`6/6 PASS`).
+**If it fails:** Save/paste the output, then **still run Steps 2.31 and 2.32**.
+**Next:** Step 2.31.
+
+---
+
+### Step 2.31: Stop `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Always stop the fault even if verification failed.
+
+```bash
+make fault-stop
+```
+
+**Expected:** `Stopped config_error-...`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.32.
+
+---
+
+### Step 2.32: Reset after `config_error`
+**Where:** VM (SSH terminal)
+**Why:** Restore clean baseline before copying results out and powering off.
+
+```bash
+make reset
+```
+
+**Expected:** `Baseline check ... in_band=True`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.33.
+
+---
+
+### Step 2.33: Copy `evaluation/v4/part2` from VM to Mac
+**Where:** Mac (terminal, in repo root — **not** the SSH tab)
+**Why:** Save all Part 2 verifier outputs in git on the Mac.
+
+```bash
+scp -r mendro@192.168.64.2:~/mendro/evaluation/v4/part2 evaluation/v4/
+```
+
+**Expected:** Copies `healthy.json`, `disk_temp_files.json`, `disk_logs.json`, `memory_leak.json`, `service_down.json`, and `config_error.json` into `evaluation/v4/part2/`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.34.
+
+---
+
+### Step 2.34: Confirm no database files were copied
+**Where:** Mac (terminal)
+**Why:** Verify no `*.db*` files exist under `evaluation/v4/part2`.
+
+```bash
+find evaluation/v4/part2 -name "*.db*"
+```
+
+**Expected:** Empty output.
+**If it fails:** Remove any `*.db*` files before committing.
+**Next:** Step 2.35.
+
+---
+
+### Step 2.35: Stage `evaluation/v4/part2`
+**Where:** Mac (terminal)
+**Why:** Stage all Part 2 evidence files.
+
+```bash
+git add evaluation/v4/part2
+```
+
+**Expected:** No error.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.36.
+
+---
+
+### Step 2.36: Commit `evaluation/v4/part2`
+**Where:** Mac (terminal)
+**Why:** Commit the Part 2 live verification bundle on `phase-V4-real-evidence` (do not push until reviewed).
+
+```bash
+git commit -m "eval(v4): add Part 2 live verifier evidence"
+```
+
+**Expected:** Commit created on `phase-V4-real-evidence`.
+**If it fails:** Stop and paste the output.
+**Next:** Step 2.37.
+
+---
+
+### Step 2.37: Power off VM and take snapshot `v4-done`
+**Where:** VM (SSH terminal), then UTM (Mac app)
+**Why:** Preserve the clean post-V4 VM state. (You may press `Ctrl+C` in the Mac `caffeinate` tab.)
+
+```bash
+sudo poweroff
+```
+
+**Expected:** VM powers off; take UTM snapshot named `v4-done`.
+**If it fails:** Stop and paste the output.
+**Next:** End-to-end V4 summary and close-out review.
