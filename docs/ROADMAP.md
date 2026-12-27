@@ -50,9 +50,13 @@ For completed phases (`T0`–`T7`, Track F, `V0`, `V1`, `V2`), detailed task log
 ### Open Items (Objective 2 / 3 Carry-Forward)
 1. **No-fault detection/confirmation under `llm_running` not proven in V3:** Part 3 (`mendro.planners.latency --no-fault`) checks `llm_running` flag visibility in stored samples only; no detector runs. Full detector-on verification must run in **V4 / V7** ([V3_LIVE_PLANNING_DESIGN.md](V3_LIVE_PLANNING_DESIGN.md) §14 A10).
 2. **`memory_leak` has no designed bad row:** Add developer-reviewed `recorded` LLM plans during/after **V3**; keep `designed` and `recorded` reported separately ([V3_LIVE_PLANNING_DESIGN.md](V3_LIVE_PLANNING_DESIGN.md) §12).
-3. **Check 2 stricter than Matcher:** Early-but-correct plans blocked by Check 2 while a fault is developing must be reported separately in **V3** and **V7** ([Decision 0028](decisions/0028-t6-verifier-contracts-and-placeholders.md), [OBJECTIVE3_DESIGN.md](OBJECTIVE3_DESIGN.md) §4).
-4. **H3 live planning RAG off:** `mendro.planners.live` currently runs with `rag_enabled=false`; wiring RAG for live use is deferred to a later **H3/V4** step if needed ([V3_LIVE_PLANNING_DESIGN.md](V3_LIVE_PLANNING_DESIGN.md) §14).
-5. **V4/V5 carry-forward invariants:** `LinuxEvidenceSource` unit-to-process mapping and per-call `EvidenceTimeout`; mandatory `execute_guard` before every `V5` action ([Decision 0028](decisions/0028-t6-verifier-contracts-and-placeholders.md) addendum).
+3. **Check 2 would likely block live `memory_leak` and `config_error` plans (first `V4` item):** Live V3 readings were `shopapp.service` `ram_pct = 16.40%` (vs `80.0%` placeholder) and `config_error` `cpu_pct = 27.8%` (vs `90.0%` placeholder); `V4` must measure and replace both before acceptance. Also, early-but-correct plans blocked by Check 2 while a fault is developing must be reported separately in **V7** ([Decision 0028](decisions/0028-t6-verifier-contracts-and-placeholders.md), [OBJECTIVE3_DESIGN.md](OBJECTIVE3_DESIGN.md) §4).
+4. **No LLM plan produced by `planners.live` on the VM (`3B` untested on that path):** Neither `disk_temp_files` nor `unknown` produced an LLM plan in `planners.live` (`7B` timed out at `30.0 s`); `qwen2.5:3b` is untested on `planners.live`.
+5. **V3 rule passes used a hand-given `--fault`:** The four rule passes (`disk_logs`, `memory_leak`, `service_down`, `config_error`) do not show fault-type diagnosis from `unknown`.
+6. **`disk_temp_files` testbed finding:** `disk_temp_files` grew below its own minimum signature (`0.358%/min < 0.5%/min`).
+7. **`LLMSettings` resource-gate thresholds:** `min_free_ram_mb = 6144` and `min_free_disk_mb = 8192` are still Mac placeholders.
+8. **H3 live planning RAG off:** `mendro.planners.live` currently runs with `rag_enabled=false`; wiring RAG for live use is deferred to a later **H3/V4** step if needed ([V3_LIVE_PLANNING_DESIGN.md](V3_LIVE_PLANNING_DESIGN.md) §14).
+9. **V4/V5 carry-forward invariants:** `LinuxEvidenceSource` unit-to-process mapping and per-call `EvidenceTimeout`; mandatory `execute_guard` before every `V5` action ([Decision 0028](decisions/0028-t6-verifier-contracts-and-placeholders.md) addendum).
 
 ### Parked Objective 1 Findings (`V2-run-complete`, [Decision 0019](decisions/0019-v2-results-and-objective1-status.md))
 Per [Decision 0020](decisions/0020-objective3-start-date.md) §6, every evaluation report must carry these as pipeline limitations:
@@ -85,11 +89,14 @@ Per [Decision 0020](decisions/0020-objective3-start-date.md) §6, every evaluati
   - Latency measured and model chosen by pre-committed rule: **`qwen2.5:3b`** (`24.20 s` cold, `9.03 s` warm median, `0` timeouts/refusals).
   - Clean reset and UTM snapshot `v3-done` saved.
 - **Not achieved:**
-  - `disk_temp_files` returned `plan: null` (`0.358%/min < 0.5%/min` matcher threshold, despite `7.37 MB/min` temp-folder growth; fallback `7B` timed out at `30.03 s`).
-  - `qwen2.5:7b` failed the cold-start `< 30 s` rule (`30.03 s` timeout in Part 3 and Part 5; `unknown` with `7B` also timed out at `30.04 s`).
+  - No LLM plan was produced by `planners.live` on the VM (`disk_temp_files` and `unknown` both timed out on `7B` at `30.0 s`); `qwen2.5:3b` is untested on `planners.live`.
+  - The four rule passes (`disk_logs`, `memory_leak`, `service_down`, `config_error`) used a hand-given `--fault` and do not show fault-type diagnosis.
+  - `disk_temp_files` returned `plan: null` (grew below its own minimum signature: `0.358%/min < 0.5%/min`).
+  - `qwen2.5:7b` failed the cold-start `< 30 s` rule (`30.03 s` timeout in Part 3 and Part 5).
   - Detector-on false-detection check under `llm_running` was not tested in V3 (Part 3 is flag visibility only).
 - **Findings:**
-  - `disk_temp_files` system-wide `disk_growth_pct_per_min` (`0.358%/min`) can sit below `0.5%/min` even when `/sandbox/app/tmp` is growing rapidly (`7.37 MB/min`).
-  - Live `memory_leak` `shopapp.service` `ram_pct` was `16.40%` (vs `80.0%` Check 2 placeholder) and `config_error` `cpu_pct` was `27.8%` (vs `90.0%` Check 2 placeholder) — confirms V4 must measure and replace both.
+  - `disk_temp_files` testbed finding: system-wide `disk_growth_pct_per_min` (`0.358%/min`) grew below its own minimum signature (`0.5%/min`), even when `/sandbox/app/tmp` grew at `7.37 MB/min`.
+  - Check 2 would likely block live `memory_leak` and `config_error` plans (first `V4` item): live `shopapp.service` `ram_pct` was `16.40%` (vs `80.0%` placeholder) and `config_error` `cpu_pct` was `27.8%` (vs `90.0%` placeholder).
+  - `LLMSettings` resource-gate thresholds (`min_free_ram_mb = 6144`, `min_free_disk_mb = 8192`) are still Mac placeholders.
   - VM `/` required LVM extension (`18.5 GiB` -> `36.95 GiB`) and `sqlite3` installation in Part 0.
 - **Next step:** Begin **V4** (`docs/V4_REAL_EVIDENCE_DESIGN.md`) — complete real `LinuxEvidenceSource` for the verifier, measure/replace Check 2 placeholders, resolve Check 5 `busy`, and run the detector-on `llm_running` check.

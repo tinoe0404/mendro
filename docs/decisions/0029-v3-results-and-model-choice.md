@@ -25,6 +25,10 @@ Phase `V3` validated Objective 2 (Plan) on live VM telemetry in `mendro-vm` (`me
 2. **Accept `disk_temp_files` missed rule plan as a V3 finding.** `MatcherSettings.disk_temp_growth_pct_per_min` (`0.5%/min`) is **not** changed to make `V3` pass. The `0.358%/min` vs `7.37 MB/min` folder-growth gap is recorded as a finding and Objective 2 (`V3`) is closed so Objective 3 (`V4`) can begin.
 3. **Carry-forward items for `V4` / `V5` / `V7`:**
    - **Detector-on `llm_running` check:** Part 3 proved `llm_running=1` flag visibility only; `V4`/`V7` must run the real detector with `llm_running` samples and confirm no false detection.
-   - **Check 2 placeholders (`Decision 0028`):** Live Part 4 runs showed `shopapp.service` `ram_pct = 16.40%` under `memory_leak` (vs `80.0%` placeholder) and `cpu_pct = 27.8%` under `config_error` (vs `90.0%` placeholder); `V4` must measure and replace both via a new decision record.
-   - **`memory_leak` bad rows & `V3` finding:** `disk_temp_files` `0.358%/min` behaviour and `memory_leak` recorded bad plans remain tracked in [docs/ROADMAP.md](../ROADMAP.md).
+   - **Check 2 placeholders (`Decision 0028`, first `V4` item):** Live Part 4 runs showed `shopapp.service` `ram_pct = 16.40%` under `memory_leak` (vs `80.0%` placeholder) and `cpu_pct = 27.8%` under `config_error` (vs `90.0%` placeholder), so Check 2 would likely block live `memory_leak` and `config_error` plans today. `V4` must measure and replace both via a new decision record as its first item.
+   - **No LLM plan produced by `planners.live` (`qwen2.5:3b` untested on that path):** Neither `disk_temp_files` nor `unknown` produced an LLM plan in `planners.live` (both hit `7B` `30.0 s` timeouts); `qwen2.5:3b` was measured in `planners.latency` only and has not been tested in `planners.live`.
+   - **Rule passes do not show diagnosis:** The four rule passes (`disk_logs`, `memory_leak`, `service_down`, `config_error`) used a hand-given `--fault` flag and do not test fault-type diagnosis from `unknown`.
+   - **`disk_temp_files` testbed finding:** `disk_temp_files` grew below its own minimum signature (`0.358%/min < 0.5%/min` matcher threshold).
+   - **`LLMSettings` resource-gate thresholds:** `min_free_ram_mb = 6144` and `min_free_disk_mb = 8192` are still Mac placeholders.
+   - **`memory_leak` bad rows:** `memory_leak` recorded bad plans remain tracked in [docs/ROADMAP.md](../ROADMAP.md).
    - **VM environment notes:** `/` was extended from `18.5 GiB` to `36.95 GiB` (LVM) and `sqlite3` was installed in the VM during `V3` Part 0.
