@@ -1,0 +1,69 @@
+{
+  "fault_type": "disk_logs",
+  "plan": {
+    "operation": "rotate_logs",
+    "target": "/sandbox/app/logs",
+    "parameters": {},
+    "fault_type": "disk_logs",
+    "source": "rule",
+    "attempt": 1
+  },
+  "evidence_source": "linux_fresh_read",
+  "evidence_summary": {
+    "metrics": {
+      "timestamp": 1798292876.2264411,
+      "cpu_pct": 29.5,
+      "ram_pct": 4.493972602111857,
+      "disk_pct": 55.497105773916914,
+      "disk_growth_pct_per_min": 0.4923837454663911,
+      "net_kbps": 0.0,
+      "during_incident": false,
+      "llm_running": false
+    },
+    "paths": {
+      "/sandbox/app/tmp": {
+        "path": "/sandbox/app/tmp",
+        "exists": true,
+        "is_dir": true,
+        "size_bytes": 0,
+        "is_symlink": false
+      },
+      "/sandbox/app/logs": {
+        "path": "/sandbox/app/logs",
+        "exists": true,
+        "is_dir": true,
+        "size_bytes": 41981925,
+        "is_symlink": false
+      }
+    },
+    "processes": {
+      "shopapp.service": {
+        "name": "shopapp.service",
+        "ram_pct": 1.2680109046777033,
+        "main_pid": 1676,
+        "control_group": "/system.slice/shopapp.service"
+      }
+    },
+    "notes": "fresh read via LinuxEvidenceSource; not collector memory"
+  },
+  "tracker_states": {
+    "folder_growth_bytes_per_min": {
+      "/sandbox/app/tmp": 0.0,
+      "/sandbox/app/logs": 10329800.308996575
+    },
+    "process_ram_rise_pct": {
+      "shopapp.service": 0.040989121186039146
+    }
+  },
+  "llm_running": false,
+  "timings_ms": {
+    "feed_ms": 60021.842,
+    "evidence_summary_ms": 3.551,
+    "plan_ms": 0.179
+  },
+  "errors": [],
+  "plan_source": "rule",
+  "model_name": null,
+  "model_digest": null,
+  "rag_enabled": false
+}

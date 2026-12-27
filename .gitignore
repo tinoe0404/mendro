@@ -35,3 +35,5 @@ frontend/.next/
 evaluation/out/
 evaluation/v2_run/
 
+
+.DS_Store

@@ -1,0 +1,64 @@
+{
+  "fault_type": "disk_temp_files",
+  "plan": null,
+  "evidence_source": "linux_fresh_read",
+  "evidence_summary": {
+    "metrics": {
+      "timestamp": 1798292364.713424,
+      "cpu_pct": 32.2,
+      "ram_pct": 4.979621662554113,
+      "disk_pct": 54.6264866574895,
+      "disk_growth_pct_per_min": 0.3581393850153847,
+      "net_kbps": 0.08582084362205865,
+      "during_incident": false,
+      "llm_running": false
+    },
+    "paths": {
+      "/sandbox/app/tmp": {
+        "path": "/sandbox/app/tmp",
+        "exists": true,
+        "is_dir": true,
+        "size_bytes": 24910571,
+        "is_symlink": false
+      },
+      "/sandbox/app/logs": {
+        "path": "/sandbox/app/logs",
+        "exists": true,
+        "is_dir": true,
+        "size_bytes": 75527,
+        "is_symlink": false
+      }
+    },
+    "processes": {
+      "shopapp.service": {
+        "name": "shopapp.service",
+        "ram_pct": 1.6645119004317934,
+        "main_pid": 1530,
+        "control_group": "/system.slice/shopapp.service"
+      }
+    },
+    "notes": "fresh read via LinuxEvidenceSource; not collector memory"
+  },
+  "tracker_states": {
+    "folder_growth_bytes_per_min": {
+      "/sandbox/app/tmp": 7368339.307744869,
+      "/sandbox/app/logs": 18964.143790948416
+    },
+    "process_ram_rise_pct": {
+      "shopapp.service": 0.04498326877764991
+    }
+  },
+  "llm_running": false,
+  "timings_ms": {
+    "feed_ms": 60027.032,
+    "evidence_summary_ms": 3.242,
+    "plan_ms": 30032.107
+  },
+  "errors": [
+    "planner: Ollama generate request failed: timed out"
+  ],
+  "plan_source": null,
+  "model_name": null,
+  "model_digest": null,
+  "rag_enabled": false
+}
