@@ -32,3 +32,15 @@ Phase `V3` validated Objective 2 (Plan) on live VM telemetry in `mendro-vm` (`me
    - **`LLMSettings` resource-gate thresholds:** `min_free_ram_mb = 6144` and `min_free_disk_mb = 8192` are still Mac placeholders.
    - **`memory_leak` bad rows:** `memory_leak` recorded bad plans remain tracked in [docs/ROADMAP.md](../ROADMAP.md).
    - **VM environment notes:** `/` was extended from `18.5 GiB` to `36.95 GiB` (LVM) and `sqlite3` was installed in the VM during `V3` Part 0.
+
+## Addendum — 2026-12-27: Cold `qwen2.5:3b` `planners.live` Run and Inferred `V4` Findings
+
+1. **Cold `qwen2.5:3b` `planners.live` (`evaluation/v3/live_unknown_3b_cold.json`, one run, `VM output, pasted by developer`):**
+   - `planners.live --disk-path /sandbox --fault unknown --model-tag qwen2.5:3b` ran after unloading `qwen2.5:3b` (`keep_alive=0`), with **RAG off** (`rag_enabled=false`).
+   - Result: `plan_source = "llm"`, `model_name = "qwen2.5:3b"`, `plan_ms = 20926.901` (~`20927 ms`, under `30000 ms`), `errors = []` (no timeout).
+   - It proposed `restart_application` on `shopapp.service` on a **healthy baseline** (`cpu_pct = 26.8%`, `ram_pct = 4.61%`, `disk_pct = 53.31%`, `process_ram_rise_pct = -0.29%`).
+   - LLM plans with `fault_type = unknown` fail Verifier **Check 3** (`ACTION_NOT_ALLOWED_FOR_FAULT`, since `unknown` is in no operation's `allowed_faults`), so they are **advisory only** and cannot pass verification.
+   - `model_digest` was `null` in the live output.
+2. **Inferred `V4` finding (inferred from V3 readings, not from a verifier run):**
+   - Under current `policy.yaml` / `VerifierSettings` Check 2 thresholds, `disk_logs` and `disk_temp_files` would be **BLOCK**ed at about `55%` disk (`disk_pct = 55.50%` / `54.63%`, `disk_growth_pct_per_min = 0.49%` / `0.36%` vs `>= 90%` or `>= 2%/min`), `memory_leak` (`shopapp.service` `ram_pct = 16.40%` vs `80.0%` placeholder) and `config_error` (`cpu_pct = 27.8%` vs `90.0%` placeholder) would be **BLOCK**ed, and `service_down` would **DEFER** (absent `busy` signal in `service_state`).
+   - Notably, `config_error` CPU (`27.8%`) was close to the healthy baseline CPU (`26.8%`).
