@@ -11,8 +11,8 @@
 - **T4 LLM Recorder**: **DONE** — signed off at `"review a sample"` gate, merged to `main` (`--no-ff`), `make check` passed (`918 passed, 8 deselected`, `97%` coverage), tagged `T4-done`.
 - **Objective 2**: **DONE** (`T3` DONE `T3-done`, `T4` DONE `T4-done`, `V3` DONE `V3-done` under [Decision 0029](docs/decisions/0029-v3-results-and-model-choice.md); `qwen2.5:3b` chosen on latency probe; no LLM plan produced by `planners.live` and `3b` untested on that path; 4 rule passes used hand-given `--fault` and do not show diagnosis; `disk_temp_files` grew below its own minimum signature `0.358%/min < 0.5%/min` testbed finding; `LLMSettings` resource-gate thresholds remain Mac placeholders).
 - **T5 Mutation List**: **DONE** — `docs/mutations.md` approved at `dfa06df` (`33` `designed` + `6` `recorded` rows), `100%` coverage on `verifier/mutations.py`, merged to `main`, tagged `T5-done`.
-- **Objective 3 (Verify)**: `T5` **DONE** (`T5-done`); `T6` **DONE** (`T6-done`); `T7` **DONE** (`T7-done`, `6ddcfae`); next is **`V4`** (real `LinuxEvidenceSource` in VM).
-- **Next Step**: **V4 design (`docs/V4_REAL_EVIDENCE_DESIGN.md`)** — **first `V4` item:** measure/replace Check 2 placeholders (`memory_leak_process_ram_pct = 80.0`, `config_error_cpu_pct = 90.0` — live V3 readings were `16.40%` and `27.8%`, so Check 2 would likely block live `memory_leak` and `config_error` plans); complete real `LinuxEvidenceSource` for verifier, resolve Check 5 `busy` signal, and run detector-on `llm_running` check. See [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Objective 3 (Verify)**: **BUILD & VM VALIDATION DONE** (`T5` DONE `T5-done`, `T6` DONE `T6-done`, `T7` DONE `T7-done` `6ddcfae`, **`V4` DONE `V4-done`** under [Decision 0030](docs/decisions/0030-v4-config-info-and-mutation-completeness.md) and [Decision 0031](docs/decisions/0031-v4-thresholds-and-busy-signal.md); Objective 3 evaluation is `V7`).
+- **Next Step**: **T8 — Explain, notify, relay** (Objective 4 Mac phase). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Build Order (Objectives)
 
@@ -22,11 +22,43 @@
 | — | Track F Dashboard | — | **DONE** (`frontend-v1`) |
 | 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **DONE** (`T3-done`, `T4-done`, `V3-done` under [Decision 0029](docs/decisions/0029-v3-results-and-model-choice.md)) |
-| 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | In progress (`T5-done`, `T6-done`, `T7-done`; **V4 next**) |
+| 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | **DONE** (`T5-done`, `T6-done`, `T7-done`, `V4-done`; evaluation is `V7`) |
 | 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** `T5` mutation list approved before 1 January 2027. Quality and gates set the pace; never weaken a test or skip a gate for a date.
+
+---
+
+## Phase V4: Verifier on Real Evidence
+- **Design & Runbook**: [docs/V4_REAL_EVIDENCE_DESIGN.md](docs/V4_REAL_EVIDENCE_DESIGN.md), [docs/V4_VM_RUNBOOK.md](docs/V4_VM_RUNBOOK.md).
+- **Decisions**: [Decision 0030](docs/decisions/0030-v4-config-info-and-mutation-completeness.md) (`config_info`, `M05`/`M14`/`M15`/`M30`/`R05` scenario completeness, `config_error_cpu_pct` removal) and [Decision 0031](docs/decisions/0031-v4-thresholds-and-busy-signal.md) (`memory_leak_process_ram_pct = 12.5`, `busy_connection_threshold = 12`).
+- **Status**: **DONE** — tagged `V4-done`; UTM snapshots `before-v4` and `v4-done`.
+- **Evidence (`evaluation/v4/`, `VM output, pasted by developer`)**:
+  - **Checks**: Part 0 VM `make check` passed (`1332 passed, 8 deselected`, `96%` coverage); Part 2 VM `make check` passed (`1334 passed, 8 deselected`, `96%` coverage); Mac `make eval-mutations` passed (`40 passed`, `39/39` mutation rows).
+  - **Part 1 — Detector & Measurements**:
+    - 100-sample `llm_detector_probe` trial (`trial_probe.json`): `status="pass"`, `mode="model"`, `llm_running_samples=4`, `during_incident_llm=0`, `during_incident_post_llm=0`, `verifier_verdict_during_llm="DEFER"`, `errors=[]`.
+    - 1000-sample `llm_detector_probe` (`llm_detector_probe.json`): `status="pass"`, `mode="model"`, `total_samples=1019`, `lower_threshold=0.1067`, `upper_threshold=0.2162`, `llm_running_samples=8`, `max_score_llm=0.1015`, `during_incident_llm=0`, `post_llm_samples=10`, `max_score_post_llm=0.1251`, `max_detection_level_post_llm=1`, `during_incident_post_llm=0`, `verifier_verdict_during_llm="DEFER"`, `errors=[]`.
+    - Normal load (`measure_normal.json`, `12 × 5s`): `shopapp.service` `ram_pct` `0.7552%` / `0.8044%` / `1.1126%` (min/med/max); TCP `:8000` connections `1.0` / `4.0` / `4.0`.
+    - `memory_leak` (`measure_memory_leak.json`, `12 × 60s`): `shopapp.service` `ram_pct` `2.5726%` / `8.8646%` / `16.0362%` (crossed `12.5%` at minute 10: `12.7975%`); TCP `:8000` connections `4.0` / `4.0` / `4.0`.
+    - `config_error` (`config_error_settings.yaml`, `config_error_sha256.txt`): `background_workers: 8`, `report_interval_s: 0.0`; `settings.yaml.bak` digest `0aa2a9306a9a2fd9558937101e54a9656c002ddde95424eea0e3f3e37c494caa` matched bare 64-char `.sha256` file.
+    - PostgreSQL units (`postgresql_units.txt`): `postgresql.service` `Type=oneshot` (`ActiveState=active`, `SubState=exited`); `postgresql@16-main.service` `Type=forking` (`ActiveState=active`, `SubState=running`).
+  - **Part 2 — Live Verifier (`evaluation/v4/part2/`)**:
+    - Healthy machine (`healthy.json`): **5/5 `BLOCK`** (`problem_is_real`: `FAIL / PROBLEM_NOT_PRESENT` on all 5 operations; `postgresql.service` Check 5 `UNKNOWN / RISK_UNKNOWN` while active).
+    - `disk_temp_files` (`disk_temp_files.json`): **`APPROVE`** (`6/6 PASS`, `disk_pct = 90.06% >= 90.0%`, `growth = 0.348%/min`).
+    - `disk_logs` (`disk_logs.json`): **`APPROVE`** (`6/6 PASS`, `disk_pct = 95.45% >= 90.0%`, `growth = 0.420%/min`).
+    - `memory_leak` (`memory_leak.json`): **`APPROVE`** (`6/6 PASS`, `process ram_pct = 16.44% >= 12.5%`, `busy = False`).
+    - `service_down` (`service_down.json`): **`APPROVE`** (`6/6 PASS`, `postgresql.service is inactive`, `busy = False`).
+    - `config_error` (`config_error.json`): **`APPROVE`** (`6/6 PASS`, `config /sandbox/app/config is invalid`, backup checksum OK).
+- **Known Limits**:
+  1. One run per fault.
+  2. Fault type given by hand (`--fault`).
+  3. Thresholds specific to this VM (`memory_leak_process_ram_pct = 12.5` assumes `12 GB` RAM / `MemoryMax=3G`; `busy_connection_threshold = 12` assumes `shopload` concurrency; `config_info()` bounds match `testbed/shopapp/config.py`).
+  4. No fix executed (`V4` is read-only verification; execution and rollback are `V5`).
+  5. `busy=True` not tested live (both normal load and `memory_leak` stayed at `1–4` connections; `busy=True` -> `BLOCK` is covered by unit tests and `M16`).
+  6. PostgreSQL wrapper unit (`postgresql.service` is `Type=oneshot` / `exited`, while `postgresql@16-main.service` holds the cluster process; `policy.yaml` unchanged).
+  7. One post-LLM sample above the lower threshold (`max_score_post_llm = 0.1251 > lower_threshold = 0.1067`, `max_detection_level_post_llm = 1`, well below `upper_threshold = 0.2162`, `during_incident_post_llm = 0`).
+  8. Disk faults approved only on the `90%` rule (`disk_temp_files` growth `0.348%/min` and `disk_logs` growth `0.420%/min`, both below `2%/min`).
 
 ---
 
