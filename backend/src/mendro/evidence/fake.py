@@ -58,3 +58,10 @@ class FakeEvidence(EvidenceSource):
         if name not in processes:
             raise EvidenceError(f"Process info not found for {name}")
         return dict(processes[name])
+
+    def config_info(self, path: str) -> dict[str, Any]:
+        self._check_timeout_or_error("config_info")
+        configs = self._scenario.get("configs", {})
+        if path not in configs:
+            raise EvidenceError(f"Config info not found for {path}")
+        return dict(configs[path])

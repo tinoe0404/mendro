@@ -1,0 +1,48 @@
+{
+  "fault_type": "config_error",
+  "operation": "rollback_config",
+  "target": "/sandbox/app/config",
+  "verdict": "APPROVE",
+  "policy_version": 1,
+  "evidence_source": "linux_verifier",
+  "checks": [
+    {
+      "check_name": "well_formed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "Plan validates"
+    },
+    {
+      "check_name": "problem_is_real",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "config /sandbox/app/config is invalid"
+    },
+    {
+      "check_name": "action_fits_fault",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "rollback_config is allowed for config_error"
+    },
+    {
+      "check_name": "target_allowed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "/sandbox/app/config is in scope"
+    },
+    {
+      "check_name": "risk_is_low",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "final risk is low (path action)"
+    },
+    {
+      "check_name": "can_be_undone",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "backup checksum matches for /sandbox/app/config"
+    }
+  ],
+  "disk_pct": 53.31296972391563,
+  "disk_growth_pct_per_min": 0.00017099017318921968
+}

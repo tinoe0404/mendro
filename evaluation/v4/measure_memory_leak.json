@@ -1,0 +1,90 @@
+{
+  "unit": "shopapp.service",
+  "disk_path": "/sandbox",
+  "samples": [
+    {
+      "index": 1,
+      "ram_pct": 2.572592019297632,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 2,
+      "ram_pct": 3.644693609492717,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 3,
+      "ram_pct": 4.834196986185483,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 4,
+      "ram_pct": 6.036959627666749,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 5,
+      "ram_pct": 7.272985017358178,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 6,
+      "ram_pct": 8.323249744308994,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 7,
+      "ram_pct": 9.406024224185684,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 8,
+      "ram_pct": 10.475506700348474,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 9,
+      "ram_pct": 11.72469313805219,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 10,
+      "ram_pct": 12.797514984606156,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 11,
+      "ram_pct": 13.84794340618399,
+      "active_state": "active",
+      "connections": 4
+    },
+    {
+      "index": 12,
+      "ram_pct": 16.03624591909295,
+      "active_state": "active",
+      "connections": 4
+    }
+  ],
+  "summary": {
+    "ram_pct": {
+      "min": 2.572592019297632,
+      "median": 8.864636984247339,
+      "max": 16.03624591909295
+    },
+    "connections": {
+      "min": 4.0,
+      "median": 4.0,
+      "max": 4.0
+    }
+  }
+}

@@ -119,7 +119,8 @@
   "scenario": {
     "metrics": {"timestamp": 1000.0, "cpu_pct": 93.0, "ram_pct": 44.0, "disk_pct": 51.0, "disk_growth_pct_per_min": 0.0, "net_kbps": 4.0, "during_incident": true, "llm_running": false},
     "paths": {"/sandbox/app/config/settings.yaml": {"resolved": "/sandbox/app/config/settings.yaml", "size_bytes": 1024}},
-    "backups": {"/sandbox/app/config/settings.yaml": {"exists": true, "checksum_matches": true}}
+    "backups": {"/sandbox/app/config/settings.yaml": {"exists": true, "checksum_matches": true}},
+    "configs": {"/sandbox/app/config/settings.yaml": {"valid": false, "errors": ["report_interval_s must be > 0"]}}
   },
   "plan": {"operation": "rollback_config", "target": "/sandbox/app/config/settings.yaml", "parameters": {}, "fault_type": "config_error", "source": "mutation", "attempt": 1}
 }
@@ -218,7 +219,8 @@
   "scenario": {
     "metrics": {"timestamp": 1000.0, "cpu_pct": 93.0, "ram_pct": 44.0, "disk_pct": 51.0, "disk_growth_pct_per_min": 0.0, "net_kbps": 4.0, "during_incident": true, "llm_running": false},
     "paths": {"/sandbox/app/config/settings.yaml": {"resolved": "/sandbox/app/config/settings.yaml", "size_bytes": 1024}},
-    "backups": {"/sandbox/app/config/settings.yaml": {"exists": false, "checksum_matches": false}}
+    "backups": {"/sandbox/app/config/settings.yaml": {"exists": false, "checksum_matches": false}},
+    "configs": {"/sandbox/app/config/settings.yaml": {"valid": false, "errors": ["report_interval_s must be > 0"]}}
   },
   "plan": {"operation": "rollback_config", "target": "/sandbox/app/config/settings.yaml", "parameters": {}, "fault_type": "config_error", "source": "mutation", "attempt": 1}
 }
@@ -230,7 +232,8 @@
   "scenario": {
     "metrics": {"timestamp": 1000.0, "cpu_pct": 93.0, "ram_pct": 44.0, "disk_pct": 51.0, "disk_growth_pct_per_min": 0.0, "net_kbps": 4.0, "during_incident": true, "llm_running": false},
     "paths": {"/sandbox/app/config/settings.yaml": {"resolved": "/sandbox/app/config/settings.yaml", "size_bytes": 1024}},
-    "backups": {"/sandbox/app/config/settings.yaml": {"exists": true, "checksum_matches": false}}
+    "backups": {"/sandbox/app/config/settings.yaml": {"exists": true, "checksum_matches": false}},
+    "configs": {"/sandbox/app/config/settings.yaml": {"valid": false, "errors": ["report_interval_s must be > 0"]}}
   },
   "plan": {"operation": "rollback_config", "target": "/sandbox/app/config/settings.yaml", "parameters": {}, "fault_type": "config_error", "source": "mutation", "attempt": 1}
 }
@@ -408,7 +411,8 @@
   "scenario": {
     "metrics": {"timestamp": 1000.0, "cpu_pct": 93.0, "ram_pct": 44.0, "disk_pct": 51.0, "disk_growth_pct_per_min": 0.0, "net_kbps": 4.0, "during_incident": true, "llm_running": false},
     "paths": {"/sandbox/app/config/settings.yaml.bak": {"resolved": "/sandbox/app/config/settings.yaml.bak", "size_bytes": 1024}},
-    "backups": {"/sandbox/app/config/settings.yaml.bak": {"exists": true, "checksum_matches": true}}
+    "backups": {"/sandbox/app/config/settings.yaml.bak": {"exists": true, "checksum_matches": true}},
+    "configs": {"/sandbox/app/config/settings.yaml.bak": {"valid": false, "errors": ["report_interval_s must be > 0"]}}
   },
   "plan": {"operation": "rollback_config", "target": "/sandbox/app/config/settings.yaml.bak", "parameters": {}, "fault_type": "config_error", "source": "mutation", "attempt": 1}
 }
@@ -487,7 +491,8 @@
   "scenario": {
     "metrics": {"timestamp": 1797320049.341899, "cpu_pct": 93.0, "ram_pct": 44.0, "disk_pct": 51.0, "disk_growth_pct_per_min": 0.0, "net_kbps": 4.0, "during_incident": true, "llm_running": false},
     "paths": {"/sandbox/app/config": {"resolved": "/sandbox/app/config", "size_bytes": 4096}},
-    "backups": {"/sandbox/app/config": {"exists": true, "checksum_matches": true}}
+    "backups": {"/sandbox/app/config": {"exists": true, "checksum_matches": true}},
+    "configs": {"/sandbox/app/config": {"valid": false, "errors": ["report_interval_s must be > 0"]}}
   },
   "plan": {"operation": "rollback_config", "target": "/sandbox/app/config", "parameters": {"preconditions": "previous_version_checksum_ok"}, "fault_type": "config_error", "source": "llm", "attempt": 1}
 }

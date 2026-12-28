@@ -1,0 +1,5 @@
+reload_interval_s: 5.0
+log_level: INFO
+background_workers: 8
+report_interval_s: 0.0
+report_payload_kb: 1

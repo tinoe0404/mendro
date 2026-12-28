@@ -160,7 +160,7 @@ def test_check_problem_is_real_memory_leak_uses_process_ram() -> None:
 
 
 def test_check_problem_is_real_memory_leak_below_threshold_fails() -> None:
-    evidence = FakeEvidence(_scenario(processes={"shopapp.service": {"ram_pct": 79.9}}))
+    evidence = FakeEvidence(_scenario(processes={"shopapp.service": {"ram_pct": 12.4}}))
     result = check_problem_is_real(
         _plan(
             operation=Operation.RESTART_APPLICATION,
@@ -223,8 +223,13 @@ def test_check_problem_is_real_service_down_active_fails() -> None:
     assert result.status is CheckStatus.FAIL
 
 
-def test_check_problem_is_real_config_error_uses_cpu() -> None:
-    evidence = FakeEvidence(_scenario(metrics=_metrics(cpu_pct=93.0)))
+def test_check_problem_is_real_config_error_uses_config_info() -> None:
+    evidence = FakeEvidence(
+        _scenario(
+            metrics=_metrics(cpu_pct=27.8),
+            configs={"/sandbox/app/config/settings.yaml": {"valid": False, "errors": ["bad"]}},
+        )
+    )
     result = check_problem_is_real(
         _plan(
             operation=Operation.ROLLBACK_CONFIG,
@@ -238,8 +243,13 @@ def test_check_problem_is_real_config_error_uses_cpu() -> None:
     assert result.status is CheckStatus.PASS
 
 
-def test_check_problem_is_real_config_error_low_cpu_fails() -> None:
-    evidence = FakeEvidence(_scenario(metrics=_metrics(cpu_pct=89.9)))
+def test_check_problem_is_real_config_error_healthy_config_fails() -> None:
+    evidence = FakeEvidence(
+        _scenario(
+            metrics=_metrics(cpu_pct=93.0),
+            configs={"/sandbox/app/config/settings.yaml": {"valid": True, "errors": []}},
+        )
+    )
     result = check_problem_is_real(
         _plan(
             operation=Operation.ROLLBACK_CONFIG,
@@ -273,8 +283,13 @@ def test_check_problem_is_real_non_finite_metric_is_unknown(field: str, value: f
     assert result.reason_code is ReasonCode.EVIDENCE_MISSING
 
 
-def test_check_problem_is_real_config_error_non_finite_cpu_is_unknown() -> None:
-    evidence = FakeEvidence(_scenario(metrics=_metrics(cpu_pct=float("nan"))))
+def test_check_problem_is_real_config_error_unreadable_is_unknown() -> None:
+    evidence = FakeEvidence(
+        _scenario(
+            metrics=_metrics(cpu_pct=27.8),
+            errors={"config_info": "Permission denied"},
+        )
+    )
     result = check_problem_is_real(
         _plan(
             operation=Operation.ROLLBACK_CONFIG,

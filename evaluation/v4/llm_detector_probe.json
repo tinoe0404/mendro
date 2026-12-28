@@ -1,0 +1,20 @@
+{
+  "status": "pass",
+  "mode": "model",
+  "reused_db": false,
+  "train_samples": 1000,
+  "max_train_samples": 2000,
+  "total_samples": 1019,
+  "lower_threshold": 0.10672876607881131,
+  "upper_threshold": 0.2162025375937485,
+  "llm_running_samples": 8,
+  "during_incident_llm": 0,
+  "max_detection_level_llm": 0,
+  "max_score_llm": 0.10154862309428592,
+  "post_llm_samples": 10,
+  "during_incident_post_llm": 0,
+  "max_detection_level_post_llm": 1,
+  "max_score_post_llm": 0.1250776217535584,
+  "verifier_verdict_during_llm": "DEFER",
+  "errors": []
+}
