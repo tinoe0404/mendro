@@ -1,0 +1,48 @@
+{
+  "fault_type": "disk_temp_files",
+  "operation": "clear_temp",
+  "target": "/sandbox/app/tmp",
+  "verdict": "APPROVE",
+  "policy_version": 1,
+  "evidence_source": "linux_verifier",
+  "checks": [
+    {
+      "check_name": "well_formed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "Plan validates"
+    },
+    {
+      "check_name": "problem_is_real",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "disk_pct 90.05745701411631 >= 90.0"
+    },
+    {
+      "check_name": "action_fits_fault",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "clear_temp is allowed for disk_temp_files"
+    },
+    {
+      "check_name": "target_allowed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "/sandbox/app/tmp is in scope"
+    },
+    {
+      "check_name": "risk_is_low",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "final risk is low (path action)"
+    },
+    {
+      "check_name": "can_be_undone",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "quarantine_writable holds for /sandbox/app/tmp"
+    }
+  ],
+  "disk_pct": 90.05745701411631,
+  "disk_growth_pct_per_min": 0.3484280643994791
+}

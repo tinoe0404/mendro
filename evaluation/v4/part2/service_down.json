@@ -1,0 +1,48 @@
+{
+  "fault_type": "service_down",
+  "operation": "restart_service",
+  "target": "postgresql.service",
+  "verdict": "APPROVE",
+  "policy_version": 1,
+  "evidence_source": "linux_verifier",
+  "checks": [
+    {
+      "check_name": "well_formed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "Plan validates"
+    },
+    {
+      "check_name": "problem_is_real",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "postgresql.service is inactive"
+    },
+    {
+      "check_name": "action_fits_fault",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "restart_service is allowed for service_down"
+    },
+    {
+      "check_name": "target_allowed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "postgresql.service is a scope unit"
+    },
+    {
+      "check_name": "risk_is_low",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "final risk is medium (postgresql.service busy=False)"
+    },
+    {
+      "check_name": "can_be_undone",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "postgresql.service is a known unit"
+    }
+  ],
+  "disk_pct": 53.35700300110297,
+  "disk_growth_pct_per_min": 0.0225249258022469
+}

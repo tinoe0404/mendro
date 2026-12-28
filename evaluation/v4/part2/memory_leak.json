@@ -1,0 +1,48 @@
+{
+  "fault_type": "memory_leak",
+  "operation": "restart_application",
+  "target": "shopapp.service",
+  "verdict": "APPROVE",
+  "policy_version": 1,
+  "evidence_source": "linux_verifier",
+  "checks": [
+    {
+      "check_name": "well_formed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "Plan validates"
+    },
+    {
+      "check_name": "problem_is_real",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "process ram_pct 16.43641380430242 >= 12.5"
+    },
+    {
+      "check_name": "action_fits_fault",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "restart_application is allowed for memory_leak"
+    },
+    {
+      "check_name": "target_allowed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "shopapp.service is a scope unit"
+    },
+    {
+      "check_name": "risk_is_low",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "final risk is medium (shopapp.service busy=False)"
+    },
+    {
+      "check_name": "can_be_undone",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "shopapp.service is a known unit"
+    }
+  ],
+  "disk_pct": 53.325153688962615,
+  "disk_growth_pct_per_min": 0.0006839572379069198
+}

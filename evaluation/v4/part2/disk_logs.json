@@ -1,0 +1,48 @@
+{
+  "fault_type": "disk_logs",
+  "operation": "rotate_logs",
+  "target": "/sandbox/app/logs",
+  "verdict": "APPROVE",
+  "policy_version": 1,
+  "evidence_source": "linux_verifier",
+  "checks": [
+    {
+      "check_name": "well_formed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "Plan validates"
+    },
+    {
+      "check_name": "problem_is_real",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "disk_pct 95.45174722333849 >= 90.0"
+    },
+    {
+      "check_name": "action_fits_fault",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "rotate_logs is allowed for disk_logs"
+    },
+    {
+      "check_name": "target_allowed",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "/sandbox/app/logs is in scope"
+    },
+    {
+      "check_name": "risk_is_low",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "final risk is low (path action)"
+    },
+    {
+      "check_name": "can_be_undone",
+      "status": "PASS",
+      "reason_code": "OK",
+      "detail": "archive_space_free holds for /sandbox/app/logs"
+    }
+  ],
+  "disk_pct": 95.45174722333849,
+  "disk_growth_pct_per_min": 0.41997234309579407
+}
