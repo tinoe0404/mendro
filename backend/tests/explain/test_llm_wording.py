@@ -157,7 +157,10 @@ def test_enabled_valid_paraphrase_populates_separate_ai_summary_and_keeps_templa
     record = _fixed_record()
     flags = LLMFlagProvider()
     transport = FakeOllamaTransport(
-        response_text="Temporary files filled the disk. Mendro cleaned them and usage dropped from 96% to 72%.",
+        response_text=(
+            "Temporary files filled the disk. "
+            "Mendro cleaned them and usage dropped from 96% to 72%."
+        ),
         flag_provider=flags,
     )
     res = build_explanation(
@@ -225,9 +228,7 @@ def test_transport_errors_fall_back_and_clear_flag(
 
 def test_grounding_rejects_invented_number() -> None:
     facts = AllowedFacts.from_record(_fixed_record())
-    check = verify_explanation_grounding(
-        "Disk usage dropped from 96% to 50% after cleanup.", facts
-    )
+    check = verify_explanation_grounding("Disk usage dropped from 96% to 50% after cleanup.", facts)
     assert check.passed is False
     assert "number" in check.reason
 
@@ -242,12 +243,18 @@ def test_grounding_rejects_polarity_flip_on_block() -> None:
 
 def test_grounding_rejects_raw_enum_and_snake_case() -> None:
     facts = AllowedFacts.from_record(_block_record())
-    assert verify_explanation_grounding(
-        "Mendro blocked this because of TARGET_PROTECTED.", facts
-    ).passed is False
-    assert verify_explanation_grounding(
-        "Mendro blocked this because clear_temp hit a protected file.", facts
-    ).passed is False
+    assert (
+        verify_explanation_grounding(
+            "Mendro blocked this because of TARGET_PROTECTED.", facts
+        ).passed
+        is False
+    )
+    assert (
+        verify_explanation_grounding(
+            "Mendro blocked this because clear_temp hit a protected file.", facts
+        ).passed
+        is False
+    )
 
 
 def test_grounding_rejects_wrong_action_name() -> None:

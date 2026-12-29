@@ -47,8 +47,10 @@ def _extract_error_code(response: httpx.Response) -> int | None:
         return None
     if isinstance(payload, dict):
         err = payload.get("error")
-        if isinstance(err, dict) and isinstance(err.get("code"), int):
-            return err["code"]
+        if isinstance(err, dict):
+            code = err.get("code")
+            if isinstance(code, int) and not isinstance(code, bool):
+                return code
     return None
 
 
@@ -99,9 +101,7 @@ class WhatsAppSender:
         self._config = config
         self._owns_client = client is None
         self._client = (
-            client
-            if client is not None
-            else httpx.Client(timeout=httpx.Timeout(config.timeout_s))
+            client if client is not None else httpx.Client(timeout=httpx.Timeout(config.timeout_s))
         )
 
     def close(self) -> None:
@@ -119,10 +119,7 @@ class WhatsAppSender:
                 error_summary="Invalid WhatsApp recipient phone number",
             )
 
-        url = (
-            f"{self._config.api_base_url.rstrip('/')}/"
-            f"{self._config.phone_number_id}/messages"
-        )
+        url = f"{self._config.api_base_url.rstrip('/')}/{self._config.phone_number_id}/messages"
         payload = {
             "messaging_product": "whatsapp",
             "to": normalized_to,

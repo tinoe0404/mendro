@@ -273,11 +273,16 @@ class RelayStorage:
                     verdict=r["verdict"],
                     outcome=r["outcome"],
                     opened_at=float(r["opened_at"]),
-                    closed_at=float(r["closed_at"]) if r["closed_at"] is not None else None,
+                    closed_at=float(r["closed_at"])
+                    if r["closed_at"] is not None
+                    else None,
                 )
                 for r in inc_rows
             ]
-        return {"machine": machine.model_dump(), "recent": [item.model_dump() for item in recent]}
+        return {
+            "machine": machine.model_dump(),
+            "recent": [item.model_dump() for item in recent],
+        }
 
     def list_counts(self, *, customer_id: str | None) -> list[IncidentCountResponse]:
         if customer_id is None:

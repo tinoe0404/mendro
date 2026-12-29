@@ -34,7 +34,7 @@ def _sign(
     body: bytes,
 ) -> dict[str, str]:
     body_hash = hashlib.sha256(body).hexdigest()
-    canonical = f"{timestamp}.{nonce}.{method}.{path}.{body_hash}".encode("utf-8")
+    canonical = f"{timestamp}.{nonce}.{method}.{path}.{body_hash}".encode()
     sig = hmac.new(secret.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
     return {
         "X-Mendro-Machine": machine_id,
@@ -45,7 +45,9 @@ def _sign(
     }
 
 
-def _build_client(tmp_path: Path, *, with_tokens: bool = True) -> tuple[TestClient, _FakeClock]:
+def _build_client(
+    tmp_path: Path, *, with_tokens: bool = True
+) -> tuple[TestClient, _FakeClock]:
     clock = _FakeClock(1700000000.0)
     machines = {
         "m-001": MachineRecord(
@@ -89,7 +91,8 @@ def test_read_routes_fail_closed_when_no_tokens_configured(tmp_path: Path) -> No
     for path in ("/machines", "/machines/m-001", "/incidents/counts"):
         assert client.get(path).status_code == 503
         assert (
-            client.get(path, headers={"Authorization": "Bearer anything"}).status_code == 503
+            client.get(path, headers={"Authorization": "Bearer anything"}).status_code
+            == 503
         )
 
 
@@ -118,7 +121,9 @@ def test_snapshot_hmac_nonce_replay_and_identity_binding(tmp_path: Path) -> None
         path="/snapshot",
         body=body,
     )
-    assert client.post("/snapshot", content=body, headers=bad_headers).status_code == 401
+    assert (
+        client.post("/snapshot", content=body, headers=bad_headers).status_code == 401
+    )
 
     # Expired timestamp -> 401
     old_headers = _sign(
@@ -130,7 +135,9 @@ def test_snapshot_hmac_nonce_replay_and_identity_binding(tmp_path: Path) -> None
         path="/snapshot",
         body=body,
     )
-    assert client.post("/snapshot", content=body, headers=old_headers).status_code == 401
+    assert (
+        client.post("/snapshot", content=body, headers=old_headers).status_code == 401
+    )
 
     # Valid send -> 200
     good_headers = _sign(
@@ -142,10 +149,14 @@ def test_snapshot_hmac_nonce_replay_and_identity_binding(tmp_path: Path) -> None
         path="/snapshot",
         body=body,
     )
-    assert client.post("/snapshot", content=body, headers=good_headers).status_code == 200
+    assert (
+        client.post("/snapshot", content=body, headers=good_headers).status_code == 200
+    )
 
     # Replayed nonce -> 409
-    assert client.post("/snapshot", content=body, headers=good_headers).status_code == 409
+    assert (
+        client.post("/snapshot", content=body, headers=good_headers).status_code == 409
+    )
 
     # Body machine_id mismatch with signer -> 403
     mismatch_payload = dict(payload, machine_id="m-002")
@@ -159,7 +170,12 @@ def test_snapshot_hmac_nonce_replay_and_identity_binding(tmp_path: Path) -> None
         path="/snapshot",
         body=mismatch_body,
     )
-    assert client.post("/snapshot", content=mismatch_body, headers=mismatch_headers).status_code == 403
+    assert (
+        client.post(
+            "/snapshot", content=mismatch_body, headers=mismatch_headers
+        ).status_code
+        == 403
+    )
 
     # Spoofed customer_id / extra raw telemetry rejected -> 422
     spoof_body = json.dumps(dict(payload, customer_id="cust-b")).encode("utf-8")
@@ -172,10 +188,15 @@ def test_snapshot_hmac_nonce_replay_and_identity_binding(tmp_path: Path) -> None
         path="/snapshot",
         body=spoof_body,
     )
-    assert client.post("/snapshot", content=spoof_body, headers=spoof_headers).status_code == 422
+    assert (
+        client.post("/snapshot", content=spoof_body, headers=spoof_headers).status_code
+        == 422
+    )
 
 
-def test_alert_monotonic_upsert_no_double_count_and_week_bucketing(tmp_path: Path) -> None:
+def test_alert_monotonic_upsert_no_double_count_and_week_bucketing(
+    tmp_path: Path,
+) -> None:
     client, clock = _build_client(tmp_path)
     ts = int(clock.now())
     # Opened two weeks earlier: 2023-11-01 (Monday of that week is 2023-10-30)
@@ -244,17 +265,25 @@ def test_alert_monotonic_upsert_no_double_count_and_week_bucketing(tmp_path: Pat
         path="/snapshot",
         body=snap_body,
     )
-    assert client.post("/snapshot", content=snap_body, headers=snap_headers).status_code == 200
+    assert (
+        client.post("/snapshot", content=snap_body, headers=snap_headers).status_code
+        == 200
+    )
 
     machine_detail = client.get("/machines/m-001", headers=owner_headers).json()
     assert len(machine_detail["recent"]) == 1
     assert machine_detail["recent"][0]["outcome"] == "fixed"
 
 
-def test_scoping_ignores_client_headers_and_hides_recent_from_admin(tmp_path: Path) -> None:
+def test_scoping_ignores_client_headers_and_hides_recent_from_admin(
+    tmp_path: Path,
+) -> None:
     client, clock = _build_client(tmp_path)
     ts = int(clock.now())
-    for mid, secret, nonce in (("m-001", "secret-a", "s1"), ("m-002", "secret-b", "s2")):
+    for mid, secret, nonce in (
+        ("m-001", "secret-a", "s1"),
+        ("m-002", "secret-b", "s2"),
+    ):
         body = json.dumps(
             {
                 "machine_id": mid,
@@ -273,7 +302,9 @@ def test_scoping_ignores_client_headers_and_hides_recent_from_admin(tmp_path: Pa
             path="/snapshot",
             body=body,
         )
-        assert client.post("/snapshot", content=body, headers=headers).status_code == 200
+        assert (
+            client.post("/snapshot", content=body, headers=headers).status_code == 200
+        )
 
     # Owner A tries to spoof X-Customer-Id / X-Role headers
     owner_headers = {

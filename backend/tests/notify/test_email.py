@@ -59,9 +59,7 @@ class _StubSMTPHandler(socketserver.StreamRequestHandler):
             upper = line.strip().upper()
             if upper.startswith("EHLO") or upper.startswith("HELO"):
                 self.wfile.write(b"250 mendro-stub\r\n")
-            elif upper.startswith("MAIL FROM:"):
-                self.wfile.write(b"250 OK\r\n")
-            elif upper.startswith("RCPT TO:"):
+            elif upper.startswith("MAIL FROM:") or upper.startswith("RCPT TO:"):
                 self.wfile.write(b"250 OK\r\n")
             elif upper == "DATA":
                 in_data = True

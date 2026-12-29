@@ -84,12 +84,15 @@ def _migration_v3(conn: sqlite3.Connection) -> None:
       {COL_OUTBOX_ID}               INTEGER PRIMARY KEY AUTOINCREMENT,
       {COL_OUTBOX_IDEMPOTENCY_KEY}  TEXT    NOT NULL UNIQUE,
       {COL_OUTBOX_INCIDENT_ID}      TEXT,
-      {COL_OUTBOX_CHANNEL}          TEXT    NOT NULL CHECK ({COL_OUTBOX_CHANNEL} IN ('email', 'whatsapp')),
+      {COL_OUTBOX_CHANNEL}          TEXT    NOT NULL
+        CHECK ({COL_OUTBOX_CHANNEL} IN ('email', 'whatsapp')),
       {COL_OUTBOX_RECIPIENT}        TEXT    NOT NULL,
       {COL_OUTBOX_SUBJECT}          TEXT,
       {COL_OUTBOX_MESSAGE}          TEXT    NOT NULL,
-      {COL_OUTBOX_STATUS}           TEXT    NOT NULL CHECK ({COL_OUTBOX_STATUS} IN ('queued', 'sent', 'failed')),
-      {COL_OUTBOX_ERROR_KIND}       TEXT    CHECK ({COL_OUTBOX_ERROR_KIND} IN ('transient', 'credential', 'config', 'permanent')),
+      {COL_OUTBOX_STATUS}           TEXT    NOT NULL
+        CHECK ({COL_OUTBOX_STATUS} IN ('queued', 'sent', 'failed')),
+      {COL_OUTBOX_ERROR_KIND}       TEXT
+        CHECK ({COL_OUTBOX_ERROR_KIND} IN ('transient', 'credential', 'config', 'permanent')),
       {COL_OUTBOX_ATTEMPTS}         INTEGER NOT NULL DEFAULT 0 CHECK ({COL_OUTBOX_ATTEMPTS} >= 0),
       {COL_OUTBOX_NEXT_RETRY_AT}    REAL,
       {COL_OUTBOX_LAST_ERROR}       TEXT,

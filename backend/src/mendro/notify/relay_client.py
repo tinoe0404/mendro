@@ -39,7 +39,7 @@ def sign_relay_request(
 ) -> dict[str, str]:
     """Return HMAC-SHA256 signing headers for a relay write request."""
     body_hash = hashlib.sha256(body).hexdigest()
-    canonical = f"{timestamp}.{nonce}.{method.upper()}.{path}.{body_hash}".encode("utf-8")
+    canonical = f"{timestamp}.{nonce}.{method.upper()}.{path}.{body_hash}".encode()
     signature = hmac.new(shared_secret.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
     return {
         "X-Mendro-Machine": machine_id,

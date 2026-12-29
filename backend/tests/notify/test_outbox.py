@@ -109,8 +109,7 @@ def test_online_but_transient_and_unknown_errors_never_fail(tmp_path: Path) -> N
     repo = SqliteOutboxRepository(tmp_path / "mendro.db")
     conn = FakeConnectivity(online=True)
     failures: list[SendResult | Exception] = [
-        SendResult(ok=False, error_kind="transient", error_summary="timeout")
-        for _ in range(10)
+        SendResult(ok=False, error_kind="transient", error_summary="timeout") for _ in range(10)
     ] + [RuntimeError("unexpected boom")]
     sender = FakeSender("email", failures)
     cfg = NotifySettings(base_backoff_s=30.0, max_backoff_s=300.0)

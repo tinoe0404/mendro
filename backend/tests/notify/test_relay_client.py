@@ -60,7 +60,7 @@ def test_relay_client_signs_snapshot_and_alert_headers() -> None:
         assert req.headers["X-Mendro-Timestamp"] == "1700000000"
         assert req.headers["X-Mendro-Nonce"] == expected_nonce
         body_hash = hashlib.sha256(req.content).hexdigest()
-        canonical = f"1700000000.{expected_nonce}.POST.{expected_path}.{body_hash}".encode("utf-8")
+        canonical = f"1700000000.{expected_nonce}.POST.{expected_path}.{body_hash}".encode()
         expected_sig = hmac.new(b"super-secret-key", canonical, hashlib.sha256).hexdigest()
         assert req.headers["X-Mendro-Signature"] == expected_sig
         parsed = json.loads(req.content.decode("utf-8"))

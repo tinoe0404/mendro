@@ -12,7 +12,7 @@
 - **Objective 2**: **DONE** (`T3` DONE `T3-done`, `T4` DONE `T4-done`, `V3` DONE `V3-done` under [Decision 0029](docs/decisions/0029-v3-results-and-model-choice.md); `qwen2.5:3b` chosen on latency probe; no LLM plan produced by `planners.live` and `3b` untested on that path; 4 rule passes used hand-given `--fault` and do not show diagnosis; `disk_temp_files` grew below its own minimum signature `0.358%/min < 0.5%/min` testbed finding; `LLMSettings` resource-gate thresholds remain Mac placeholders).
 - **T5 Mutation List**: **DONE** — `docs/mutations.md` approved at `dfa06df` (`33` `designed` + `6` `recorded` rows), `100%` coverage on `verifier/mutations.py`, merged to `main`, tagged `T5-done`.
 - **Objective 3 (Verify)**: **BUILD & VM VALIDATION DONE** (`T5` DONE `T5-done`, `T6` DONE `T6-done`, `T7` DONE `T7-done` `6ddcfae`, **`V4` DONE `V4-done`** under [Decision 0030](docs/decisions/0030-v4-config-info-and-mutation-completeness.md) and [Decision 0031](docs/decisions/0031-v4-thresholds-and-busy-signal.md); Objective 3 evaluation is `V7`).
-- **Next Step**: **T8 — Explain, notify, relay** (Objective 4 Mac phase). See [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Next Step**: **T8 — Explain, notify, relay** (Objective 4 Mac phase) — **READY FOR REVIEW** on branch `phase-T8-explain-notify` (`make check`: `1407 passed, 8 deselected`, `95%`; `relay`: `5 passed`; frontend: `71` files / `593 passed`). See [docs/T8_EXPLAIN_NOTIFY_DESIGN.md](docs/T8_EXPLAIN_NOTIFY_DESIGN.md).
 
 ## Build Order (Objectives)
 
@@ -23,10 +23,33 @@
 | 1. Collect and detect | T1 Collector, T2 Detector | V0 VM ready, V1 Test app, V2 Live collection | **CLOSED under Decision 0019, tag `V2-run-complete`; `0012` criteria not met; findings parked (retrain exclusion `0008` D18, `memory_leak` and `config_error` features, disk fault rates)** |
 | 2. Plan | T3 Matcher, T4 LLM recorder | V3 Live planning | **DONE** (`T3-done`, `T4-done`, `V3-done` under [Decision 0029](docs/decisions/0029-v3-results-and-model-choice.md)) |
 | 3. Verify | T5 Mutation list, T6 Verifier, T7 Baselines | V4 Verifier on real evidence | **DONE** (`T5-done`, `T6-done`, `T7-done`, `V4-done`; evaluation is `V7`) |
-| 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | Not started |
+| 4. Execute, explain, alert | T8 Explain/notify | V5 Executor, V6 Owner-facing | T8 ready for review (`phase-T8-explain-notify`); V5/V6 not started |
 | Closing | — | V7 Evaluation, V8 Hardening | Not started |
 
 **Schedule guard:** `T5` mutation list approved before 1 January 2027. Quality and gates set the pace; never weaken a test or skip a gate for a date.
+
+---
+
+## Phase T8: Explain, Notify, and Relay
+- **Design**: [docs/T8_EXPLAIN_NOTIFY_DESIGN.md](docs/T8_EXPLAIN_NOTIFY_DESIGN.md) (approved at `651989e` with amendments A & B in `bb5e0a2`).
+- **Status**: **All tasks `T8-1`–`T8-12` complete on `phase-T8-explain-notify` — awaiting developer review before merge/tag**. No push, merge, tag, or package install performed.
+- **Delivered**:
+  - `T8-1`–`T8-3`: single-source `wording.json` (18 `ReasonCode` + 9 outcomes + 3 reversible undo sentences), `explain/reason_codes.py`, frontend contract test (`frontend/tests/reason-code-wording.test.ts`), `reasonCodes.ts` alignment, `IncidentRecord` (local to `mendro.explain` per D7), and deterministic `build_template_explanation()`.
+  - `T8-4`: `ExplainSettings`, `NotifySettings`, `RelaySettings` in `config/settings.py`; optional AI wording (`ai_summary`, `ai_label="AI-written"`, off by default) and grounding checks in `explain/llm_wording.py` (reusing `OllamaTransport`, `ResourceGate`, `LLMFlagProvider`; `make arch` `13/13` kept).
+  - `T8-5`: SQLite `_migration_v3` (`notification_outbox` with `error_kind IN ('transient', 'credential', 'config', 'permanent')`) and `SqliteOutboxRepository`.
+  - `T8-6`: `mask_recipient()`, `ConnectivityProbe`, `FakeConnectivity`, `should_enqueue_alert()` (skips `APPROVE` only), `OutboxDispatcher` (capped backoff, transient/unrecognised never fail, credential/config pauses clear on restart).
+  - `T8-7`: `smtplib` `EmailSender` tested against stdlib loopback `socketserver` SMTP stub (zero new packages).
+  - `T8-8`: `httpx` `WhatsAppSender` always sending Utility template messages (`200` = accepted, not delivered; non-recipient `400`/`404` stay `queued` as `config`; only clear invalid-recipient errors are `permanent`).
+  - `T8-9`: standalone read-only HMAC-signed FastAPI `relay/` (real shared secret, nonce replay table, `machine_id` binding, registry-derived `customer_id`, monotonic `updated_at` upsert without double-counting, `week_start` from `opened_at`, fail-closed read tokens `503`/`401`, no client scoping headers, no raw telemetry/AI/commands).
+  - `T8-10`: HMAC-signing agent `RelayClient` (`notify/relay_client.py`; live loop & deployment deferred to V6).
+  - `T8-11`: end-to-end test `IncidentRecord` -> official template -> offline outbox -> online -> local SMTP stub (verifying AI paraphrase is never sent in alerts).
+  - `T8-12`: `backend/pyproject.toml` mypy overrides (`mendro.explain.*`, `mendro.notify.*`), `backend/.env.example` placeholders, ruff formatting, and full checks.
+- **Verification**:
+  - `make check`: `ruff check` passed, `290 files already formatted`, `mypy --strict` (`141` files) & `mypy` (`289` files) clean, `import-linter` (`13 kept, 0 broken`), `1407 passed, 8 deselected` (`95%` total coverage).
+  - `relay/tests/test_relay.py`: `5 passed`; `mypy relay`: `Success: no issues found in 6 source files`.
+  - `npm --prefix frontend test`: `71` test files, `593 passed`.
+  - *Note:* `test_email.py` and `test_explain_notify_e2e.py` use real loopback `127.0.0.1:0` sockets; inside a network-restricted sandbox they must be run with loopback enabled.
+- **Note for V6**: `_FAULT_SENTENCES` and `_OPERATION_NAMES` in `explain/templates.py` mirror `frontend/src/lib/names.ts` and can move into `wording.json` later if desired; `relay` login/rate-limiting and live `RelayClient` scheduling belong to V6 / Decision `0007`.
 
 ---
 

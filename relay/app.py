@@ -47,7 +47,7 @@ def compute_signature(
 ) -> str:
     """Compute hex HMAC-SHA256 signature for an agent-to-relay request."""
     body_hash = hashlib.sha256(body).hexdigest()
-    canonical = f"{timestamp}.{nonce}.{method}.{path}.{body_hash}".encode("utf-8")
+    canonical = f"{timestamp}.{nonce}.{method}.{path}.{body_hash}".encode()
     return hmac.new(secret.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
 
 
@@ -84,7 +84,9 @@ def create_app(
 
         now = clock()
         if abs(now - float(ts_int)) > skew_s:
-            raise HTTPException(status_code=401, detail="Timestamp outside allowed window")
+            raise HTTPException(
+                status_code=401, detail="Timestamp outside allowed window"
+            )
 
         expected = compute_signature(
             secret=record.secret,
@@ -131,7 +133,9 @@ def create_app(
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=exc.errors()) from exc
         if payload.machine_id != record.machine_id:
-            raise HTTPException(status_code=403, detail="machine_id does not match signer")
+            raise HTTPException(
+                status_code=403, detail="machine_id does not match signer"
+            )
         storage.upsert_snapshot(
             payload,
             customer_id=record.customer_id,
@@ -148,14 +152,18 @@ def create_app(
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=exc.errors()) from exc
         if payload.machine_id != record.machine_id:
-            raise HTTPException(status_code=403, detail="machine_id does not match signer")
+            raise HTTPException(
+                status_code=403, detail="machine_id does not match signer"
+            )
         return storage.upsert_alert(payload, customer_id=record.customer_id)
 
     @app.get("/machines")
     def get_machines(request: Request) -> list[dict[str, Any]]:
         token = _require_read_token(request)
         scoped_customer = None if token.role == "admin" else token.customer_id
-        return [m.model_dump() for m in storage.list_machines(customer_id=scoped_customer)]
+        return [
+            m.model_dump() for m in storage.list_machines(customer_id=scoped_customer)
+        ]
 
     @app.get("/machines/{machine_id}")
     def get_machine(machine_id: str, request: Request) -> dict[str, Any]:
@@ -175,6 +183,8 @@ def create_app(
     def get_incident_counts(request: Request) -> list[dict[str, Any]]:
         token = _require_read_token(request)
         scoped_customer = None if token.role == "admin" else token.customer_id
-        return [c.model_dump() for c in storage.list_counts(customer_id=scoped_customer)]
+        return [
+            c.model_dump() for c in storage.list_counts(customer_id=scoped_customer)
+        ]
 
     return app

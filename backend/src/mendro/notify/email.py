@@ -100,7 +100,9 @@ class EmailSender:
 
     def _open_client(self) -> Any:
         if self._smtp_factory is not None:
-            return self._smtp_factory(self._config.host, self._config.port, timeout=self._config.timeout_s)
+            return self._smtp_factory(
+                self._config.host, self._config.port, timeout=self._config.timeout_s
+            )
         if self._config.tls_mode == "ssl":
             return smtplib.SMTP_SSL(
                 self._config.host,

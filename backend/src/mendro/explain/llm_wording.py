@@ -84,8 +84,9 @@ class AllowedFacts:
             reason_codes.append(ReasonCode.RESOURCES_INSUFFICIENT)
         if record.decision is not None:
             for result in record.decision.results:
-                if result.reason_code is not ReasonCode.OK and result.reason_code not in reason_codes:
-                    reason_codes.append(result.reason_code)
+                rc = result.reason_code
+                if rc is not ReasonCode.OK and rc not in reason_codes:
+                    reason_codes.append(rc)
 
         operation = record.plan.operation if record.plan is not None else None
         return cls(

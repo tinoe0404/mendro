@@ -40,7 +40,9 @@ class _FakeTransport:
         keep_alive: int | str,
     ) -> LLMGenerationResult:
         return LLMGenerationResult(
-            raw_text="AI PARAPHRASE: Mendro blocked this fix because it would touch a protected file.",
+            raw_text=(
+                "AI PARAPHRASE: Mendro blocked this fix because it would touch a protected file."
+            ),
             model_name=model_tag,
         )
 
@@ -172,8 +174,7 @@ def test_incident_to_explanation_to_offline_outbox_to_smtp_stub(tmp_path: Path) 
             assert isinstance(decoded, bytes)
             body_text = decoded.decode("utf-8")
             assert (
-                "Mendro did not run this fix because it would touch a protected file."
-                in body_text
+                "Mendro did not run this fix because it would touch a protected file." in body_text
             )
             assert "AI PARAPHRASE" not in body_text
             assert repo.list_all()[0].status == "sent"
