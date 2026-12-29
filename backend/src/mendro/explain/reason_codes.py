@@ -47,10 +47,11 @@ class ReasonCodeWording:
 
 @dataclass(frozen=True)
 class OutcomeWording:
-    """Owner-facing text and urgency flag for an outcome key."""
+    """Owner-facing text, optional follow-up, and urgency flag for an outcome key."""
 
     owner: str
     urgent: bool
+    follow_up: str | None = None
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,10 @@ def _parse_outcomes(raw_section: Any) -> dict[str, OutcomeWording]:
         urgent = entry.get("urgent")
         if not isinstance(urgent, bool):
             raise WordingError(f"Expected boolean for 'outcomes.{key}.urgent' in wording.json")
-        parsed[key] = OutcomeWording(owner=owner, urgent=urgent)
+        follow_up = entry.get("follow_up")
+        if follow_up is not None:
+            follow_up = _require_non_empty_str(follow_up, f"outcomes.{key}.follow_up")
+        parsed[key] = OutcomeWording(owner=owner, urgent=urgent, follow_up=follow_up)
     return parsed
 
 

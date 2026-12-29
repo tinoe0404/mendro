@@ -92,6 +92,12 @@ def test_fix_failed_asks_owner_to_check_computer() -> None:
     assert "check this computer" in text.lower()
 
 
+def test_rolled_back_has_check_computer_follow_up() -> None:
+    entry = get_outcome_wording("rolled_back")
+    assert entry.owner == "The fix did not solve the problem."
+    assert entry.follow_up == "Please check this computer."
+
+
 def test_not_run_states_nothing_was_run() -> None:
     text = get_outcome_wording("not_run").owner
     assert "did not run" in text.lower()

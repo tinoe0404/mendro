@@ -104,6 +104,7 @@
     },
     "rolled_back": {
       "owner": "The fix did not solve the problem.",
+      "follow_up": "Please check this computer.",
       "urgent": false
     },
     "undo_failed": {
