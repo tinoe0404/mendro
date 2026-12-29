@@ -129,6 +129,9 @@ class Settings:
         self.matcher: MatcherSettings = MatcherSettings()
         self.llm: LLMSettings = LLMSettings()
         self.verifier: VerifierSettings = VerifierSettings()
+        self.explain: ExplainSettings = ExplainSettings()
+        self.notify: NotifySettings = NotifySettings()
+        self.relay: RelaySettings = RelaySettings()
 
     def is_sandbox_configured(self) -> bool:
         return bool(self.sandbox_root and self.sandbox_root.strip())
@@ -314,6 +317,73 @@ class LLMSettings(BaseModel):
         keep_alive = self.probe_keep_alive.strip()
         if not keep_alive or keep_alive == "0":
             raise ValueError("probe_keep_alive must be a positive keep_alive value")
+        return self
+
+
+class ExplainSettings(BaseModel):
+    """Configuration settings for Phase T8 explanation generation."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # Off by default: fixed template is always the official explanation and alert text.
+    llm_wording_enabled: bool = Field(default=False)
+    llm_timeout_s: float = Field(default=15.0)
+    max_ai_summary_chars: int = Field(default=600)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "ExplainSettings":
+        """Validate explain timing and length bounds."""
+        if self.llm_timeout_s <= 0:
+            raise ValueError("llm_timeout_s must be greater than 0")
+        if self.max_ai_summary_chars < 10:
+            raise ValueError("max_ai_summary_chars must be at least 10")
+        return self
+
+
+class NotifySettings(BaseModel):
+    """Configuration settings for Phase T8 outbox retry and delivery."""
+
+    model_config = ConfigDict(frozen=True)
+
+    base_backoff_s: float = Field(default=30.0)
+    max_backoff_s: float = Field(default=3600.0)
+    credential_backoff_s: float = Field(default=3600.0)
+    send_timeout_s: float = Field(default=10.0)
+    max_response_bytes: int = Field(default=65_536)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "NotifySettings":
+        """Validate backoff and HTTP bounds."""
+        if self.base_backoff_s <= 0:
+            raise ValueError("base_backoff_s must be greater than 0")
+        if self.max_backoff_s < self.base_backoff_s:
+            raise ValueError("max_backoff_s must be greater than or equal to base_backoff_s")
+        if self.credential_backoff_s <= 0:
+            raise ValueError("credential_backoff_s must be greater than 0")
+        if self.send_timeout_s <= 0:
+            raise ValueError("send_timeout_s must be greater than 0")
+        if self.max_response_bytes <= 0:
+            raise ValueError("max_response_bytes must be greater than 0")
+        return self
+
+
+class RelaySettings(BaseModel):
+    """Configuration settings for agent-to-relay signing (deployment deferred to V6)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    relay_url: str = Field(default="")
+    machine_id: str = Field(default="")
+    connect_timeout_s: float = Field(default=5.0)
+    read_timeout_s: float = Field(default=10.0)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "RelaySettings":
+        """Validate relay client timeout bounds."""
+        if self.connect_timeout_s <= 0:
+            raise ValueError("connect_timeout_s must be greater than 0")
+        if self.read_timeout_s <= 0:
+            raise ValueError("read_timeout_s must be greater than 0")
         return self
 
 
