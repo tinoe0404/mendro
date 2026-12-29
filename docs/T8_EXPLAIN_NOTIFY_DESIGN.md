@@ -42,7 +42,7 @@ Everything T8 touches as of tag `V4-done` (`main` at `e4b1909`):
 
 - **Single source of truth (D2):** one committed JSON file, `backend/src/mendro/explain/wording.json`, holds:
   1. every `ReasonCode` (all 18 values in `backend/src/mendro/models/enums.py`) with `owner` and `technical` strings, and
-  2. every outcome (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`, `fixed`, `fix_failed`, `rolled_back`, `undo_failed`) with its `owner` string and `urgent` flag.
+  2. every outcome (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`, `not_run`, `fixed`, `fix_failed`, `rolled_back`, `undo_failed`) with its `owner` string and `urgent` flag.
 - Python (`backend/src/mendro/explain/reason_codes.py`) loads and validates `wording.json` at import time (asserting exact key parity with `ReasonCode` and outcome keys).
 - The frontend test (`frontend/tests/reason-code-wording.test.ts`) reads `backend/src/mendro/explain/wording.json` directly (no Python execution needed in `npm test`) and asserts exact string parity with `REASON_CODE_DESCRIPTIONS` in `frontend/src/lib/reasonCodes.ts`.
 - **Owner-facing sentences (D1):**
@@ -83,12 +83,28 @@ Everything T8 touches as of tag `V4-done` (`main` at `e4b1909`):
 | `BLOCK` | Verifier (`T6`/`V4`) | No | Mendro blocked the proposed fix because it did not pass all safety checks. |
 | `DEFER` | Verifier (`T6`/`V4`) | No | Mendro held the fix and ran nothing because the safety checks could not be completed. |
 | `no_plan` | Planner chain (`T3`/`T4`/`V3`) | No | Mendro noticed an issue but could not prepare a safe automatic fix, so nothing was changed. |
+| `not_run` | **`execute_guard` (`T6`/`V5`)** | No | Mendro approved this fix earlier, but did not run it because the safety check before running refused it. |
 | `fixed` | **Executor (`V5`)** | No | Mendro ran the approved fix and confirmed the problem is cleared. |
-| `fix_failed` | **Executor (`V5`)** | No | The approved fix ran, but the problem did not clear. |
-| `rolled_back` | **Executor (`V5`)** | No | The fix did not solve the problem, so Mendro put things back to how they were and asks you to check the machine. |
+| `fix_failed` | **Executor (`V5`)** | No | The approved fix ran, but the problem did not clear. Please check this computer. |
+| `rolled_back` | **Executor (`V5`)** | No | The fix did not solve the problem. *[Action-specific undo sentence — see Section 1.4.]* Please check this computer. |
 | `undo_failed` | **Executor (`V5`)** | **Yes (urgent)** | Urgent: the fix did not solve the problem, and Mendro could not undo it cleanly. Please check this computer right away. |
 
-*Note on V5 outcomes:* **V5 produces** `fixed`, `fix_failed` (when `check()` fails and rollback is not applicable or before undo completes), `rolled_back` (when `check()` fails and `undo()` succeeds), and `undo_failed` (when `undo()` fails or raises an error — always marked `urgent=True`). The earlier four outcomes (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`) are produced before execution by the planner/verifier.
+*Notes:*
+- **For `not_run` (`execute_guard` refused):** the template always says nothing was run and appends the exact Section 1.2 `owner` sentence for the refusing `ReasonCode` (`APPROVAL_EXPIRED`, `APPROVAL_TAMPERED`, `TARGET_CHANGED`, or the failing/unknown re-verify check).
+- **V5 produces:** `not_run` (when `execute_guard` refuses before `do()`), `fixed`, `fix_failed` (defined below), `rolled_back`, and `undo_failed` (urgent). The earlier four outcomes (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`) are produced before execution by the planner/verifier.
+- **Exact definition of `fix_failed`:** the approved fix ran (`do()` executed), the post-action `check()` failed (fault did not clear or something else got worse), **and** no undo step ran or applied (for example, `restart_application` / `restart_service` where a restart cannot be undone). When an undo step *was* attempted and succeeded, the outcome is `rolled_back`. When an undo step *was* attempted and failed or raised an error, the outcome is `undo_failed` (urgent).
+
+### 1.4 What Undo Really Does (All 5 Actions from `policy.yaml`)
+
+Mendro must **never** say *"put things back"* when that is not true (in particular for restarts):
+
+| Operation | `policy.yaml` `recovery_step` | What undo really does | Can say *"put things back"*? | `rolled_back` undo sentence |
+| --- | --- | --- | --- | --- |
+| `clear_temp` | `restore_from_quarantine` | Moves quarantined files back using the manifest. | Yes | Mendro put the temporary files back from quarantine. |
+| `rotate_logs` | `restore_from_archive` | Restores the log file from the compressed archive. | Yes | Mendro put the previous log file back from the archive. |
+| `rollback_config` | `restore_current_copy` | Restores the saved copy of the config file from before the rollback. | Yes | Mendro put the previous settings file back. |
+| `restart_application` | `restart_previous_state` | Restarts `shopapp.service` again; **cannot restore lost in-memory state** (cache or active sessions). | **No** | Mendro restarted the application again, though a restart cannot restore lost in-memory data. |
+| `restart_service` | `restart_again_or_report` | Retries restarting `postgresql.service` or reports to the owner; **cannot undo a restart that already happened**. | **No** | Mendro tried restarting the database service again, though a restart cannot undo the earlier restart. |
 
 ---
 
@@ -107,7 +123,7 @@ An explanation is built strictly from structured data — never from raw logs or
 | `closed_at` | `float \| None` | POSIX seconds when closed/resolved | Yes (frontend only; no backend `Incident`) |
 | `plan` | `FixPlan \| None` | Proposed fix (`operation`, `target`, `parameters`, `fault_type`, `source`, `attempt`) | Yes (`core.FixPlan`) |
 | `decision` | `Decision \| None` | Verifier verdict (`verdict`, 6 `CheckResult` items, `policy_version`, `decided_at`) | Yes (`core.Decision`, `core.CheckResult`) |
-| `outcome_key` | `APPROVE \| BLOCK \| DEFER \| no_plan \| fixed \| fix_failed \| rolled_back \| undo_failed` | Outcome from planner/verifier or V5 executor | **No** (T8 local model) |
+| `outcome_key` | `APPROVE \| BLOCK \| DEFER \| no_plan \| not_run \| fixed \| fix_failed \| rolled_back \| undo_failed` | Outcome from planner/verifier, `execute_guard`, or V5 executor | **No** (T8 local model) |
 | `before_sample` | `Sample \| None` | Metric snapshot before execution | Yes (`core.Sample`) |
 | `after_sample` | `Sample \| None` | Metric snapshot after execution | Yes (`core.Sample`) |
 | `rolled_back` | `bool` | Whether executor triggered undo | **No** (frontend `Execution.rolled_back` only) |
@@ -124,7 +140,7 @@ An explanation is built strictly from structured data — never from raw logs or
 When V5 adds the executor and outcome check, it must populate and pass to `explain`:
 1. `before_sample: Sample` (captured right before `do()`).
 2. `after_sample: Sample | None` (captured after settle window when running `check()`).
-3. Outcome mapping: `fixed`, `fix_failed`, `rolled_back`, or `undo_failed` (urgent). *(Mapping into frontend `Execution.outcome` — which currently only has `'fixed' | 'failed_rolled_back' | 'not_run'` — is reconciled in Decision `0007` / V6.)*
+3. Outcome mapping: `not_run` (`execute_guard` refused), `fixed`, `fix_failed`, `rolled_back`, or `undo_failed` (urgent). *(Mapping into frontend `Execution.outcome` — which currently only has `'fixed' | 'failed_rolled_back' | 'not_run'` — is reconciled in Decision `0007` / V6.)*
 4. `rolled_back: bool` and `rollback_succeeded: bool | None`.
 5. `started_at: float` and `finished_at: float` (POSIX seconds, injected clock).
 6. Resolved target string used at execution time (already carried by `Approval.resolved_target`).
@@ -177,7 +193,9 @@ Before populating `ai_summary`, `verify_explanation_grounding(candidate: str, fa
    - If `outcome_key == "APPROVE"` or `"fixed"`, forbid `"blocked"`, `"stopped"`, `"deferred"`, `"held"`, `"did not run"`, `"failed"`.
    - If `outcome_key == "BLOCK"`, require a refusal word (`"blocked"`, `"stopped"`, `"did not run"`, `"refused"`) and forbid `"approved"`, `"fixed"`, `"succeeded"`.
    - If `outcome_key == "DEFER"`, require a hold word (`"deferred"`, `"held"`, `"waiting"`, `"did not run"`) and forbid `"approved"`, `"fixed"`.
-   - If `outcome_key == "rolled_back"`, require undo wording (`"put things back"`, `"rolled back"`, `"undone"`, `"reverted"`).
+   - If `outcome_key == "not_run"`, require `"did not run"` / `"refused"` and forbid `"fixed"` / `"succeeded"`.
+   - If `outcome_key == "fix_failed"`, require `"did not clear"` / `"failed"` and `"check"`, and forbid `"fixed"` / `"succeeded"`.
+   - If `outcome_key == "rolled_back"`: for file/config actions (`clear_temp`, `rotate_logs`, `rollback_config`) require undo wording (`"put ... back"`, `"rolled back"`, `"undone"`, `"reverted"`); for restart actions (`restart_application`, `restart_service`) forbid `"put things back"` / `"restored previous data"`.
    - If `outcome_key == "undo_failed"`, require failure/attention wording (`"could not undo"`, `"check"`, `"urgent"`, `"manual"`) and forbid `"put things back"` / `"fixed"`.
 4. **No wrong action names:** If `candidate` mentions any known phrase from the 5 `OPERATION_NAMES`, it must match `facts.operation_name` (and if `facts.plan is None`, no operation may be claimed as run).
 5. **No raw enum / jargon leakage:** Reject any uppercase token matching a `ReasonCode` or `Verdict` literal, or any `snake_case` identifier (`[a-z]+_[a-z]+`).
@@ -234,15 +252,16 @@ CREATE INDEX idx_outbox_status_retry
 
 ```text
   enqueue() ──► queued
-                  ├──(send ok)──────────────────────────────────────► sent
-                  ├──(network / timeout / 429 / 5xx / 4xx SMTP)─────► queued  (error_kind='transient',  capped backoff, NEVER fails)
-                  ├──(bad password / expired token / 401 / 403)─────► queued  (error_kind='credential', capped backoff, surfaced as attention needed)
-                  └──(invalid recipient / malformed payload)────────► failed  (error_kind='permanent',  no retry)
+                  ├──(send ok / provider accepted)──────────────────► sent
+                  ├──(network / timeout / 429 / 5xx / 4xx SMTP /
+                  │   ANY unrecognised error)───────────────────────► queued  (error_kind='transient',  capped backoff, NEVER fails)
+                  ├──(bad password / expired token / 401 / 403)─────► queued  (error_kind='credential', capped backoff, cleared on restart)
+                  └──(clearly invalid recipient or message)─────────► failed  (error_kind='permanent',  no retry)
 ```
 
-- **Temporary errors never become permanently `failed`:** network errors, timeouts, DNS failures, HTTP `429`/`5xx`, and SMTP `4xx`/disconnects keep `status = 'queued'`, `error_kind = 'transient'`, and reschedule with capped exponential backoff indefinitely until delivery succeeds.
-- **Credential errors never lose alerts:** a bad SMTP password, expired WhatsApp token, or HTTP `401`/`403` keeps `status = 'queued'`, sets `error_kind = 'credential'`, records a sanitized `last_error` (e.g. `"Authentication failed; check channel credentials"` — never the password/token), and surfaces a visible channel-problem status (`has_credential_error = True` on the dispatcher/health summary). Alerts retry slowly at `max_backoff_s` (and immediately on `reset_credential_pause()` when credentials are updated), so fixing `.env` delivers every queued alert automatically.
-- **`failed` is strictly for unrecoverable message errors** (e.g. malformed email address or phone number rejected before or during send with `5xx` recipient error) where retrying with updated credentials cannot help.
+- **Temporary and unrecognised errors never become permanently `failed`:** network errors, timeouts, DNS failures, HTTP `429`/`5xx`, SMTP `4xx`/disconnects, **and any unrecognised exception or unexpected response code** keep `status = 'queued'`, `error_kind = 'transient'`, and reschedule with capped exponential backoff indefinitely until delivery succeeds.
+- **Credential errors never lose alerts and clear on restart:** a bad SMTP password, expired WhatsApp token, or HTTP `401`/`403` keeps `status = 'queued'`, sets `error_kind = 'credential'`, records a sanitized `last_error` (e.g. `"Authentication failed; check channel credentials"` — never the password/token), and surfaces `has_credential_error = True` on the dispatcher/health summary. On agent startup, credential pauses are cleared (`next_retry_at = NULL` for `error_kind = 'credential'`), so fixing `.env` and restarting retries queued alerts immediately without waiting for the backoff window.
+- **`failed` (`error_kind = 'permanent'`) is strictly for clearly invalid recipients or malformed messages** (e.g. invalid email syntax, invalid phone format, SMTP `5xx` recipient refused, or WhatsApp `400` bad recipient/template payload) where retrying cannot succeed.
 
 ### 4.3 Exponential Backoff (Capped)
 
@@ -263,7 +282,7 @@ Attempt schedule for transient errors: `30s`, `60s`, `120s`, `240s`, `480s`, `96
 ### 4.4 Restart Safety & Duplicate Prevention
 
 - **Duplicate prevention:** `idempotency_key` is `UNIQUE` in SQLite (`"{incident_id}:{channel}:{event_kind}"`). Calling `enqueue()` twice returns the existing row without inserting a duplicate or resetting status.
-- **Restart safety:** Every transition commits immediately in its own SQLite transaction. Reopening the same DB file preserves all `queued` rows, `error_kind`, `attempts`, and `next_retry_at`.
+- **Restart safety:** Every transition commits immediately in its own SQLite transaction. Reopening the same DB file preserves all `queued` rows, `error_kind`, `attempts`, and `next_retry_at`. On startup, `clear_credential_pauses()` resets `next_retry_at = NULL` on any `error_kind = 'credential'` rows so updated credentials take effect immediately.
 - **Single-worker assumption:** Dispatch runs in one serialized tick. Adapters include `idempotency_key` where supported (e.g. deterministic email `Message-ID`) to help downstream deduplication if a crash occurs between remote accept and local commit.
 
 ### 4.5 Offline Then Online
@@ -274,6 +293,20 @@ Attempt schedule for transient errors: `30s`, `60s`, `120s`, `240s`, `480s`, `96
   - It does **not** increment `attempts` or set `error_kind`; alerts stay cleanly `queued`.
 - When `is_online()` flips back to `True`:
   - `dispatch_due()` delivers due `queued` rows in `created_at ASC` order and marks them `sent`.
+
+### 4.6 Which Outcomes Enqueue an Alert
+
+| Outcome key | Enqueue alert? | Priority | Note |
+| --- | --- | --- | --- |
+| `APPROVE` | No (wait for execution outcome) | — | Avoids duplicate alerts for one normal fix. |
+| `BLOCK` | Yes | Normal | Tells the owner a proposed fix was blocked and why. |
+| `DEFER` | Yes | Normal | Tells the owner checks could not finish and nothing ran. |
+| `no_plan` | Yes | Normal | Tells the owner no safe automatic fix could be prepared. |
+| `not_run` | Yes | Normal | Tells the owner an approved fix was refused before running and why. |
+| `fixed` | Yes | Low / informational | Confirms the problem was cleared automatically. |
+| `fix_failed` | Yes | High (check computer) | Problem did not clear; asks the owner to check the computer. |
+| `rolled_back` | Yes | High (check computer) | Undo ran; states honestly what undo did and asks the owner to check. |
+| `undo_failed` | **Yes** | **Urgent** | Could not undo cleanly; asks the owner to check right away. |
 
 ---
 
@@ -289,19 +322,25 @@ Both sit behind a `NotificationSender` protocol (`channel: Literal["email", "wha
 - Configurable host, port, TLS mode (`none` for local test server, `starttls`, `ssl`), username, password, `from_addr`, timeout (`10.0s`).
 - Sets deterministic `Message-ID` derived from `idempotency_key` (`<{sha256(key)[:16]}@mendro.local>`).
 - Error classification:
-  - `TimeoutError`, `OSError`, `smtplib.SMTPServerDisconnected`, `smtplib.SMTPResponseException` (`4xx`) -> `error_kind="transient"`.
+  - `TimeoutError`, `OSError`, `smtplib.SMTPServerDisconnected`, `smtplib.SMTPResponseException` (`4xx`), and **any unrecognised exception/code** -> `error_kind="transient"`.
   - `smtplib.SMTPAuthenticationError` (`535` etc.) -> `error_kind="credential"`.
-  - `smtplib.SMTPRecipientsRefused` (`5xx`), malformed address -> `error_kind="permanent"`.
+  - `smtplib.SMTPRecipientsRefused` (`5xx`) or malformed recipient email syntax -> `error_kind="permanent"`.
 - **T8 testing (D9):** tested strictly against a small stdlib `socketserver.TCPServer` loopback SMTP stub on `127.0.0.1:0` (zero new packages).
 
 ### 5.2 WhatsApp Adapter (`backend/src/mendro/notify/whatsapp.py`)
 
 - Uses `httpx.Client` (already pinned in `backend/requirements.txt` as `httpx==0.28.1`), calling the Meta WhatsApp Cloud API format (`POST {api_base_url}/{phone_number_id}/messages`) with `Bearer` token.
 - Timeout `10.0s`, response body capped (`65_536` bytes).
+- **Official Meta WhatsApp Cloud API rules** (checked against official Meta docs):
+  - **24-hour customer service window** (`https://developers.facebook.com/docs/whatsapp/cloud-api/messages/service-messages`): free-form text ("service messages") can only be sent within 24 hours of the owner's last *inbound* message. Outbound business messages do **not** reset or extend the window.
+  - **Message templates** (`https://developers.facebook.com/docs/whatsapp/business-platform/message-templates`): any business-initiated alert sent outside the 24-hour window **must** use a Meta pre-approved template (Mendro alerts belong in the **Utility** category, with variable parameters populated from the fixed template explanation). Free-form text outside the window will fail.
+  - **Acceptance vs delivery status** (`https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks`): HTTP `200 OK` from `POST /{phone_number_id}/messages` returns `"message_status": "accepted"` and a `wamid`. That confirms Meta *accepted and queued* the request — **not** that it reached the owner's phone. Actual `sent`, `delivered`, `read`, and `failed` updates arrive asynchronously via webhooks (`statuses` array).
+  - **Honest outbox meaning:** because Mendro runs locally with no public webhook receiver in T8, `status = 'sent'` means **"accepted/handed off to the provider"**, **never** "delivered to the owner's phone".
+  - *Unverified in T8:* live template approval, real 24-hour window enforcement, and webhook delivery callbacks cannot be verified without a Meta developer account and public webhook URL.
 - Error classification:
-  - `httpx.TimeoutException`, `httpx.NetworkError`, HTTP `429`, HTTP `5xx` -> `error_kind="transient"`.
+  - `httpx.TimeoutException`, `httpx.NetworkError`, HTTP `429`, HTTP `5xx`, and **any unrecognised exception/status code** -> `error_kind="transient"`.
   - HTTP `401`, HTTP `403` -> `error_kind="credential"`.
-  - HTTP `400`, HTTP `404`, malformed phone number -> `error_kind="permanent"`.
+  - HTTP `400` / invalid E.164 recipient / malformed message payload -> `error_kind="permanent"`.
 - **T8 testing:** tested strictly with `httpx.MockTransport` (zero external network calls).
 
 ### 5.3 Secrets and Recipient Masking
@@ -338,16 +377,17 @@ A standalone, minimal, **read-only** FastAPI app (reusing `fastapi==0.162.5` and
      5. Replayed `(machine_id, nonce)` within skew window (stored in SQLite `relay_nonces`) -> `409`.
    - **Identity binding (mandatory):**
      - Request body `machine_id` **must equal** `X-Mendro-Machine` (mismatch -> `403 Forbidden`).
-     - **`customer_id` is never accepted from the request body.** It is looked up solely from the relay's own machine registry (`machine_id -> {customer_id, customer_name, secret_hash/secret}`).
+     - **`customer_id` is never accepted from the request body.** It is looked up solely from the relay's own machine registry (`machine_id -> {customer_id, customer_name, secret}`). **The relay requires the real HMAC shared secret** (not a hash) to recompute and verify the HMAC-SHA256 signature.
 5. **Read routes fail closed — no client-chosen scoping header:**
    - Every read route (`GET /machines`, `GET /machines/{machine_id}`, `GET /incidents/counts`) requires `Authorization: Bearer <read_token>`.
    - **If no read tokens are configured on the relay, every read route refuses all requests** (`503 Service Unavailable`). It never falls open.
    - Invalid or missing bearer token -> `401 Unauthorized`.
    - Role and `customer_id` scoping come **only** from the relay's server-side token registry (`sha256(token) -> {role: "owner" | "admin", customer_id: str | None}`), compared with `hmac.compare_digest`. Any client-sent scoping header (such as `X-Customer-Id` or `X-Role`) is **ignored**.
    - Owner querying another customer's `machine_id` -> `404 Not Found`. Admin querying `GET /machines/{machine_id}` -> receives `recent: []`.
-6. **Duplicate incident protection:**
-   - `POST /alert` stores rows in SQLite `relay_incidents` with `UNIQUE (machine_id, incident_id)`.
-   - Repeated sends of the same `(machine_id, incident_id)` return `200 OK` (`{"ok": true, "duplicate": true}`) and **never** insert a second row or increment `GET /incidents/counts` twice.
+6. **Duplicate & out-of-order incident protection:**
+   - `POST /alert` stores rows in SQLite `relay_incidents` with `UNIQUE (machine_id, incident_id)` and a monotonic `updated_at` timestamp (POSIX seconds from the agent summary).
+   - A **later** summary for the same `(machine_id, incident_id)` (`incoming.updated_at >= existing.updated_at`) **updates** the existing row (e.g. from `deferred` to `fixed`) without inserting a second row or counting it twice (`200 OK`, `{"ok": true, "duplicate": true, "updated": true}`).
+   - An **older** summary (`incoming.updated_at < existing.updated_at`) **never overwrites** a newer one (`200 OK`, `{"ok": true, "duplicate": true, "updated": false}`).
    - `week_start` (ISO Monday `YYYY-MM-DD`) is computed from the incident's `opened_at` timestamp (UTC), not the arrival time — so delayed offline deliveries still land in the correct week.
 7. **Strict payload validation:** Pydantic models with `extra="forbid"` reject unexpected fields (such as `raw_samples` or a spoofed `customer_id`).
 
@@ -356,7 +396,7 @@ A standalone, minimal, **read-only** FastAPI app (reusing `fastapi==0.162.5` and
 | Method & Path | Auth | Purpose | Allowed payload |
 | --- | --- | --- | --- |
 | `POST /snapshot` | HMAC + nonce | Agent pushes latest machine status snapshot | `machine_id`, `name`, `health`, `last_seen`, `open_incidents` (`customer_id` forbidden — derived from registry) |
-| `POST /alert` | HMAC + nonce | Agent pushes read-only incident summary | `incident_id`, `machine_id`, `fault_type`, `operation`, `verdict`, `outcome`, `opened_at`, `closed_at` (`customer_id` forbidden — derived from registry) |
+| `POST /alert` | HMAC + nonce | Agent pushes read-only incident summary | `incident_id`, `machine_id`, `fault_type`, `operation`, `verdict`, `outcome`, `opened_at`, `closed_at`, `updated_at` (`customer_id` forbidden — derived from registry) |
 | `GET /machines` | Bearer read token (fail-closed) | Returns `MachineStatus[]` scoped by token | Same shape as `frontend/src/lib/types.ts` `MachineStatus` |
 | `GET /machines/{machine_id}` | Bearer read token (fail-closed) | Returns `{ machine, recent }` | Owner sees summaries; admin gets `recent: []`; cross-customer owner gets `404` |
 | `GET /incidents/counts` | Bearer read token (fail-closed) | Returns `IncidentCount[]` grouped by `week_start`, `fault_type`, `customer_id`, `machine_id` | Aggregate counts only |
@@ -381,13 +421,13 @@ A standalone, minimal, **read-only** FastAPI app (reusing `fastapi==0.162.5` and
 All T8 tests run on the Mac with zero real network calls, zero real credentials, and temporary SQLite files (`tmp_path`).
 
 1. **Wording & frontend contract** (`backend/tests/explain/test_reason_codes.py`, `frontend/tests/reason-code-wording.test.ts`):
-   - `wording.json` covers all 18 `ReasonCode` values and all 8 outcome keys (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`, `fixed`, `fix_failed`, `rolled_back`, `undo_failed`).
+   - `wording.json` covers all 18 `ReasonCode` values and all 9 outcome keys (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`, `not_run`, `fixed`, `fix_failed`, `rolled_back`, `undo_failed`).
    - All `BLOCK`/`DEFER` reason sentences start with `"Mendro did not run this fix because..."` (except `OK`, `RESOURCES_INSUFFICIENT`).
    - `APPROVAL_TAMPERED` mentions plan or safety rules change, not a signature.
    - No `owner` string contains `snake_case` or raw enum literals.
    - Frontend test reads `backend/src/mendro/explain/wording.json` and verifies verbatim parity with `REASON_CODE_DESCRIPTIONS`.
 2. **Template explanation** (`backend/tests/explain/test_templates.py`):
-   - Covers all 8 outcome keys including `fixed`, `fix_failed`, `rolled_back`, and `undo_failed` (`urgent=True`).
+   - Covers all 9 outcome keys including `not_run` (says nothing was run + exact reason), `fixed`, `fix_failed` (asks owner to check computer), `rolled_back` (action-specific undo sentence — never says *"put things back"* for `restart_application` or `restart_service`), and `undo_failed` (`urgent=True`).
    - Covers single/multiple failing checks, `VERIFIER_ERROR`/`VERIFIER_TIMEOUT`, and `no_plan` with/without `RESOURCES_INSUFFICIENT`.
    - Always populates `text` from template; alerts only read `text`.
 3. **Optional LLM wording & grounding** (`backend/tests/explain/test_llm_wording.py`):
@@ -400,8 +440,9 @@ All T8 tests run on the Mac with zero real network calls, zero real credentials,
    - Idempotent `enqueue()` with same `idempotency_key` creates exactly one row.
    - **Offline queue then delivery:** `FakeConnectivity(online=False)` -> enqueue 2 alerts -> `dispatch_due()` sends 0 and keeps both `queued` (`attempts == 0`) -> flip online -> delivers both in order and marks `sent`.
    - **Probe says online, sending keeps failing:** `FakeConnectivity(online=True)` with sender returning `transient` errors 12+ times -> rows stay `queued` (never `failed`), `error_kind == "transient"`, backoff caps at `max_backoff_s`.
-   - **Credentials fixed later:** sender returns `credential` error -> rows stay `queued` (not lost), `error_kind == "credential"`, `has_credential_error == True`, masked recipient in `last_error` -> simulate credentials fixed (sender now succeeds + `reset_credential_pause()`) -> queued alerts deliver and transition to `sent`.
-   - Permanent error (`permanent`) transitions to `failed` immediately.
+   - **Unrecognised errors stay `queued`:** unknown exception / unexpected code maps to `error_kind == "transient"`, never `failed`.
+   - **Credentials fixed later / restart clears pause:** sender returns `credential` error -> rows stay `queued` (not lost), `error_kind == "credential"`, `has_credential_error == True`, masked recipient in `last_error` -> simulate restart (`clear_credential_pauses()` resets `next_retry_at = NULL`) with fixed credentials -> queued alerts deliver immediately and transition to `sent`.
+   - Permanent error (`permanent` — invalid recipient or malformed message only) transitions to `failed` immediately.
    - **Restart safety:** close DB while `queued`, reopen new repository on same file, confirm rows, `error_kind`, `attempts`, and `next_retry_at` survive and send once online.
 5. **Email & WhatsApp adapters** (`backend/tests/notify/test_email.py`, `backend/tests/notify/test_whatsapp.py`):
    - Email adapter sends to stdlib `socketserver` loopback SMTP stub, sets deterministic `Message-ID`, classifies `4xx`/disconnect as `transient`, auth failure as `credential`, `5xx` recipient error as `permanent`.
@@ -412,7 +453,7 @@ All T8 tests run on the Mac with zero real network calls, zero real credentials,
    - Missing header, unknown machine, bad signature, expired timestamp (`> 300s`), replayed nonce -> rejected.
    - **Body `machine_id` mismatch** with `X-Mendro-Machine` -> `403`.
    - **Spoofed `customer_id`** in body -> rejected (`422`); stored `customer_id` comes strictly from relay registry.
-   - **Duplicate incident send:** sending the same `(machine_id, incident_id)` twice returns `200` with `duplicate: true` and `GET /incidents/counts` counts it **once**.
+   - **Duplicate & monotonic incident update:** sending the same `(machine_id, incident_id)` twice counts it **once**; sending a **newer** `updated_at` updates the summary in place (`updated: true`); sending an **older** `updated_at` never overwrites the newer row (`updated: false`).
    - **Delayed offline incident:** `POST /alert` with older `opened_at` lands in the week of `opened_at`, not today.
    - **Fail-closed reads:** relay with no read tokens configured refuses `GET /machines`, `GET /machines/{id}`, `GET /incidents/counts` (`503`).
    - **No client-chosen scoping header:** sending `X-Customer-Id` / `X-Role` has no effect on returned data; scope follows bearer token only.
@@ -420,7 +461,9 @@ All T8 tests run on the Mac with zero real network calls, zero real credentials,
    - Extra fields (e.g. `raw_samples`) rejected with `422`; no command endpoint exists in OpenAPI schema.
 7. **Agent `RelayClient`** (`backend/tests/notify/test_relay_client.py`):
    - Signs `POST /snapshot` and `POST /alert` headers properly and round-trips against `relay/app.py` via `TestClient` / `httpx.MockTransport`.
-8. **Architecture check:** `make arch` passes (D8: `explain` may reuse `OllamaTransport`, `ResourceGate`, `LLMFlagProvider` from `planners`; `verifier` still never imports `explain`, `notify`, `planners`, or `matcher`).
+8. **End-to-end offline-to-email flow** (`backend/tests/integration/test_explain_notify_e2e.py`):
+   - `IncidentRecord` -> official template `ExplanationResult` -> enqueue alert (for alert-worthy outcomes) while `FakeConnectivity(online=False)` -> confirm 0 sent, row `queued` -> flip online -> dispatch to local stdlib SMTP stub -> verify SMTP stub receives exact official template text (never AI text), masked recipient in logs, and outbox row transitions to `sent`.
+9. **Architecture check:** `make arch` passes (D8: `explain` may reuse `OllamaTransport`, `ResourceGate`, `LLMFlagProvider` from `planners`; `verifier` still never imports `explain`, `notify`, `planners`, or `matcher`).
 
 ---
 
@@ -430,9 +473,9 @@ No coding starts until this revised design is approved.
 
 | # | Task | Files | Done when |
 | --- | --- | --- | --- |
-| T8-1 | Add failing tests, `wording.json`, and `explain/reason_codes.py` loader | `backend/src/mendro/explain/wording.json`, `backend/src/mendro/explain/reason_codes.py`, `backend/tests/explain/test_reason_codes.py` | All 18 `ReasonCode` + 8 outcomes validated, plain-language lint passes, `make check` passes. |
+| T8-1 | Add failing tests, `wording.json`, and `explain/reason_codes.py` loader | `backend/src/mendro/explain/wording.json`, `backend/src/mendro/explain/reason_codes.py`, `backend/tests/explain/test_reason_codes.py` | All 18 `ReasonCode` + 9 outcomes validated, plain-language lint passes, `make check` passes. |
 | T8-2 | Add frontend wording contract test & align `reasonCodes.ts` to `wording.json` | `frontend/tests/reason-code-wording.test.ts`, `frontend/src/lib/reasonCodes.ts` | `npm --prefix frontend test` passes with verbatim parity against `wording.json`. |
-| T8-3 | Add `IncidentRecord` & fixed template builder | `backend/src/mendro/explain/record.py`, `backend/src/mendro/explain/templates.py`, `backend/tests/explain/test_templates.py` | All 8 outcomes (including urgent `undo_failed`) produce deterministic official templates; `mypy --strict` passes. |
+| T8-3 | Add `IncidentRecord` & fixed template builder | `backend/src/mendro/explain/record.py`, `backend/src/mendro/explain/templates.py`, `backend/tests/explain/test_templates.py` | All 9 outcomes (including `not_run`, `fix_failed`, and urgent `undo_failed`) produce deterministic official templates; `mypy --strict` passes. |
 | T8-4 | Add `ExplainSettings` & optional AI wording (`ai_summary`, `ai_label="AI-written"`) + grounding check | `backend/src/mendro/explain/llm_wording.py`, `backend/tests/explain/test_llm_wording.py` | Grounding rejections, default-off, separate field, `llm_running` guard, and `make arch` all pass. |
 | T8-5 | Add SQLite migration v3 (`notification_outbox` with `error_kind`) & repository | `backend/src/mendro/storage/schema.py`, `backend/src/mendro/storage/outbox_repository.py`, `backend/tests/storage/test_outbox_repository.py` | v2->v3 migration, uniqueness, restart safety, capped backoff, and never-lose-alerts tests pass. |
 | T8-6 | Add `ConnectivityProbe`, `FakeConnectivity`, `OutboxDispatcher`, `mask_recipient`, `NotifySettings` | `backend/src/mendro/notify/outbox.py`, `backend/src/mendro/notify/masking.py`, `backend/tests/notify/test_outbox.py` | Offline->online, online-but-failing, and credentials-fixed-later tests pass; masking verified. |
@@ -440,7 +483,8 @@ No coding starts until this revised design is approved.
 | T8-8 | Add WhatsApp adapter (`httpx`) tested against `MockTransport` | `backend/src/mendro/notify/whatsapp.py`, `backend/tests/notify/test_whatsapp.py` | Success, `transient`, `credential`, `permanent`, and size-cap tests pass. |
 | T8-9 | Add `relay/` FastAPI app (HMAC, nonce replay, machine-id binding, registry `customer_id`, dedup counts, fail-closed reads) | `relay/app.py`, `relay/models.py`, `relay/storage.py`, `relay/README.md`, `relay/tests/test_relay.py` | All security, scoping, dedup, and no-raw-telemetry/no-command tests pass via `TestClient`. |
 | T8-10 | Add HMAC-signing agent `RelayClient` (live background loop & deployment deferred to V6) | `backend/src/mendro/notify/relay_client.py`, `backend/tests/notify/test_relay_client.py` | Signing headers and round-trip against relay `TestClient` pass. |
-| T8-11 | Update `pyproject.toml` (`mypy`/`import-linter`), `backend/.env.example`, and close-out check | `backend/pyproject.toml`, `backend/.env.example`, `PROGRESS.md` | `make check` green, `make arch` green, developer wording review signed off. |
+| T8-11 | Add end-to-end offline->SMTP integration test | `backend/tests/integration/test_explain_notify_e2e.py` | `IncidentRecord` -> template -> outbox offline -> online -> local SMTP stub passes. |
+| T8-12 | Update `pyproject.toml` (`mypy`/`import-linter`), `backend/.env.example`, and close-out check | `backend/pyproject.toml`, `backend/.env.example`, `PROGRESS.md` | `make check` green, `make arch` green, developer wording review signed off. |
 
 ---
 
