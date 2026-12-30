@@ -13,10 +13,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from mendro.config.settings import ExplainSettings, LLMSettings
-from mendro.explain.reason_codes import REVERSIBLE_OPERATIONS
+from mendro.explain.reason_codes import REVERSIBLE_OPERATIONS, get_operation_name
 from mendro.explain.record import IncidentRecord, OutcomeKey
 from mendro.explain.templates import (
-    _OPERATION_NAMES,
     ExplanationResult,
     build_template_explanation,
 )
@@ -92,7 +91,7 @@ class AllowedFacts:
         return cls(
             outcome_key=record.outcome_key,
             operation=operation,
-            operation_name=_OPERATION_NAMES[operation] if operation is not None else None,
+            operation_name=get_operation_name(operation) if operation is not None else None,
             allowed_numbers=frozenset(numbers),
             reason_codes=tuple(reason_codes),
         )
@@ -163,7 +162,8 @@ def verify_explanation_grounding(
             return GroundingCheck(False, f"raw enum token {token!r} leaked")
 
     lower = text.lower()
-    for op, op_name in _OPERATION_NAMES.items():
+    for op in Operation:
+        op_name = get_operation_name(op)
         if op_name.lower() in lower and op is not facts.operation:
             return GroundingCheck(False, f"wrong action name {op_name!r}")
 

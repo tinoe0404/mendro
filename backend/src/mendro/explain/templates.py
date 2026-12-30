@@ -9,33 +9,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from mendro.explain.reason_codes import (
+    get_fault_sentence,
+    get_operation_name,
     get_outcome_wording,
     get_reason_wording,
     get_undo_sentence,
 )
 from mendro.explain.record import IncidentRecord
-from mendro.models.enums import CheckStatus, FaultType, Operation, ReasonCode
-
-# Not yet in wording.json: mirrored verbatim from frontend/src/lib/names.ts
-# (FAULT_TYPE_NAMES[*].description and OPERATION_NAMES).
-_FAULT_SENTENCES: dict[FaultType, str] = {
-    FaultType.DISK_TEMP_FILES: "Temporary files and cache filled available disk storage.",
-    FaultType.DISK_LOGS: "Service logs accumulated and consumed storage space.",
-    FaultType.MEMORY_LEAK: "An application consumed memory without releasing it.",
-    FaultType.SERVICE_DOWN: "A critical service or application process stopped running.",
-    FaultType.CONFIG_ERROR: "A service failed due to an invalid setting.",
-    FaultType.UNKNOWN: (
-        "System readings showed anomalous behavior without an identified signature."
-    ),
-}
-
-_OPERATION_NAMES: dict[Operation, str] = {
-    Operation.CLEAR_TEMP: "Clean temporary files",
-    Operation.ROTATE_LOGS: "Archive log files",
-    Operation.RESTART_APPLICATION: "Restart application",
-    Operation.RESTART_SERVICE: "Restart background service",
-    Operation.ROLLBACK_CONFIG: "Restore previous configuration",
-}
+from mendro.models.enums import CheckStatus, FaultType, ReasonCode
 
 
 class ExplanationResult(BaseModel):
@@ -82,7 +63,7 @@ def _metric_summary(record: IncidentRecord) -> str | None:
     """Format a short optional action/metric sentence when samples are present."""
     parts: list[str] = []
     if record.plan is not None:
-        parts.append(f"Action: {_OPERATION_NAMES[record.plan.operation]}.")
+        parts.append(f"Action: {get_operation_name(record.plan.operation)}.")
     before = record.before_sample
     after = record.after_sample
     if before is not None and after is not None:
@@ -132,16 +113,22 @@ def build_template_explanation(record: IncidentRecord) -> ExplanationResult:
     """
     outcome = get_outcome_wording(record.outcome_key)
     reason_codes = _collect_reason_codes(record)
-    sentences: list[str] = [_FAULT_SENTENCES[record.fault_type]]
+    fault_sentence = get_fault_sentence(record.fault_type)
+    sentences: list[str] = []
 
-    if record.outcome_key == "rolled_back":
+    if outcome.urgent:
+        sentences.append(outcome.owner)
+        sentences.append(fault_sentence)
+    elif record.outcome_key == "rolled_back":
         if record.plan is None:
             raise ValueError("rolled_back requires a plan for a reversible action")
+        sentences.append(fault_sentence)
         sentences.append(outcome.owner)
         sentences.append(get_undo_sentence(record.plan.operation))
         if outcome.follow_up is not None:
             sentences.append(outcome.follow_up)
     else:
+        sentences.append(fault_sentence)
         sentences.append(outcome.owner)
 
     for code in reason_codes:

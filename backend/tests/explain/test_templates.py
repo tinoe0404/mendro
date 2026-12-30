@@ -318,8 +318,49 @@ def test_undo_failed_is_urgent() -> None:
         rollback_succeeded=False,
     )
     res = build_template_explanation(record)
+    assert res.text.startswith("Urgent")
     assert get_outcome_wording("undo_failed").owner in res.text
     assert res.urgent is True
+
+
+@pytest.mark.parametrize(
+    ("operation", "fault_type", "target"),
+    [
+        (Operation.RESTART_APPLICATION, FaultType.MEMORY_LEAK, "shopapp.service"),
+        (Operation.RESTART_SERVICE, FaultType.SERVICE_DOWN, "postgresql.service"),
+    ],
+)
+def test_undo_failed_rejected_for_restart_actions(
+    operation: Operation,
+    fault_type: FaultType,
+    target: str,
+) -> None:
+    with pytest.raises(ValidationError, match="undo_failed"):
+        IncidentRecord(
+            incident_id="INC-0009b",
+            machine_id="m-001",
+            fault_type=fault_type,
+            opened_at=1700000000.0,
+            plan=_plan(operation, fault_type, target),
+            decision=_decision(Verdict.APPROVE, []),
+            outcome_key="undo_failed",
+            rolled_back=True,
+            rollback_succeeded=False,
+        )
+
+
+def test_not_run_rejected_without_reason() -> None:
+    with pytest.raises(ValidationError, match="not_run"):
+        IncidentRecord(
+            incident_id="INC-0005b",
+            machine_id="m-001",
+            fault_type=FaultType.CONFIG_ERROR,
+            opened_at=1700000000.0,
+            plan=_plan(Operation.ROLLBACK_CONFIG, FaultType.CONFIG_ERROR, "/sandbox/app/config"),
+            decision=_decision(Verdict.APPROVE, []),
+            outcome_key="not_run",
+            guard_reason_code=None,
+        )
 
 
 def test_determinism_and_facts_hash_changes_with_facts() -> None:

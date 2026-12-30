@@ -116,5 +116,20 @@
     "clear_temp": "Mendro put the temporary files back from quarantine.",
     "rotate_logs": "Mendro put the previous log file back from the archive.",
     "rollback_config": "Mendro put the previous settings file back."
+  },
+  "fault_sentences": {
+    "disk_temp_files": "Temporary files were filling up the disk.",
+    "disk_logs": "Log files were filling up the disk.",
+    "memory_leak": "The application was using more and more memory.",
+    "service_down": "A service the shop system needs had stopped.",
+    "config_error": "A wrong setting stopped something from working properly.",
+    "unknown": "Mendro noticed unusual behaviour on the computer but could not tell why."
+  },
+  "operation_names": {
+    "clear_temp": "Clean temporary files",
+    "rotate_logs": "Archive log files",
+    "restart_application": "Restart application",
+    "restart_service": "Restart background service",
+    "rollback_config": "Restore previous configuration"
   }
 }

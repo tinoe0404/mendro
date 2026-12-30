@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from mendro.models.enums import Operation, ReasonCode
+from mendro.models.enums import FaultType, Operation, ReasonCode
 
 WORDING_PATH: Path = Path(__file__).with_name("wording.json")
 
@@ -61,6 +61,8 @@ class WordingTable:
     reason_codes: dict[ReasonCode, ReasonCodeWording]
     outcomes: dict[str, OutcomeWording]
     undo_sentences: dict[Operation, str]
+    fault_sentences: dict[FaultType, str]
+    operation_names: dict[Operation, str]
 
 
 def _require_mapping(data: Any, section: str) -> dict[str, Any]:
@@ -137,6 +139,40 @@ def _parse_undo_sentences(raw_section: Any) -> dict[Operation, str]:
     return parsed
 
 
+def _parse_fault_sentences(raw_section: Any) -> dict[FaultType, str]:
+    mapping = _require_mapping(raw_section, "fault_sentences")
+    expected_keys = {ft.value for ft in FaultType}
+    actual_keys = set(mapping.keys())
+    if actual_keys != expected_keys:
+        missing = sorted(expected_keys - actual_keys)
+        extra = sorted(actual_keys - expected_keys)
+        raise WordingError(
+            f"Section 'fault_sentences' key mismatch (missing={missing}, extra={extra})"
+        )
+
+    return {
+        ft: _require_non_empty_str(mapping[ft.value], f"fault_sentences.{ft.value}")
+        for ft in FaultType
+    }
+
+
+def _parse_operation_names(raw_section: Any) -> dict[Operation, str]:
+    mapping = _require_mapping(raw_section, "operation_names")
+    expected_keys = {op.value for op in Operation}
+    actual_keys = set(mapping.keys())
+    if actual_keys != expected_keys:
+        missing = sorted(expected_keys - actual_keys)
+        extra = sorted(actual_keys - expected_keys)
+        raise WordingError(
+            f"Section 'operation_names' key mismatch (missing={missing}, extra={extra})"
+        )
+
+    return {
+        op: _require_non_empty_str(mapping[op.value], f"operation_names.{op.value}")
+        for op in Operation
+    }
+
+
 def load_wording(path: Path = WORDING_PATH) -> WordingTable:
     """Load and validate wording.json against enums and outcome rules.
 
@@ -158,6 +194,8 @@ def load_wording(path: Path = WORDING_PATH) -> WordingTable:
         reason_codes=_parse_reason_codes(root.get("reason_codes")),
         outcomes=_parse_outcomes(root.get("outcomes")),
         undo_sentences=_parse_undo_sentences(root.get("undo_sentences")),
+        fault_sentences=_parse_fault_sentences(root.get("fault_sentences")),
+        operation_names=_parse_operation_names(root.get("operation_names")),
     )
 
 
@@ -183,3 +221,13 @@ def get_undo_sentence(operation: Operation) -> str:
         KeyError: For non-reversible restart operations (restart_application, restart_service).
     """
     return _default_table().undo_sentences[operation]
+
+
+def get_fault_sentence(fault_type: FaultType) -> str:
+    """Return the owner-facing sentence for a FaultType."""
+    return _default_table().fault_sentences[fault_type]
+
+
+def get_operation_name(operation: Operation) -> str:
+    """Return the owner-facing name for an Operation."""
+    return _default_table().operation_names[operation]

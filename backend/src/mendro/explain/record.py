@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from mendro.explain.reason_codes import REVERSIBLE_OPERATIONS
 from mendro.models.core import Decision, FixPlan, Sample
-from mendro.models.enums import FaultType, ReasonCode
+from mendro.models.enums import CheckStatus, FaultType, ReasonCode
 
 OutcomeKey = Literal[
     "APPROVE",
@@ -51,13 +51,24 @@ class IncidentRecord(BaseModel):
 
     @model_validator(mode="after")
     def validate_outcome_invariants(self) -> IncidentRecord:
-        """Reject rolled_back for restart actions or when no plan is present."""
-        if self.outcome_key == "rolled_back":
+        """Validate outcome invariants for reversible actions and not_run reasons."""
+        if self.outcome_key in {"rolled_back", "undo_failed"}:
             if self.plan is None:
-                raise ValueError("rolled_back requires a plan for a reversible action")
+                raise ValueError(f"{self.outcome_key} requires a plan for a reversible action")
             if self.plan.operation not in REVERSIBLE_OPERATIONS:
                 raise ValueError(
-                    f"rolled_back is not valid for non-reversible operation "
+                    f"{self.outcome_key} is not valid for non-reversible operation "
                     f"{self.plan.operation.value!r}; use fix_failed instead"
                 )
+        if self.outcome_key == "not_run":
+            has_guard_reason = (
+                self.guard_reason_code is not None and self.guard_reason_code is not ReasonCode.OK
+            )
+            has_decision_reason = self.decision is not None and any(
+                r.status in {CheckStatus.FAIL, CheckStatus.UNKNOWN}
+                and r.reason_code is not ReasonCode.OK
+                for r in self.decision.results
+            )
+            if not has_guard_reason and not has_decision_reason:
+                raise ValueError("not_run requires a guard_reason_code or failing/unknown check")
         return self

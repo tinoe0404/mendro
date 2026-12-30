@@ -13,12 +13,14 @@ from mendro.explain.reason_codes import (
     REVERSIBLE_OPERATIONS,
     WORDING_PATH,
     WordingError,
+    get_fault_sentence,
+    get_operation_name,
     get_outcome_wording,
     get_reason_wording,
     get_undo_sentence,
     load_wording,
 )
-from mendro.models.enums import Operation, ReasonCode
+from mendro.models.enums import FaultType, Operation, ReasonCode
 
 _SNAKE_CASE_RE = re.compile(r"\b[a-z]+_[a-z]+\b")
 _ALL_CAPS_CODE_RE = re.compile(r"\b[A-Z]{2,}(?:_[A-Z0-9]+)*\b")
@@ -161,3 +163,21 @@ def test_load_wording_rejects_missing_outcome(tmp_path: Path) -> None:
     bad.write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises(WordingError, match="outcomes"):
         load_wording(bad)
+
+
+def test_fault_sentences_and_operation_names_loaded_from_wording_json() -> None:
+    expected_faults = {
+        FaultType.DISK_TEMP_FILES: "Temporary files were filling up the disk.",
+        FaultType.DISK_LOGS: "Log files were filling up the disk.",
+        FaultType.MEMORY_LEAK: "The application was using more and more memory.",
+        FaultType.SERVICE_DOWN: "A service the shop system needs had stopped.",
+        FaultType.CONFIG_ERROR: "A wrong setting stopped something from working properly.",
+        FaultType.UNKNOWN: (
+            "Mendro noticed unusual behaviour on the computer but could not tell why."
+        ),
+    }
+    for ft, sentence in expected_faults.items():
+        assert get_fault_sentence(ft) == sentence
+
+    for op in Operation:
+        assert get_operation_name(op).strip()
