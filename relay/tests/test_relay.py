@@ -487,7 +487,9 @@ def test_relay_accepts_all_nine_outcomes(tmp_path: Path) -> None:
                 "incident_id": f"INC-OUT-{idx}",
                 "machine_id": "m-001",
                 "fault_type": "disk_temp_files",
-                "operation": None if outcome in {"no_plan", "cleared"} else "clear_temp",
+                "operation": None
+                if outcome in {"no_plan", "cleared"}
+                else "clear_temp",
                 "verdict": None if outcome in {"no_plan", "cleared"} else "APPROVE",
                 "outcome": outcome,
                 "opened_at": clock.now(),

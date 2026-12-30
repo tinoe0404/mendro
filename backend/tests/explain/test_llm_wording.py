@@ -158,8 +158,7 @@ def test_enabled_valid_paraphrase_populates_separate_ai_summary_and_keeps_templa
     record = _fixed_record()
     flags = LLMFlagProvider()
     summary = (
-        "Temporary files filled the disk. "
-        "Mendro cleaned them and usage dropped from 96% to 72%."
+        "Temporary files filled the disk. Mendro cleaned them and usage dropped from 96% to 72%."
     )
     transport = FakeOllamaTransport(
         response_text=json.dumps({"summary": summary}),
@@ -233,9 +232,7 @@ def test_build_explanation_grounding_failure_falls_back_to_template() -> None:
     record = _block_record()
     flags = LLMFlagProvider()
     transport = FakeOllamaTransport(
-        response_text=json.dumps(
-            {"summary": "Mendro blocked the fix because of a mystery issue."}
-        ),
+        response_text=json.dumps({"summary": "Mendro blocked the fix because of a mystery issue."}),
         flag_provider=flags,
     )
     res = build_explanation(

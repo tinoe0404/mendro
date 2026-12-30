@@ -183,7 +183,9 @@ def test_email_starttls_and_ssl_verify_certificates() -> None:
             return None
 
     sender_starttls = EmailSender(
-        EmailConfig(host="smtp.example.com", port=587, from_addr="a@example.com", tls_mode="starttls"),
+        EmailConfig(
+            host="smtp.example.com", port=587, from_addr="a@example.com", tls_mode="starttls"
+        ),
         smtp_factory=_FakeStartTLSClient,
     )
     assert sender_starttls.send(_item()).ok is True

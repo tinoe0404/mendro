@@ -67,7 +67,9 @@ def create_app(
             raise ValueError(f"Machine {mid!r} must have a non-empty HMAC secret")
     token_list = tuple(read_tokens)
     for entry in token_list:
-        if entry.role == "owner" and not (entry.customer_id and entry.customer_id.strip()):
+        if entry.role == "owner" and not (
+            entry.customer_id and entry.customer_id.strip()
+        ):
             raise ValueError("Owner read tokens must specify a non-empty customer_id")
     app = FastAPI(title="Mendro Relay", version="0.1.0")
 

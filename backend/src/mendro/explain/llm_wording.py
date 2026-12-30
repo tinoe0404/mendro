@@ -242,12 +242,7 @@ def build_explanation(
     cfg = explain_settings if explain_settings is not None else ExplainSettings()
     if not cfg.llm_wording_enabled:
         return base.model_copy(update={"ai_fallback_reason": "disabled"})
-    if (
-        transport is None
-        or llm_settings is None
-        or resource_gate is None
-        or flag_provider is None
-    ):
+    if transport is None or llm_settings is None or resource_gate is None or flag_provider is None:
         return base.model_copy(update={"ai_fallback_reason": "disabled"})
 
     gate_result = resource_gate.check()
