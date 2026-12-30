@@ -97,8 +97,13 @@ def test_whatsapp_invalid_e164_is_permanent_without_http_call() -> None:
         (404, {"error": {"code": 100, "message": "Phone number ID not found"}}, "config"),
         (
             400,
-            {"error": {"code": 131026, "message": "Recipient phone number not valid"}},
-            "permanent",
+            {"error": {"code": 131026, "message": "Message undeliverable"}},
+            "config",
+        ),
+        (
+            400,
+            {"error": {"code": 131009, "message": "Parameter value is not valid"}},
+            "config",
         ),
         (400, {"error": {"code": 131030, "message": "Recipient not in allowed list"}}, "config"),
     ],

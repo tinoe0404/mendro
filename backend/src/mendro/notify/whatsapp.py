@@ -16,8 +16,11 @@ from mendro.notify.outbox import SendResult
 from mendro.storage.outbox_repository import OutboxItem
 
 _E164_DIGITS_RE = re.compile(r"^\+?[1-9]\d{6,14}$")
-# Meta Cloud API error codes that explicitly indicate an invalid recipient number.
-_INVALID_RECIPIENT_CODES: frozenset[int] = frozenset({131026, 131009})
+# Per Meta Cloud API docs, 131026 ("Message undeliverable") and 131009
+# ("Parameter value is not valid") are broad catch-all codes covering multiple
+# non-number issues, so neither is treated as permanent. Keep alerts queued as
+# "config" unless a code unambiguously indicates an invalid recipient number.
+_INVALID_RECIPIENT_CODES: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -76,10 +79,11 @@ def _classify_response(response: httpx.Response) -> SendResult:
                 error_kind="permanent",
                 error_summary=f"Invalid WhatsApp recipient (code {code})",
             )
+        detail = f" (status {status}, code {code})" if code is not None else f" ({status})"
         return SendResult(
             ok=False,
             error_kind="config",
-            error_summary=f"WhatsApp configuration or template error ({status})",
+            error_summary=f"WhatsApp configuration or template error{detail}",
         )
     return SendResult(
         ok=False,
