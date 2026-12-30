@@ -88,8 +88,8 @@ class RelayStorage:
         now: float,
         skew_s: float,
     ) -> bool:
-        """Record a nonce; return False if already seen within the skew window."""
-        cutoff = now - skew_s
+        """Record a nonce; retain for 2 * skew_s so future-dated requests cannot replay."""
+        cutoff = now - (2.0 * skew_s)
         with self._conn:
             self._conn.execute("DELETE FROM relay_nonces WHERE seen_at < ?", (cutoff,))
             cur = self._conn.execute(
@@ -104,9 +104,15 @@ class RelayStorage:
         *,
         customer_id: str,
         customer_name: str,
-    ) -> None:
-        """Insert or update the latest machine status snapshot."""
+    ) -> bool:
+        """Insert or update a machine status snapshot; ignore older snapshots."""
         with self._conn:
+            row = self._conn.execute(
+                "SELECT last_seen FROM relay_machines WHERE id = ?",
+                (payload.machine_id,),
+            ).fetchone()
+            if row is not None and payload.last_seen < float(row["last_seen"]):
+                return False
             self._conn.execute(
                 """
                 INSERT INTO relay_machines
@@ -130,6 +136,7 @@ class RelayStorage:
                     customer_name,
                 ),
             )
+            return True
 
     def upsert_alert(
         self,

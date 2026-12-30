@@ -329,3 +329,139 @@ def test_openapi_has_no_command_endpoints(tmp_path: Path) -> None:
     paths = set(client.get("/openapi.json").json()["paths"].keys())
     for forbidden in ("/command", "/exec", "/restart", "/inject"):
         assert forbidden not in paths
+
+
+def test_create_app_refuses_owner_token_without_customer_id(tmp_path: Path) -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="customer_id"):
+        create_app(
+            db_path=tmp_path / "relay.db",
+            machines={
+                "m-001": MachineRecord(
+                    machine_id="m-001",
+                    customer_id="cust-a",
+                    customer_name="Shop A",
+                    secret="secret-a",
+                )
+            },
+            read_tokens=[
+                ReadTokenRecord(
+                    token_sha256=hashlib.sha256(b"bad-owner").hexdigest(),
+                    role="owner",
+                    customer_id=None,
+                )
+            ],
+        )
+
+
+def test_create_app_refuses_empty_machine_secret(tmp_path: Path) -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="secret"):
+        create_app(
+            db_path=tmp_path / "relay.db",
+            machines={
+                "m-001": MachineRecord(
+                    machine_id="m-001",
+                    customer_id="cust-a",
+                    customer_name="Shop A",
+                    secret="   ",
+                )
+            },
+            read_tokens=[],
+        )
+
+
+def test_future_timestamp_nonce_cannot_be_replayed_while_still_valid(
+    tmp_path: Path,
+) -> None:
+    client, clock = _build_client(tmp_path)
+    future_ts = int(clock.now()) + 300
+    body = json.dumps(
+        {
+            "machine_id": "m-001",
+            "name": "Till 1",
+            "health": "healthy",
+            "last_seen": float(future_ts),
+            "open_incidents": 0,
+        }
+    ).encode("utf-8")
+    headers = _sign(
+        secret="secret-a",
+        machine_id="m-001",
+        timestamp=future_ts,
+        nonce="future-n1",
+        method="POST",
+        path="/snapshot",
+        body=body,
+    )
+    assert client.post("/snapshot", content=body, headers=headers).status_code == 200
+
+    # Advance past skew_s (301s): future_ts is still within ±300s of clock.now()!
+    clock.advance(301.0)
+    # Trigger cleanup with another valid request first
+    other_body = json.dumps(
+        {
+            "machine_id": "m-001",
+            "name": "Till 1",
+            "health": "healthy",
+            "last_seen": clock.now(),
+            "open_incidents": 0,
+        }
+    ).encode("utf-8")
+    other_headers = _sign(
+        secret="secret-a",
+        machine_id="m-001",
+        timestamp=int(clock.now()),
+        nonce="trigger-cleanup",
+        method="POST",
+        path="/snapshot",
+        body=other_body,
+    )
+    assert (
+        client.post("/snapshot", content=other_body, headers=other_headers).status_code
+        == 200
+    )
+
+    # Replaying future-n1 must still be rejected with 409
+    assert client.post("/snapshot", content=body, headers=headers).status_code == 409
+
+
+def test_older_snapshot_does_not_replace_newer_one(tmp_path: Path) -> None:
+    client, clock = _build_client(tmp_path)
+    ts = int(clock.now())
+
+    def post_snap(nonce: str, last_seen: float, health: str) -> dict[str, bool]:
+        body = json.dumps(
+            {
+                "machine_id": "m-001",
+                "name": "Till 1",
+                "health": health,
+                "last_seen": last_seen,
+                "open_incidents": 0,
+            }
+        ).encode("utf-8")
+        headers = _sign(
+            secret="secret-a",
+            machine_id="m-001",
+            timestamp=ts,
+            nonce=nonce,
+            method="POST",
+            path="/snapshot",
+            body=body,
+        )
+        resp = client.post("/snapshot", content=body, headers=headers)
+        assert resp.status_code == 200
+        return resp.json()  # type: ignore[no-any-return]
+
+    assert post_snap("sn-new", clock.now() + 100.0, "incident") == {"ok": True}
+    assert post_snap("sn-old", clock.now() + 10.0, "healthy") == {
+        "ok": True,
+        "updated": False,
+    }
+
+    owner_headers = {"Authorization": "Bearer owner-a-tok"}
+    machine = client.get("/machines/m-001", headers=owner_headers).json()["machine"]
+    assert machine["health"] == "incident"
+    assert machine["last_seen"] == clock.now() + 100.0

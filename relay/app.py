@@ -62,7 +62,13 @@ def create_app(
     """Create the standalone read-only Mendro relay FastAPI application."""
     storage = RelayStorage(db_path)
     machine_map = dict(machines)
+    for mid, record in machine_map.items():
+        if not record.secret.strip():
+            raise ValueError(f"Machine {mid!r} must have a non-empty HMAC secret")
     token_list = tuple(read_tokens)
+    for entry in token_list:
+        if entry.role == "owner" and not (entry.customer_id and entry.customer_id.strip()):
+            raise ValueError("Owner read tokens must specify a non-empty customer_id")
     app = FastAPI(title="Mendro Relay", version="0.1.0")
 
     def _verify_hmac(request: Request, body: bytes) -> MachineRecord:
@@ -136,11 +142,13 @@ def create_app(
             raise HTTPException(
                 status_code=403, detail="machine_id does not match signer"
             )
-        storage.upsert_snapshot(
+        updated = storage.upsert_snapshot(
             payload,
             customer_id=record.customer_id,
             customer_name=record.customer_name,
         )
+        if not updated:
+            return {"ok": True, "updated": False}
         return {"ok": True}
 
     @app.post("/alert")
