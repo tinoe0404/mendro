@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import smtplib
+import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -14,6 +15,17 @@ from mendro.notify.outbox import SendResult
 from mendro.storage.outbox_repository import OutboxItem
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_NONEXISTENT_RECIPIENT_PHRASES: tuple[str, ...] = (
+    "no such user",
+    "user unknown",
+    "unknown user",
+    "does not exist",
+    "no such recipient",
+    "account does not exist",
+    "mailbox not found",
+    "mailbox unavailable",
+    "invalid recipient",
+)
 
 
 @dataclass(frozen=True)
@@ -48,17 +60,31 @@ def _classify_email_error(exc: Exception) -> SendResult:
             error_summary="Authentication failed; check email credentials",
         )
     if isinstance(exc, smtplib.SMTPRecipientsRefused):
-        codes = [info[0] for info in exc.recipients.values() if isinstance(info, tuple) and info]
-        if codes and all(500 <= code < 600 for code in codes):
+        entries = [info for info in exc.recipients.values() if isinstance(info, tuple) and info]
+        all_nonexistent = bool(entries) and all(
+            500 <= info[0] < 600
+            and len(info) > 1
+            and any(
+                phrase
+                in (
+                    info[1].decode("utf-8", errors="replace")
+                    if isinstance(info[1], bytes)
+                    else str(info[1])
+                ).lower()
+                for phrase in _NONEXISTENT_RECIPIENT_PHRASES
+            )
+            for info in entries
+        )
+        if all_nonexistent:
             return SendResult(
                 ok=False,
                 error_kind="permanent",
-                error_summary="Recipient address rejected by mail server",
+                error_summary="Recipient address does not exist",
             )
         return SendResult(
             ok=False,
             error_kind="transient",
-            error_summary="Recipient temporarily rejected by mail server",
+            error_summary="Recipient refused by mail server; keeping alert queued",
         )
     if isinstance(exc, smtplib.SMTPResponseException):
         if 400 <= exc.smtp_code < 500:
@@ -98,16 +124,26 @@ class EmailSender:
         self._config = config
         self._smtp_factory = smtp_factory
 
-    def _open_client(self) -> Any:
+    def _open_client(self, tls_context: ssl.SSLContext | None) -> Any:
         if self._smtp_factory is not None:
+            if self._config.tls_mode == "ssl":
+                return self._smtp_factory(
+                    self._config.host,
+                    self._config.port,
+                    timeout=self._config.timeout_s,
+                    context=tls_context,
+                )
             return self._smtp_factory(
-                self._config.host, self._config.port, timeout=self._config.timeout_s
+                self._config.host,
+                self._config.port,
+                timeout=self._config.timeout_s,
             )
         if self._config.tls_mode == "ssl":
             return smtplib.SMTP_SSL(
                 self._config.host,
                 self._config.port,
                 timeout=self._config.timeout_s,
+                context=tls_context,
             )
         return smtplib.SMTP(
             self._config.host,
@@ -124,10 +160,13 @@ class EmailSender:
                 error_summary="Invalid recipient email address",
             )
         message = _build_message(self._config, item)
+        tls_context = (
+            ssl.create_default_context() if self._config.tls_mode in {"starttls", "ssl"} else None
+        )
         try:
-            with self._open_client() as client:
+            with self._open_client(tls_context) as client:
                 if self._config.tls_mode == "starttls":
-                    client.starttls()
+                    client.starttls(context=tls_context)
                 if self._config.username and self._config.password:
                     client.login(self._config.username, self._config.password)
                 client.send_message(message)

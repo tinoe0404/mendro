@@ -121,6 +121,15 @@ def test_email_sender_rejects_invalid_recipient_as_permanent() -> None:
         (smtplib.SMTPServerDisconnected("dropped"), "transient"),
         (TimeoutError("timed out"), "transient"),
         (smtplib.SMTPRecipientsRefused({"bad@example.com": (550, b"No such user")}), "permanent"),
+        (smtplib.SMTPRecipientsRefused({"user@example.com": (550, b"User unknown")}), "permanent"),
+        (
+            smtplib.SMTPRecipientsRefused({"user@example.com": (550, b"Relay access denied")}),
+            "transient",
+        ),
+        (
+            smtplib.SMTPRecipientsRefused({"user@example.com": (554, b"Blocked by policy")}),
+            "transient",
+        ),
         (RuntimeError("mystery smtp failure"), "transient"),
     ],
 )
@@ -149,3 +158,61 @@ def test_email_error_classification(exc: Exception, expected_kind: str) -> None:
     assert result.ok is False
     assert result.error_kind == expected_kind
     assert "super-secret-password" not in (result.error_summary or "")
+
+
+def test_email_starttls_and_ssl_verify_certificates() -> None:
+    import ssl
+
+    seen_starttls: list[object] = []
+    seen_ssl_kwargs: list[dict[str, Any]] = []
+
+    class _FakeStartTLSClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> _FakeStartTLSClient:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def starttls(self, *, context: object = None) -> None:
+            seen_starttls.append(context)
+
+        def send_message(self, msg: Any) -> None:
+            return None
+
+    sender_starttls = EmailSender(
+        EmailConfig(host="smtp.example.com", port=587, from_addr="a@example.com", tls_mode="starttls"),
+        smtp_factory=_FakeStartTLSClient,
+    )
+    assert sender_starttls.send(_item()).ok is True
+    assert len(seen_starttls) == 1
+    ctx = seen_starttls[0]
+    assert isinstance(ctx, ssl.SSLContext)
+    assert ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ctx.check_hostname is True
+
+    class _FakeSSLClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            seen_ssl_kwargs.append(kwargs)
+
+        def __enter__(self) -> _FakeSSLClient:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def send_message(self, msg: Any) -> None:
+            return None
+
+    sender_ssl = EmailSender(
+        EmailConfig(host="smtp.example.com", port=465, from_addr="a@example.com", tls_mode="ssl"),
+        smtp_factory=_FakeSSLClient,
+    )
+    assert sender_ssl.send(_item()).ok is True
+    assert len(seen_ssl_kwargs) == 1
+    ssl_ctx = seen_ssl_kwargs[0].get("context")
+    assert isinstance(ssl_ctx, ssl.SSLContext)
+    assert ssl_ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ssl_ctx.check_hostname is True
