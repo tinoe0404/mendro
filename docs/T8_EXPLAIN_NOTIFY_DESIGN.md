@@ -41,8 +41,13 @@ Everything T8 touches as of tag `V4-done` (`main` at `e4b1909`):
 ### 1.1 Rule
 
 - **Single source of truth (D2):** one committed JSON file, `backend/src/mendro/explain/wording.json`, holds:
-  1. every `ReasonCode` (all 18 values in `backend/src/mendro/models/enums.py`) with `owner` and `technical` strings, and
-  2. every outcome (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`, `not_run`, `fixed`, `fix_failed`, `rolled_back`, `undo_failed`) with its `owner` string and `urgent` flag.
+  1. every `ReasonCode` (all 18 values in `backend/src/mendro/models/enums.py`) with `owner` and `technical` strings,
+  2. every outcome (`APPROVE`, `BLOCK`, `DEFER`, `no_plan`, `not_run`, `fixed`, `fix_failed`, `rolled_back`, `undo_failed`) with its `owner` string, optional `follow_up` (`rolled_back`), and `urgent` flag,
+  3. the 3 reversible `undo_sentences` (`clear_temp`, `rotate_logs`, `rollback_config`),
+  4. the 6 plain-language `fault_sentences` (`FaultType`), and
+  5. the 5 plain-language `operation_names` (`Operation`).
+- Urgent messages (`undo_failed`) always **start with `"Urgent"`** (outcome sentence placed before fault sentence).
+- `IncidentRecord` rejects `rolled_back` **and** `undo_failed` for restart actions or with no plan, and rejects `not_run` without a `guard_reason_code` or failing/unknown check.
 - Python (`backend/src/mendro/explain/reason_codes.py`) loads and validates `wording.json` at import time (asserting exact key parity with `ReasonCode` and outcome keys).
 - The frontend test (`frontend/tests/reason-code-wording.test.ts`) reads `backend/src/mendro/explain/wording.json` directly (no Python execution needed in `npm test`) and asserts exact string parity with `REASON_CODE_DESCRIPTIONS` in `frontend/src/lib/reasonCodes.ts`.
 - **Owner-facing sentences (D1):**
@@ -180,7 +185,9 @@ Reuses existing T4/V3 infrastructure (D8 — `make arch` must pass; `verifier` n
 - `LLMFlagProvider` (`backend/src/mendro/planners/llm_flags.py`) — keeps `llm_running = True` during wording generation so the collector/detector never mistakes wording load for a fault.
 - `OllamaTransport` protocol (`backend/src/mendro/planners/llm_recorder.py`) — fake transport in all T8 tests; zero real HTTP calls.
 - **Off by default:** `ExplainSettings.llm_wording_enabled: bool = False`.
-- When enabled, the returned text is stored solely in `ai_summary` with `ai_label = "AI-written"`, shown **separately below** the official template explanation, and **never** used in email/WhatsApp alerts.
+- **Always parses structured JSON:** `OllamaTransport.generate()` uses `"format": _PARAPHRASE_SCHEMA`, so `build_explanation()` parses `generated.raw_text` as JSON and accepts **only** `{"summary": "<non-empty string>"}` (no extra keys, no plain-text fallback).
+- **Gate & flags required:** when `llm_wording_enabled=True`, `resource_gate` and `flag_provider` are required (otherwise returns `ai_fallback_reason="disabled"` without calling the transport).
+- **Grounding check:** also enforces required reason keywords for `BLOCK`/`DEFER`, forbids false `"fixed"` claims across non-fixed outcomes, and enforces `no_plan` wording.
 
 **Input allowlist:** The prompt contains only the structured `template_text` and the canonical `AllowedFacts` dictionary (plain fault name, plain action name, verdict/outcome, reason sentences, rounded numeric readings). Raw logs, file contents, and credentials are never passed to the model.
 
@@ -322,13 +329,14 @@ Both sit behind a `NotificationSender` protocol (`channel: Literal["email", "wha
 
 ### 5.1 Email Adapter (`backend/src/mendro/notify/email.py`)
 
-- Uses Python stdlib `smtplib` and `email.message.EmailMessage` (no third-party package).
+- Uses Python stdlib `smtplib`, `ssl.create_default_context()` (verifying certificates and hostnames for `starttls` and `ssl`), and `email.message.EmailMessage` (no third-party package).
 - Configurable host, port, TLS mode (`none` for local test server, `starttls`, `ssl`), username, password, `from_addr`, timeout (`10.0s`).
 - Sets deterministic `Message-ID` derived from `idempotency_key` (`<{sha256(key)[:16]}@mendro.local>`).
 - Error classification:
   - `TimeoutError`, `OSError`, `smtplib.SMTPServerDisconnected`, `smtplib.SMTPResponseException` (`4xx`), and **any unrecognised exception/code** -> `error_kind="transient"`.
   - `smtplib.SMTPAuthenticationError` (`535` etc.) -> `error_kind="credential"`.
-  - `smtplib.SMTPRecipientsRefused` (`5xx`) or malformed recipient email syntax -> `error_kind="permanent"`.
+  - `smtplib.SMTPRecipientsRefused` (`5xx`) -> `error_kind="permanent"` **only** when the message clearly states the address does not exist (e.g. `"no such user"`, `"user unknown"`, `"does not exist"`). Relay/policy refusals (e.g. `"Relay access denied"`, `"Blocked by policy"`) stay `queued` as `transient`.
+  - Malformed recipient email syntax -> `error_kind="permanent"`.
 - **T8 testing (D9):** tested strictly against a small stdlib `socketserver.TCPServer` loopback SMTP stub on `127.0.0.1:0` (zero new packages).
 
 ### 5.2 WhatsApp Adapter (`backend/src/mendro/notify/whatsapp.py`)
@@ -345,8 +353,8 @@ Both sit behind a `NotificationSender` protocol (`channel: Literal["email", "wha
 - Error classification:
   - `httpx.TimeoutException`, `httpx.NetworkError`, HTTP `429`, HTTP `5xx`, and **any unrecognised exception/status code** -> `error_kind="transient"`.
   - HTTP `401`, HTTP `403` -> `error_kind="credential"` (stays `queued`, surfaced as a problem, clears pause on restart).
-  - Template errors, wrong phone-number-ID, configuration errors, and other HTTP `400`/`404` responses -> `error_kind="config"` (stays `queued`, surfaced as a problem, clears pause on restart).
-  - **Only** an error that clearly means an **invalid recipient** (invalid E.164 recipient format or explicit invalid-recipient API error) -> `error_kind="permanent"` (`failed`).
+  - Template errors, wrong phone-number-ID, configuration errors, and other HTTP `400`/`404` responses — **including Meta codes `131026` ("Message undeliverable") and `131009` ("Parameter value is not valid")**, which are broad catch-all codes per Meta docs — -> `error_kind="config"` (stays `queued`, surfaced as a problem, clears pause on restart).
+  - **Only** client-side invalid E.164 recipient format (or a future code that unambiguously means only an invalid number) -> `error_kind="permanent"` (`failed`).
 - **T8 testing:** tested strictly with `httpx.MockTransport` (zero external network calls).
 
 ### 5.3 Secrets and Recipient Masking
@@ -375,12 +383,16 @@ A standalone, minimal, **read-only** FastAPI app (reusing `fastapi==0.162.5` and
 4. **HMAC-SHA256 request signing with replay protection** on write endpoints (`POST /snapshot`, `POST /alert`):
    - Required headers: `X-Mendro-Machine`, `X-Mendro-Timestamp`, `X-Mendro-Nonce`, `X-Mendro-Signature`.
    - Signed string: `f"{timestamp}.{nonce}.{method}.{path}.{sha256(body).hexdigest()}"` using the signing machine's secret from the relay's machine registry.
-   - Verification order:
-     1. Missing headers -> `401`.
-     2. Unknown `machine_id` -> `401`.
-     3. Timestamp outside `±300s` (injectable clock) -> `401`.
-     4. Constant-time `hmac.compare_digest` mismatch -> `401`.
-     5. Replayed `(machine_id, nonce)` within skew window (stored in SQLite `relay_nonces`) -> `409`.
+   - **Startup validation:** `create_app()` refuses any `owner` read token with no `customer_id` and any machine entry with an empty HMAC secret.
+   - **HMAC-SHA256 signing & replay protection:**
+     - Verification order:
+       1. Missing headers -> `401`.
+       2. Unknown `machine_id` -> `401`.
+       3. Timestamp outside `±300s` (injectable clock) -> `401`.
+       4. Constant-time `hmac.compare_digest` mismatch -> `401`.
+       5. Replayed `(machine_id, nonce)` retained for **`2 * skew_s`** (`600s` default) in SQLite `relay_nonces` so even future-dated accepted timestamps cannot be replayed while still valid -> `409`.
+     - **Monotonic snapshots:** an older snapshot (`payload.last_seen < existing.last_seen`) never overwrites a newer one (`{"ok": true, "updated": false}`).
+   - **Relay outcomes:** accepts all 9 outcomes (`fixed`, `fix_failed`, `rolled_back`, `undo_failed`, `blocked`, `deferred`, `not_run`, `no_plan`, `cleared`). Mapping into the frontend's current 5-value `RemoteIncidentSummary.outcome` is deferred to **V6 (Decision `0007`)**.
    - **Identity binding (mandatory):**
      - Request body `machine_id` **must equal** `X-Mendro-Machine` (mismatch -> `403 Forbidden`).
      - **`customer_id` is never accepted from the request body.** It is looked up solely from the relay's own machine registry (`machine_id -> {customer_id, customer_name, secret}`). **The relay requires the real HMAC shared secret** (not a hash) to recompute and verify the HMAC-SHA256 signature.
@@ -469,7 +481,7 @@ All T8 tests run on the Mac with zero real network calls, zero real credentials,
    - Signs `POST /snapshot` and `POST /alert` headers properly and round-trips against `relay/app.py` via `TestClient` / `httpx.MockTransport`.
 8. **End-to-end offline-to-email flow** (`backend/tests/integration/test_explain_notify_e2e.py`):
    - `IncidentRecord` -> official template `ExplanationResult` -> enqueue alert (for alert-worthy outcomes) while `FakeConnectivity(online=False)` -> confirm 0 sent, row `queued` -> flip online -> dispatch to local stdlib SMTP stub -> verify SMTP stub receives exact official template text (never AI text), masked recipient in logs, and outbox row transitions to `sent`.
-9. **Architecture check:** `make arch` passes (D8: `explain` may reuse `OllamaTransport`, `ResourceGate`, `LLMFlagProvider` from `planners`; `verifier` still never imports `explain`, `notify`, `planners`, or `matcher`).
+9. **Architecture & `make check`:** `make check` runs lint, format, mypy, `import-linter`, backend pytest, and **relay** lint/format/mypy/pytest. `make arch` passes (`verifier` still never imports `explain`, `notify`, `planners`, or `matcher`).
 
 ---
 

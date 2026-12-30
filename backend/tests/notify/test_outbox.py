@@ -109,7 +109,7 @@ def test_online_but_transient_and_unknown_errors_never_fail(tmp_path: Path) -> N
     repo = SqliteOutboxRepository(tmp_path / "mendro.db")
     conn = FakeConnectivity(online=True)
     failures: list[SendResult | Exception] = [
-        SendResult(ok=False, error_kind="transient", error_summary="timeout") for _ in range(10)
+        SendResult(ok=False, error_kind="transient", error_summary="timeout") for _ in range(12)
     ] + [RuntimeError("unexpected boom")]
     sender = FakeSender("email", failures)
     cfg = NotifySettings(base_backoff_s=30.0, max_backoff_s=300.0)
@@ -124,7 +124,7 @@ def test_online_but_transient_and_unknown_errors_never_fail(tmp_path: Path) -> N
             message="Blocked.",
             now=clock.now(),
         )
-        for _ in range(11):
+        for _ in range(13):
             dispatcher.dispatch_due()
             row = repo.list_all()[0]
             assert row.status == "queued"
@@ -133,7 +133,7 @@ def test_online_but_transient_and_unknown_errors_never_fail(tmp_path: Path) -> N
             clock.advance(max(0.0, row.next_retry_at - clock.now()))
 
         row = repo.list_all()[0]
-        assert row.attempts == 11
+        assert row.attempts == 13
         assert row.status == "queued"
         assert "owner@example.com" not in (row.last_error or "")
     finally:
@@ -173,6 +173,43 @@ def test_credential_error_recovers_after_restart(tmp_path: Path) -> None:
         summary2 = dispatcher2.dispatch_due()
         assert summary2.sent == 1
         assert summary2.has_credential_error is False
+        assert repo2.list_all()[0].status == "sent"
+    finally:
+        repo2.close()
+
+
+def test_config_error_recovers_after_restart(tmp_path: Path) -> None:
+    db_path = tmp_path / "mendro.db"
+    clock = FakeClock(2000.0)
+    repo1 = SqliteOutboxRepository(db_path)
+    conn = FakeConnectivity(online=True)
+    bad_sender = FakeSender(
+        "whatsapp",
+        [SendResult(ok=False, error_kind="config", error_summary="template missing")],
+    )
+    dispatcher1 = OutboxDispatcher(repo1, conn, {"whatsapp": bad_sender}, clock)
+    repo1.enqueue(
+        idempotency_key="INC-10:whatsapp:fixed",
+        incident_id="INC-10",
+        channel="whatsapp",
+        recipient="+263771234567",
+        subject=None,
+        message="Fixed.",
+        now=clock.now(),
+    )
+    summary1 = dispatcher1.dispatch_due()
+    assert summary1.sent == 0
+    assert summary1.has_config_error is True
+    repo1.close()
+
+    repo2 = SqliteOutboxRepository(db_path)
+    good_sender = FakeSender("whatsapp", [SendResult(ok=True)])
+    dispatcher2 = OutboxDispatcher(repo2, conn, {"whatsapp": good_sender}, clock)
+    try:
+        assert dispatcher2.clear_pauses() == 1
+        summary2 = dispatcher2.dispatch_due()
+        assert summary2.sent == 1
+        assert summary2.has_config_error is False
         assert repo2.list_all()[0].status == "sent"
     finally:
         repo2.close()

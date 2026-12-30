@@ -111,6 +111,21 @@ def test_snapshot_hmac_nonce_replay_and_identity_binding(tmp_path: Path) -> None
     # Missing headers -> 401
     assert client.post("/snapshot", content=body).status_code == 401
 
+    # Unknown machine -> 401
+    unknown_headers = _sign(
+        secret="secret-a",
+        machine_id="unknown-machine",
+        timestamp=ts,
+        nonce="n-unk",
+        method="POST",
+        path="/snapshot",
+        body=body,
+    )
+    assert (
+        client.post("/snapshot", content=body, headers=unknown_headers).status_code
+        == 401
+    )
+
     # Bad signature -> 401
     bad_headers = _sign(
         secret="wrong-secret",
@@ -173,6 +188,36 @@ def test_snapshot_hmac_nonce_replay_and_identity_binding(tmp_path: Path) -> None
     assert (
         client.post(
             "/snapshot", content=mismatch_body, headers=mismatch_headers
+        ).status_code
+        == 403
+    )
+
+    # Alert body machine_id mismatch with signer -> 403
+    alert_mismatch_body = json.dumps(
+        {
+            "incident_id": "INC-BAD-SIGNER",
+            "machine_id": "m-002",
+            "fault_type": "disk_temp_files",
+            "operation": "clear_temp",
+            "verdict": "APPROVE",
+            "outcome": "fixed",
+            "opened_at": clock.now(),
+            "closed_at": clock.now() + 10.0,
+            "updated_at": clock.now() + 10.0,
+        }
+    ).encode("utf-8")
+    alert_mismatch_headers = _sign(
+        secret="secret-a",
+        machine_id="m-001",
+        timestamp=ts,
+        nonce="n4b",
+        method="POST",
+        path="/alert",
+        body=alert_mismatch_body,
+    )
+    assert (
+        client.post(
+            "/alert", content=alert_mismatch_body, headers=alert_mismatch_headers
         ).status_code
         == 403
     )

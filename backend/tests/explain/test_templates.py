@@ -176,6 +176,47 @@ def test_no_plan_includes_resources_insufficient_when_flagged() -> None:
     assert get_reason_wording(ReasonCode.RESOURCES_INSUFFICIENT).owner in res.text
 
 
+def test_no_plan_without_resources_insufficient_omits_helper_skip_reason() -> None:
+    record = IncidentRecord(
+        incident_id="INC-0004b",
+        machine_id="m-001",
+        fault_type=FaultType.UNKNOWN,
+        opened_at=1700000000.0,
+        plan=None,
+        decision=None,
+        outcome_key="no_plan",
+        resources_insufficient=False,
+    )
+    res = build_template_explanation(record)
+    assert get_outcome_wording("no_plan").owner in res.text
+    assert get_reason_wording(ReasonCode.RESOURCES_INSUFFICIENT).owner not in res.text
+
+
+def test_defer_includes_verifier_error_reason() -> None:
+    record = IncidentRecord(
+        incident_id="INC-0003b",
+        machine_id="m-001",
+        fault_type=FaultType.SERVICE_DOWN,
+        opened_at=1700000000.0,
+        plan=_plan(Operation.RESTART_SERVICE, FaultType.SERVICE_DOWN, "postgresql.service"),
+        decision=_decision(
+            Verdict.DEFER,
+            [
+                CheckResult(
+                    check_name="verifier",
+                    status=CheckStatus.UNKNOWN,
+                    reason_code=ReasonCode.VERIFIER_ERROR,
+                    detail="error",
+                )
+            ],
+        ),
+        outcome_key="DEFER",
+    )
+    res = build_template_explanation(record)
+    assert get_outcome_wording("DEFER").owner in res.text
+    assert get_reason_wording(ReasonCode.VERIFIER_ERROR).owner in res.text
+
+
 def test_not_run_states_nothing_ran_and_includes_guard_reason() -> None:
     record = IncidentRecord(
         incident_id="INC-0005",
