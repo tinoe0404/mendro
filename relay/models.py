@@ -7,7 +7,20 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 HealthState = Literal["healthy", "incident", "attention", "unreachable"]
-RelayOutcome = Literal["fixed", "rolled_back", "blocked", "deferred", "cleared"]
+# Full backend/relay outcome set. Mapping into frontend RemoteIncidentSummary.outcome
+# (which currently has fixed | rolled_back | blocked | deferred | cleared) is deferred
+# to V6 under Decision 0007.
+RelayOutcome = Literal[
+    "fixed",
+    "fix_failed",
+    "rolled_back",
+    "undo_failed",
+    "blocked",
+    "deferred",
+    "not_run",
+    "no_plan",
+    "cleared",
+]
 FaultTypeStr = Literal[
     "disk_temp_files",
     "disk_logs",

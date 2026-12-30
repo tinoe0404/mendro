@@ -465,3 +465,44 @@ def test_older_snapshot_does_not_replace_newer_one(tmp_path: Path) -> None:
     machine = client.get("/machines/m-001", headers=owner_headers).json()["machine"]
     assert machine["health"] == "incident"
     assert machine["last_seen"] == clock.now() + 100.0
+
+
+def test_relay_accepts_all_nine_outcomes(tmp_path: Path) -> None:
+    client, clock = _build_client(tmp_path)
+    ts = int(clock.now())
+    expected_outcomes = (
+        "fixed",
+        "fix_failed",
+        "rolled_back",
+        "undo_failed",
+        "blocked",
+        "deferred",
+        "not_run",
+        "no_plan",
+        "cleared",
+    )
+    for idx, outcome in enumerate(expected_outcomes):
+        body = json.dumps(
+            {
+                "incident_id": f"INC-OUT-{idx}",
+                "machine_id": "m-001",
+                "fault_type": "disk_temp_files",
+                "operation": None if outcome in {"no_plan", "cleared"} else "clear_temp",
+                "verdict": None if outcome in {"no_plan", "cleared"} else "APPROVE",
+                "outcome": outcome,
+                "opened_at": clock.now(),
+                "closed_at": clock.now() + 10.0,
+                "updated_at": clock.now() + 10.0,
+            }
+        ).encode("utf-8")
+        headers = _sign(
+            secret="secret-a",
+            machine_id="m-001",
+            timestamp=ts,
+            nonce=f"out-{idx}",
+            method="POST",
+            path="/alert",
+            body=body,
+        )
+        resp = client.post("/alert", content=body, headers=headers)
+        assert resp.status_code == 200, f"{outcome}: {resp.text}"
