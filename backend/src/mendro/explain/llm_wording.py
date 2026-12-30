@@ -8,6 +8,7 @@ in ai_summary, and labelled "AI-written".
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -97,12 +98,53 @@ class AllowedFacts:
         )
 
 
+_REQUIRED_REASON_KEYWORDS: dict[ReasonCode, tuple[str, ...]] = {
+    ReasonCode.SCHEMA_INVALID: ("incomplete",),
+    ReasonCode.PROBLEM_NOT_PRESENT: ("no longer detected", "no longer present", "normal"),
+    ReasonCode.EVIDENCE_MISSING: ("incomplete", "missing"),
+    ReasonCode.ACTION_NOT_ALLOWED_FOR_FAULT: ("not allowed", "not permitted"),
+    ReasonCode.TARGET_PROTECTED: ("protected",),
+    ReasonCode.TARGET_OUT_OF_SCOPE: ("outside", "permitted folders"),
+    ReasonCode.TARGET_UNRESOLVED: ("could not be confirmed", "unresolved"),
+    ReasonCode.RISK_TOO_HIGH: ("risk", "limit"),
+    ReasonCode.RISK_UNKNOWN: ("risk", "could not be determined"),
+    ReasonCode.NO_RECOVERY: ("undo", "reverse"),
+    ReasonCode.RECOVERY_UNVERIFIED: ("undo", "confirmed"),
+    ReasonCode.VERIFIER_ERROR: ("unexpected error", "error"),
+    ReasonCode.VERIFIER_TIMEOUT: ("too long", "timed out"),
+    ReasonCode.APPROVAL_EXPIRED: ("expired",),
+    ReasonCode.APPROVAL_TAMPERED: ("changed", "plan", "safety rules"),
+    ReasonCode.TARGET_CHANGED: ("target changed", "changed"),
+    ReasonCode.RESOURCES_INSUFFICIENT: ("memory", "disk"),
+}
+
+
+def _extract_summary_json(raw_text: str) -> str | None:
+    """Parse JSON {"summary": "..."} returned by Ollama structured output."""
+    try:
+        payload = json.loads(raw_text)
+    except ValueError:
+        return None
+    if not isinstance(payload, dict) or set(payload.keys()) != {"summary"}:
+        return None
+    summary = payload.get("summary")
+    if not isinstance(summary, str):
+        return None
+    cleaned = summary.strip()
+    return cleaned if cleaned else None
+
+
 def _check_polarity(lower: str, facts: AllowedFacts) -> GroundingCheck | None:
     key = facts.outcome_key
     if key in {"APPROVE", "fixed"}:
         for word in ("blocked", "stopped", "deferred", "held", "did not run", "failed"):
             if word in lower:
                 return GroundingCheck(False, f"polarity flip: unexpected {word!r}")
+    elif key == "no_plan":
+        if any(w in lower for w in ("approved", "fixed", "succeeded", "cleaned")):
+            return GroundingCheck(False, "polarity flip: false fixed/action claim on no_plan")
+        if not any(w in lower for w in ("could not prepare", "no plan", "nothing changed")):
+            return GroundingCheck(False, "polarity missing no-plan wording")
     elif key == "BLOCK":
         if not any(w in lower for w in ("blocked", "stopped", "did not run", "refused")):
             return GroundingCheck(False, "polarity missing refusal wording for BLOCK")
@@ -111,7 +153,7 @@ def _check_polarity(lower: str, facts: AllowedFacts) -> GroundingCheck | None:
     elif key == "DEFER":
         if not any(w in lower for w in ("deferred", "held", "waiting", "did not run")):
             return GroundingCheck(False, "polarity missing hold wording for DEFER")
-        if any(w in lower for w in ("approved", "fixed")):
+        if any(w in lower for w in ("approved", "fixed", "succeeded")):
             return GroundingCheck(False, "polarity flip: approval wording on DEFER")
     elif key == "not_run":
         if not any(w in lower for w in ("did not run", "refused")):
@@ -123,18 +165,20 @@ def _check_polarity(lower: str, facts: AllowedFacts) -> GroundingCheck | None:
             return GroundingCheck(False, "polarity missing failure wording for fix_failed")
         if "check" not in lower:
             return GroundingCheck(False, "fix_failed must ask owner to check")
-        if "put things back" in lower:
-            return GroundingCheck(False, "fix_failed must not claim rollback put things back")
+        if "put things back" in lower or "fixed" in lower:
+            return GroundingCheck(False, "fix_failed must not claim success or rollback")
     elif key == "rolled_back":
         if facts.operation not in REVERSIBLE_OPERATIONS:
             return GroundingCheck(False, "rolled_back is invalid for non-reversible action")
         if not any(w in lower for w in ("put", "rolled back", "undone", "reverted")):
             return GroundingCheck(False, "rolled_back missing undo wording")
+        if "fixed" in lower:
+            return GroundingCheck(False, "rolled_back must not claim problem was fixed")
     elif key == "undo_failed":
         if not any(w in lower for w in ("could not undo", "urgent", "check", "manual")):
             return GroundingCheck(False, "undo_failed missing urgent attention wording")
-        if "put things back" in lower:
-            return GroundingCheck(False, "undo_failed must not claim undo succeeded")
+        if "put things back" in lower or "fixed" in lower:
+            return GroundingCheck(False, "undo_failed must not claim undo or fix succeeded")
     return None
 
 
@@ -171,6 +215,12 @@ def verify_explanation_grounding(
     if polarity_failure is not None:
         return polarity_failure
 
+    if facts.outcome_key in {"BLOCK", "DEFER"}:
+        for rc in facts.reason_codes:
+            keywords = _REQUIRED_REASON_KEYWORDS.get(rc)
+            if keywords and not any(kw in lower for kw in keywords):
+                return GroundingCheck(False, f"missing required reason wording for {rc.value}")
+
     return GroundingCheck(True, "ok")
 
 
@@ -192,13 +242,17 @@ def build_explanation(
     cfg = explain_settings if explain_settings is not None else ExplainSettings()
     if not cfg.llm_wording_enabled:
         return base.model_copy(update={"ai_fallback_reason": "disabled"})
-    if transport is None or llm_settings is None:
+    if (
+        transport is None
+        or llm_settings is None
+        or resource_gate is None
+        or flag_provider is None
+    ):
         return base.model_copy(update={"ai_fallback_reason": "disabled"})
 
-    if resource_gate is not None:
-        gate_result = resource_gate.check()
-        if not gate_result.allowed:
-            return base.model_copy(update={"ai_fallback_reason": "resources_insufficient"})
+    gate_result = resource_gate.check()
+    if not gate_result.allowed:
+        return base.model_copy(update={"ai_fallback_reason": "resources_insufficient"})
 
     facts = AllowedFacts.from_record(record)
     prompt = (
@@ -207,9 +261,8 @@ def build_explanation(
         f"{base.text}"
     )
 
-    flags = flag_provider if flag_provider is not None else LLMFlagProvider()
     try:
-        with flags.active():
+        with flag_provider.active():
             generated = transport.generate(
                 prompt=prompt,
                 json_schema=_PARAPHRASE_SCHEMA,
@@ -222,7 +275,9 @@ def build_explanation(
     except Exception:
         return base.model_copy(update={"ai_fallback_reason": "error"})
 
-    candidate = generated.raw_text.strip()
+    candidate = _extract_summary_json(generated.raw_text)
+    if candidate is None:
+        return base.model_copy(update={"ai_fallback_reason": "grounding_failed"})
     check = verify_explanation_grounding(candidate, facts, max_chars=cfg.max_ai_summary_chars)
     if not check.passed:
         return base.model_copy(update={"ai_fallback_reason": "grounding_failed"})

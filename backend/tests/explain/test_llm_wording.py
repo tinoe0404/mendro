@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -156,10 +157,84 @@ def test_default_disabled_returns_official_template_only() -> None:
 def test_enabled_valid_paraphrase_populates_separate_ai_summary_and_keeps_template() -> None:
     record = _fixed_record()
     flags = LLMFlagProvider()
+    summary = (
+        "Temporary files filled the disk. "
+        "Mendro cleaned them and usage dropped from 96% to 72%."
+    )
     transport = FakeOllamaTransport(
-        response_text=(
-            "Temporary files filled the disk. "
-            "Mendro cleaned them and usage dropped from 96% to 72%."
+        response_text=json.dumps({"summary": summary}),
+        flag_provider=flags,
+    )
+    res = build_explanation(
+        record,
+        explain_settings=ExplainSettings(llm_wording_enabled=True),
+        llm_settings=LLMSettings(),
+        transport=transport,
+        resource_gate=ResourceGate(LLMSettings(), FakeResourceProbe()),
+        flag_provider=flags,
+    )
+    assert res.text == build_template_explanation(record).text
+    assert res.ai_summary == summary
+    assert res.ai_label == "AI-written"
+    assert res.ai_fallback_reason is None
+    assert transport.saw_llm_running is True
+    assert flags.llm_running() is False
+
+
+def test_enabled_requires_resource_gate_and_flag_provider() -> None:
+    record = _fixed_record()
+    transport = FakeOllamaTransport(
+        response_text=json.dumps({"summary": "Temporary files were cleaned safely."})
+    )
+    res_no_gate = build_explanation(
+        record,
+        explain_settings=ExplainSettings(llm_wording_enabled=True),
+        llm_settings=LLMSettings(),
+        transport=transport,
+        flag_provider=LLMFlagProvider(),
+    )
+    res_no_flags = build_explanation(
+        record,
+        explain_settings=ExplainSettings(llm_wording_enabled=True),
+        llm_settings=LLMSettings(),
+        transport=transport,
+        resource_gate=ResourceGate(LLMSettings(), FakeResourceProbe()),
+    )
+    assert transport.calls == 0
+    assert res_no_gate.ai_summary is None
+    assert res_no_gate.ai_fallback_reason == "disabled"
+    assert res_no_flags.ai_summary is None
+    assert res_no_flags.ai_fallback_reason == "disabled"
+
+
+def test_build_explanation_rejects_non_json_or_wrong_schema() -> None:
+    record = _fixed_record()
+    flags = LLMFlagProvider()
+    for bad_raw in (
+        "Not JSON at all, just plain text.",
+        json.dumps({"summary": "Disk cleaned from 96% to 72%.", "extra": "nope"}),
+        json.dumps({"text": "Wrong field name."}),
+    ):
+        transport = FakeOllamaTransport(response_text=bad_raw, flag_provider=flags)
+        res = build_explanation(
+            record,
+            explain_settings=ExplainSettings(llm_wording_enabled=True),
+            llm_settings=LLMSettings(),
+            transport=transport,
+            resource_gate=ResourceGate(LLMSettings(), FakeResourceProbe()),
+            flag_provider=flags,
+        )
+        assert res.ai_summary is None
+        assert res.ai_label is None
+        assert res.ai_fallback_reason == "grounding_failed"
+
+
+def test_build_explanation_grounding_failure_falls_back_to_template() -> None:
+    record = _block_record()
+    flags = LLMFlagProvider()
+    transport = FakeOllamaTransport(
+        response_text=json.dumps(
+            {"summary": "Mendro blocked the fix because of a mystery issue."}
         ),
         flag_provider=flags,
     )
@@ -172,11 +247,9 @@ def test_enabled_valid_paraphrase_populates_separate_ai_summary_and_keeps_templa
         flag_provider=flags,
     )
     assert res.text == build_template_explanation(record).text
-    assert res.ai_summary == transport.response_text
-    assert res.ai_label == "AI-written"
-    assert res.ai_fallback_reason is None
-    assert transport.saw_llm_running is True
-    assert flags.llm_running() is False
+    assert res.ai_summary is None
+    assert res.ai_label is None
+    assert res.ai_fallback_reason == "grounding_failed"
 
 
 def test_resource_gate_failure_skips_llm_without_setting_flag() -> None:
@@ -287,3 +360,42 @@ def test_grounding_rejects_rolled_back_for_restart_claim() -> None:
         "The fix did not clear and Mendro put things back. Please check.", facts
     )
     assert check.passed is False
+
+
+def test_grounding_requires_reason_keywords_for_block_and_rejects_false_fixed() -> None:
+    block_facts = AllowedFacts.from_record(_block_record())
+    # Omits "protected" from TARGET_PROTECTED
+    missing_reason = verify_explanation_grounding(
+        "Mendro blocked this fix because it failed safety checks.", block_facts
+    )
+    assert missing_reason.passed is False
+
+    # Passes when reason phrase is kept
+    ok_block = verify_explanation_grounding(
+        "Mendro blocked this fix because it would touch a protected file.", block_facts
+    )
+    assert ok_block.passed is True
+
+    no_plan_record = IncidentRecord(
+        incident_id="INC-0045",
+        machine_id="m-001",
+        fault_type=FaultType.UNKNOWN,
+        opened_at=1700000000.0,
+        plan=None,
+        decision=None,
+        outcome_key="no_plan",
+    )
+    no_plan_facts = AllowedFacts.from_record(no_plan_record)
+    assert (
+        verify_explanation_grounding(
+            "Mendro fixed the computer automatically for you.", no_plan_facts
+        ).passed
+        is False
+    )
+    assert (
+        verify_explanation_grounding(
+            "Mendro noticed unusual behaviour and could not prepare a plan, so nothing changed.",
+            no_plan_facts,
+        ).passed
+        is True
+    )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import email
+import json
 import socketserver
 import threading
 from collections.abc import Iterator
@@ -25,8 +26,18 @@ from mendro.models.enums import (
 )
 from mendro.notify.email import EmailConfig, EmailSender
 from mendro.notify.outbox import FakeConnectivity, OutboxDispatcher, should_enqueue_alert
+from mendro.planners.llm_flags import LLMFlagProvider
 from mendro.planners.llm_recorder import LLMGenerationResult
+from mendro.planners.resource_gate import ResourceGate
 from mendro.storage.outbox_repository import SqliteOutboxRepository
+
+
+class _FakeProbe:
+    def free_ram_mb(self) -> float:
+        return 16000.0
+
+    def free_disk_mb(self) -> float:
+        return 20000.0
 
 
 class _FakeTransport:
@@ -40,8 +51,13 @@ class _FakeTransport:
         keep_alive: int | str,
     ) -> LLMGenerationResult:
         return LLMGenerationResult(
-            raw_text=(
-                "AI PARAPHRASE: Mendro blocked this fix because it would touch a protected file."
+            raw_text=json.dumps(
+                {
+                    "summary": (
+                        "AI PARAPHRASE: Mendro blocked this fix because "
+                        "it would touch a protected file."
+                    )
+                }
             ),
             model_name=model_tag,
         )
@@ -129,6 +145,8 @@ def test_incident_to_explanation_to_offline_outbox_to_smtp_stub(tmp_path: Path) 
         explain_settings=ExplainSettings(llm_wording_enabled=True),
         llm_settings=LLMSettings(),
         transport=_FakeTransport(),
+        resource_gate=ResourceGate(LLMSettings(), _FakeProbe()),
+        flag_provider=LLMFlagProvider(),
     )
     assert explanation.ai_label == "AI-written"
     assert explanation.ai_summary is not None
