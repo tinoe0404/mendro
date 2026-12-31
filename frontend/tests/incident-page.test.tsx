@@ -214,19 +214,19 @@ describe('Incident Detail Page (/incident/?id=INC-XXXX)', () => {
     const row3 = screen.getByTestId('check-row-action_fits_fault');
     expect(row3).toHaveTextContent(/failed/i);
     expect(row3).toHaveTextContent(
-      'Mendro stopped this fix because this action is not permitted for this problem.'
+      'Mendro did not run this fix because this action is not allowed for this problem.'
     );
 
     const row4 = screen.getByTestId('check-row-target_allowed');
     expect(row4).toHaveTextContent(/failed/i);
     expect(row4).toHaveTextContent(
-      'Mendro stopped this fix because it would touch a protected file.'
+      'Mendro did not run this fix because it would touch a protected file.'
     );
 
     const row6 = screen.getByTestId('check-row-can_be_undone');
     expect(row6).toHaveTextContent(/failed/i);
     expect(row6).toHaveTextContent(
-      'Mendro stopped this fix because there was no way to reverse the action if needed.'
+      'Mendro did not run this fix because there was no way to undo the action if needed.'
     );
 
     // Advance driver to 26s (Attempt 2 verified, verdict APPROVE)

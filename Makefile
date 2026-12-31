@@ -31,18 +31,19 @@ setup:
 	$(PIP) install -r backend/requirements.txt
 
 lint:
-	$(RUFF) check backend testbed
-	$(RUFF) format --check backend testbed
+	$(RUFF) check backend testbed relay
+	$(RUFF) format --check backend testbed relay
 
 typecheck:
 	$(MYPY) --config-file backend/pyproject.toml --strict backend/src/mendro/models backend/src/mendro/verifier backend/src/mendro/collector backend/src/mendro/storage backend/src/mendro/detector testbed
-	$(MYPY) --config-file backend/pyproject.toml backend/src backend/tests testbed
+	$(MYPY) --config-file backend/pyproject.toml backend/src backend/tests testbed relay
 
 arch:
 	cd backend && PYTHONPATH=src ../$(LINT_IMPORTS)
 
 test:
 	cd backend && ../$(PYTEST) --cov=src/mendro --cov-report=term-missing tests/
+	PYTHONPATH=. $(PYTEST) -v relay/tests/
 
 testbed-test:
 	PYTHONPATH=. $(PYTEST) -v testbed/tests/

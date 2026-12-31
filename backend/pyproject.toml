@@ -55,6 +55,8 @@ module = [
     "mendro.detector.*",
     "mendro.matcher.*",
     "mendro.planners.*",
+    "mendro.explain.*",
+    "mendro.notify.*",
 ]
 strict = true
 
