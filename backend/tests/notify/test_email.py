@@ -130,6 +130,12 @@ def test_email_sender_rejects_invalid_recipient_as_permanent() -> None:
             smtplib.SMTPRecipientsRefused({"user@example.com": (554, b"Blocked by policy")}),
             "transient",
         ),
+        (
+            smtplib.SMTPRecipientsRefused(
+                {"user@example.com": (550, b"Requested action not taken: mailbox unavailable")}
+            ),
+            "transient",
+        ),
         (RuntimeError("mystery smtp failure"), "transient"),
     ],
 )

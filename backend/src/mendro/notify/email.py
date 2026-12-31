@@ -23,7 +23,6 @@ _NONEXISTENT_RECIPIENT_PHRASES: tuple[str, ...] = (
     "no such recipient",
     "account does not exist",
     "mailbox not found",
-    "mailbox unavailable",
     "invalid recipient",
 )
 
