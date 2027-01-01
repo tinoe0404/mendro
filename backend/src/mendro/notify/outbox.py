@@ -7,9 +7,16 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from mendro.config.settings import NotifySettings
+from mendro.explain.record import IncidentRecord
+from mendro.explain.templates import build_template_explanation
 from mendro.models.clock import Clock
 from mendro.notify.masking import mask_recipient
-from mendro.storage.outbox_repository import ErrorKind, OutboxItem, SqliteOutboxRepository
+from mendro.storage.outbox_repository import (
+    ErrorKind,
+    OutboxChannel,
+    OutboxItem,
+    SqliteOutboxRepository,
+)
 
 _NON_ALERT_OUTCOMES: frozenset[str] = frozenset({"APPROVE"})
 
@@ -17,6 +24,41 @@ _NON_ALERT_OUTCOMES: frozenset[str] = frozenset({"APPROVE"})
 def should_enqueue_alert(outcome_key: str) -> bool:
     """Return True if the outcome should enqueue an owner alert."""
     return outcome_key not in _NON_ALERT_OUTCOMES
+
+
+def enqueue_incident_alerts(
+    record: IncidentRecord,
+    recipients: Mapping[OutboxChannel, str],
+    repository: SqliteOutboxRepository,
+    *,
+    now: float,
+) -> list[OutboxItem]:
+    """Build the fixed template explanation and enqueue one alert per channel.
+
+    Returns the outbox items created or already present for each configured
+    channel. Returns an empty list for non-alert outcomes (``APPROVE``).
+    Never calls or uses AI-generated wording.
+    """
+    if not should_enqueue_alert(record.outcome_key):
+        return []
+
+    explanation = build_template_explanation(record)
+    subject = "Urgent: Mendro alert" if explanation.urgent else "Mendro alert"
+
+    items: list[OutboxItem] = []
+    for channel, recipient in recipients.items():
+        idempotency_key = f"{record.incident_id}:{channel}:{record.outcome_key}"
+        item, _created = repository.enqueue(
+            idempotency_key=idempotency_key,
+            incident_id=record.incident_id,
+            channel=channel,
+            recipient=recipient,
+            subject=subject if channel == "email" else None,
+            message=explanation.text,
+            now=now,
+        )
+        items.append(item)
+    return items
 
 
 @runtime_checkable
