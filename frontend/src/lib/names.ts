@@ -11,27 +11,27 @@ export const FAULT_TYPE_NAMES: Record<
 > = {
   disk_temp_files: {
     name: 'Temporary files filling disk',
-    description: 'Temporary files and cache filled available disk storage.',
+    description: 'Temporary files were filling up the disk.',
   },
   disk_logs: {
     name: 'Log files filling disk',
-    description: 'Service logs accumulated and consumed storage space.',
+    description: 'Log files were filling up the disk.',
   },
   memory_leak: {
     name: 'Memory leak',
-    description: 'An application consumed memory without releasing it.',
+    description: 'The application was using more and more memory.',
   },
   service_down: {
     name: 'Service stopped',
-    description: 'A critical service or application process stopped running.',
+    description: 'A service the shop system needs had stopped.',
   },
   config_error: {
     name: 'Configuration error',
-    description: 'A service failed due to an invalid setting.',
+    description: 'A wrong setting stopped something from working properly.',
   },
   unknown: {
     name: 'Unclassified issue',
-    description: 'System readings showed anomalous behavior without an identified signature.',
+    description: 'Mendro noticed unusual behaviour on the computer but could not tell why.',
   },
 };
 
