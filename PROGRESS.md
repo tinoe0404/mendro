@@ -12,7 +12,7 @@
 - **Objective 2**: **DONE** (`T3` DONE `T3-done`, `T4` DONE `T4-done`, `V3` DONE `V3-done` under [Decision 0029](docs/decisions/0029-v3-results-and-model-choice.md); `qwen2.5:3b` chosen on latency probe; no LLM plan produced by `planners.live` and `3b` untested on that path; 4 rule passes used hand-given `--fault` and do not show diagnosis; `disk_temp_files` grew below its own minimum signature `0.358%/min < 0.5%/min` testbed finding; `LLMSettings` resource-gate thresholds remain Mac placeholders).
 - **T5 Mutation List**: **DONE** — `docs/mutations.md` approved at `dfa06df` (`33` `designed` + `6` `recorded` rows), `100%` coverage on `verifier/mutations.py`, merged to `main`, tagged `T5-done`.
 - **Objective 3 (Verify)**: **BUILD & VM VALIDATION DONE** (`T5` DONE `T5-done`, `T6` DONE `T6-done`, `T7` DONE `T7-done` `6ddcfae`, **`V4` DONE `V4-done`** under [Decision 0030](docs/decisions/0030-v4-config-info-and-mutation-completeness.md) and [Decision 0031](docs/decisions/0031-v4-thresholds-and-busy-signal.md); Objective 3 evaluation is `V7`).
-- **T8 Explain, Notify, Relay**: **DONE** — merged to `main` (`--no-ff`), tagged `T8-done` (`make check`: `1425 passed, 8 deselected`, `95%`; `relay`: `10 passed`; frontend: `71` files / `593 passed`). See [docs/T8_EXPLAIN_NOTIFY_DESIGN.md](docs/T8_EXPLAIN_NOTIFY_DESIGN.md).
+- **T8 Explain, Notify, Relay**: **DONE** — merged to `main` (`--no-ff`), tagged `T8-done` (`make check`: `1425 passed, 8 deselected`, `95%`; `relay`: `10 passed`; frontend: `71` files / `593 passed`). Follow-up (`phase-T8-followup`): `enqueue_incident_alerts` helper and dashboard fault wording aligned with `wording.json` (`make check`: `1430 passed, 8 deselected`, `95%`; `relay`: `10 passed`; frontend: `71` files / `595 passed`). See [docs/T8_EXPLAIN_NOTIFY_DESIGN.md](docs/T8_EXPLAIN_NOTIFY_DESIGN.md).
 - **Next Step**: **V5 — Executor and automatic rollback** (Objective 4 VM phase). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Build Order (Objectives)
@@ -50,9 +50,12 @@
   - `make check` (includes `relay/`): `ruff check` passed, `297 files already formatted`, `mypy --strict` (`141` files) & `mypy` (`295` files) clean, `import-linter` (`13 kept, 0 broken`), backend `1425 passed, 8 deselected` (`95%` total coverage), `relay/tests/` `10 passed`.
   - `npm --prefix frontend test`: `71` test files, `593 passed`.
   - *Note:* `test_email.py` and `test_explain_notify_e2e.py` use real loopback `127.0.0.1:0` sockets; inside a network-restricted sandbox they must be run with loopback enabled.
+- **Follow-up (`phase-T8-followup`)**:
+  - Added `enqueue_incident_alerts` in `mendro.notify.outbox` (`9eaefac`): takes an `IncidentRecord` and configured recipients, builds fixed template explanation (never AI text), skips `APPROVE`, keys alerts as `incident_id:channel:outcome`, prefixes email subject with `"Urgent"` only for urgent outcomes, is idempotent, and is tested offline→online against the local SMTP stub.
+  - Aligned `FAULT_TYPE_NAMES[*].description` in `frontend/src/lib/names.ts` word for word with `fault_sentences` in `wording.json` (`a0f959b`), with contract tests in `frontend/tests/reason-code-wording.test.ts` (no old tests needed changes).
 - **Open items carried forward**:
   - **V5:** the executor must supply the outcomes (`not_run`, `fixed`, `fix_failed`, `rolled_back`, `undo_failed`) and before/after samples.
-  - **V6:** nothing yet creates alerts from real incidents or runs the dispatcher; clear pauses on startup; urgent email subject; relay login and loading of machines and tokens; `RelayClient` scheduling; map relay outcomes to the frontend (Decision `0007`); align dashboard fault wording with `wording.json`.
+  - **V6:** something must call `enqueue_incident_alerts` for real incidents and run the dispatcher; clear pauses on startup; relay login and loading of machines and tokens; `RelayClient` scheduling; map relay outcomes to the frontend (Decision `0007`). *(Done in `phase-T8-followup`: alert enqueue helper with urgent email subject and dashboard fault wording aligned with `wording.json`.)*
   - **External services untested:** never tested against a real mail server, WhatsApp, or a deployed relay.
   - **AI wording stays off:** its grounding checks cannot catch every invented claim.
 
